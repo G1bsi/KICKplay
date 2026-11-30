@@ -84,6 +84,46 @@
     if (el.scrollWidth > box) el.style.whiteSpace = '';
   }
 
+  // ── інфо про переможця з Kick: акаунт, фоловінг, саб (/api/userinfo/<нік>) ──
+  let infoSeq = 0;
+  function ago(iso) {
+    const d = new Date(iso); if (isNaN(d)) return null;
+    const days = Math.max(0, Math.floor((Date.now() - d) / 864e5));
+    const y = Math.floor(days / 365), m = Math.floor((days % 365) / 30.44);
+    const date = d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const span = y ? y + ' г.' + (m ? ' ' + m + ' мес.' : '') : m ? m + ' мес.' : days + ' дн.';
+    return { date, span, days };
+  }
+  function chip(cls, k, v, title) {
+    return '<div class="wa-ic ' + cls + '"' + (title ? ' title="' + title + '"' : '') + '><span>' + k + '</span><b>' + v + '</b></div>';
+  }
+  function setInfo(name) {
+    let box = document.querySelector('#winner-announce .wa-info');
+    if (!box) { box = document.createElement('div'); box.className = 'wa-info'; const card = document.querySelector('#winner-announce .wa-card'); if (card) card.insertAdjacentElement('afterend', box); }
+    if (!box) return;
+    box.innerHTML = ''; box.classList.remove('show');
+    const my = ++infoSeq;
+    // Kick час від часу відповідає помилкою — до 3 спроб із паузою
+    const load = (n) => fetch('/api/userinfo/' + encodeURIComponent(name), { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null).catch(() => null)
+      .then(j => (j && j.ok) || n <= 1 || my !== infoSeq ? j : new Promise(res => setTimeout(res, 2200)).then(() => load(n - 1)));
+    load(3)
+      .then(j => {
+        if (my !== infoSeq || !j || !j.ok) return;
+        const out = [];
+        const a = j.createdAt && ago(j.createdAt);
+        if (a) out.push(a.days < 30 ? chip('warn', 'Новый аккаунт', a.span, 'Создан ' + a.date) : chip('', 'Аккаунт', a.date + ' · ' + a.span));
+        const f = j.followingSince && ago(j.followingSince);
+        if (f) out.push(chip(f.days < 1 ? 'warn' : 'ok', 'Фоловит', 'с ' + f.date + ' · ' + f.span));
+        else if (!j.owner) out.push(chip('warn', 'Фоловит', 'нет'));
+        if (j.subMonths > 0) out.push(chip('gold', 'Саб', j.subMonths + ' мес.'));
+        if (j.moderator) out.push(chip('mod', 'Роль', 'модератор'));
+        if (j.banned) out.push(chip('warn', 'Статус', 'забанен'));
+        box.innerHTML = out.join('');
+        if (out.length) box.classList.add('show');
+      });
+  }
+
   window.spawnParticles = function () {};              // старі CSS-частинки замінює canvas-конфеті
 
   window.showAnnounce = function (name, seconds, confirmOn) {
@@ -92,6 +132,7 @@
     $('wa-timer').style.display = '';                  // updateAnnounceMsg минулого разу його ховав
     $('wa-ring').style.strokeDashoffset = '0';
     setAvatar(name);
+    setInfo(name);
     // виграш (Плинко передає суму через window.WA_PRIZE) — золотий бейдж під ніком
     let pz = document.querySelector('#winner-announce .wa-prize');
     if (!pz) { pz = document.createElement('div'); pz.className = 'wa-prize'; const card = document.querySelector('#winner-announce .wa-card'); if (card) card.appendChild(pz); }
@@ -117,7 +158,7 @@
   };
 
   window.closeAnnounce = function () {
-    cancelAnimationFrame(loop); cancelAnimationFrame(fxLoop); parts = [];
+    cancelAnimationFrame(loop); cancelAnimationFrame(fxLoop); parts = []; infoSeq++;
     const cv = $('wa-fx'); if (cv) { const c = cv.getContext('2d'); c && c.clearRect(0, 0, cv.width, cv.height); }
     $('winner-announce').classList.remove('answered', 'timeout', 'expiring', 'no-timer');
     return orig.close.apply(this, arguments);

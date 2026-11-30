@@ -98,6 +98,20 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // інфо про переможця (як у bot.js): канал для перевірки — PREVIEW_CHANNEL або xqc
+  if (url.startsWith('/api/userinfo/')) {
+    const name = decodeURIComponent(url.slice('/api/userinfo/'.length).split('?')[0]);
+    const ch = (process.env.PREVIEW_CHANNEL || 'xqc').toLowerCase();
+    fetch('https://kick.com/api/v2/channels/' + encodeURIComponent(ch) + '/users/' + encodeURIComponent(name), { headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0' } })
+      .then(r => r.ok ? r.json() : null).catch(() => null)
+      .then(j => {
+        const v = j && j.username ? { ok: true, username: j.username, createdAt: j.created_at || null, followingSince: j.following_since || null,
+          subMonths: Number(j.subscribed_for) || 0, moderator: !!j.is_moderator, owner: !!j.is_channel_owner, banned: !!j.banned } : { ok: false };
+        res.writeHead(v.ok ? 200 : 404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(v));
+      });
+    return;
+  }
+
   // Лише для локальної перевірки графіки: сторінка шле кадр канваса (dataURL),
   // файл лягає в системну тимчасову теку — kp-snap-<name>.jpg
   if (url === '/api/dev/snap' && req.method === 'POST') {

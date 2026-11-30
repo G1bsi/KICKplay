@@ -339,6 +339,36 @@ function avatarGet(name, ms) {
   });
 }
 
+// ── Інфо про глядача відносно каналу стрімера (для картки переможця) ──
+// Kick віддає created_at (акаунт), following_since (фоловить з…), subscribed_for (міс. сабу).
+// Кеш: 10 хв на успіх, 2 с на «не вдалось» (Kick іноді віддає помилку — панель повторює запит).
+const userInfoCache = new Map();   // канал|нік → { v, t }
+function userInfoGet(T, name) {
+  const nick = String(name || '').trim();
+  if (!T.channel || !/^[a-z0-9_\-.]{1,40}$/i.test(nick)) return Promise.resolve(null);
+  const key = T.channel + '|' + nick.toLowerCase(), c = userInfoCache.get(key);
+  if (c && Date.now() - c.t < (c.v ? 600e3 : 2e3)) return Promise.resolve(c.v);
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 6000);
+  return fetch('https://kick.com/api/v2/channels/' + encodeURIComponent(T.channel) + '/users/' + encodeURIComponent(nick),
+    { signal: ac.signal, headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0' } })
+    .then(r => r.ok ? r.json() : null)
+    .then(j => j && typeof j === 'object' && j.username ? {
+      ok: true, username: j.username,
+      createdAt: j.created_at || null,
+      followingSince: j.following_since || null,
+      subMonths: Number(j.subscribed_for) || 0,
+      moderator: !!j.is_moderator, owner: !!j.is_channel_owner,
+      banned: !!j.banned,
+    } : null)
+    .catch(() => null)
+    .then(v => {
+      clearTimeout(to);
+      if (userInfoCache.size > 3000) userInfoCache.clear();
+      userInfoCache.set(key, { v, t: Date.now() });
+      return v;
+    });
+}
+
 const server = http.createServer((req, res) => {
 
   // Статика — ДО перевірки сесії. Інакше при протухлій сесії гейт віддає login.html
@@ -440,6 +470,17 @@ const server = http.createServer((req, res) => {
       if (url) res.writeHead(302, { 'Location': url, 'Cache-Control': 'private, max-age=86400' });
       else res.writeHead(404, { 'Cache-Control': 'no-store' });
       res.end();
+    });
+    return;
+  }
+
+  // інфо про переможця для золотої картки: коли створив акаунт, з якого часу фоловить канал
+  // стрімера, скільки місяців саб (api/v2/channels/<канал>/users/<нік>)
+  if (req.url.startsWith('/api/userinfo/')) {
+    const name = decodeURIComponent(req.url.slice('/api/userinfo/'.length).split('?')[0]);
+    userInfoGet(T, name).then(info => {
+      res.writeHead(info ? 200 : 404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(info || { ok: false }));
     });
     return;
   }
