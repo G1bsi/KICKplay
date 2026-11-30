@@ -26,6 +26,7 @@ let rlJoinLocked = false;
 let rlPhase = 'idle';     // idle | playing | shootout | finished
 let rlPendingFight = null;
 let rlWinner = null;
+let rlTestMode = false;    // тестова гра з ботами (олівець): переможець НЕ йде в список переможців
 let rlNextNum = 1;
 let rlDeathSeq = 0;
 let rlRedBusy = false;
@@ -681,6 +682,7 @@ function rlUnhover() {
 function rlResetState() {
   rlPlayers = {}; rlZone = null; rlJoinLocked = false; rlPhase = 'playing';
   rlPendingFight = null; rlWinner = null; rlNextNum = 1; rlDeathSeq = 0;
+  rlTestMode = false; rlBotsStop();
   rlRecent.clear(); rlClearRed();
   if (RV.ready) { [...RV.list].forEach(v => rlVisRemove(v)); RV.vis.clear(); RV.fx.clear(); RV.cam.focus = null; RV.zoneAnim = null; RV.planeAt = -99; RV.cam.tx = 0; RV.cam.tz = RV.homeZ == null ? 2 : RV.homeZ; RV.cam.tzoom = 1; }
 }
@@ -703,7 +705,7 @@ function roySaveState(force) {
     localStorage.setItem(RL_SAVE_KEY, JSON.stringify({
       v: 3, players: rlPlayers, zone: rlZone, joinLocked: rlJoinLocked,
       phase: rlPhase === 'finished' ? 'finished' : 'playing',
-      pendingFight: rlPendingFight, winner: rlWinner, nextNum: rlNextNum, deathSeq: rlDeathSeq, savedAt: now,
+      pendingFight: rlPendingFight, winner: rlWinner, nextNum: rlNextNum, deathSeq: rlDeathSeq, savedAt: now, test: rlTestMode,
     }));
   } catch (e) {}
 }
@@ -732,6 +734,7 @@ function royLoadState() {
       rlZone = rlSquare(x0, y0, n); rlZone.stage = parseInt(d.zone.stage, 10) || 1;
     }
     rlJoinLocked = !!d.joinLocked;
+    rlTestMode = !!d.test;
     rlPhase = d.phase === 'finished' ? 'finished' : 'playing';
     rlPendingFight = Array.isArray(d.pendingFight) && d.pendingFight.length ? d.pendingFight : null;
     rlWinner = (d.winner && rlPlayers[d.winner]) ? d.winner : null;
@@ -762,7 +765,7 @@ function startRoyale() {
 function closeRoyaleOverlay() {
   if (rlPhase !== 'idle') roySaveState(true);
   if (window.RSO && typeof window.RSO.stop === 'function') { try { window.RSO.stop(); } catch (e) {} }
-  rlClearRed();
+  rlClearRed(); rlBotsStop();
   rlPhase = 'idle';
   rlUnhover();
   const root = document.getElementById('royale-overlay');
@@ -958,9 +961,10 @@ function royaleShrinkZone() {
       // остання клітинка — будь-яка клітинка поточної зони навмання (не «де найбільше людей»)
       nz = rlSquare(x0 + secureRandomInt(n), y0 + secureRandomInt(n), 1);
     } else {
-      // непередбачувана зона: новий квадрат може «з'їхати» за межі старого на 1–2 клітинки,
-      // тож центр попередньої зони більше не гарантовано безпечний (сидіти в центрі — теж ризик)
-      const drift = n2 >= 5 ? 2 : 1, rng = (lo, hi) => lo + secureRandomInt(hi - lo + 1);
+      // великі зони (7×7, 5×5) — завжди всередині попередньої; маленькі (3×3, 2×2) можуть різко «з'їхати»
+      // за межі старої (3×3 — до 2 клітинок, 2×2 — на 1), але хоч одним рядом перекривають її —
+      // тож у кінці центр попередньої зони не гарантовано безпечний
+      const drift = n2 === 3 ? 2 : n2 === 2 ? 1 : 0, rng = (lo, hi) => lo + secureRandomInt(hi - lo + 1);
       const nx = rng(Math.max(0, x0 - drift), Math.min(RL_N - n2, x0 + n - n2 + drift));
       const ny = rng(Math.max(0, y0 - drift), Math.min(RL_N - n2, y0 + n - n2 + drift));
       nz = rlSquare(nx, ny, n2);
@@ -1122,9 +1126,11 @@ function royDeclareWinner(f) {
   p.alive = true; p.dying = false; p.removed = false;
   rlWinner = p.nick; rlPhase = 'finished'; rlPendingFight = null;
   royRender();
-  rlStatus('ПОБЕДИТЕЛЬ: ' + p.nick);
+  rlStatus((rlTestMode ? 'ТЕСТ · ' : '') + 'ПОБЕДИТЕЛЬ: ' + p.nick);
   BR3.snd('br-win', 0.8);
-  if (typeof addWinner === 'function') addWinner(p.nick);
+  // тестова гра з ботами — у список переможців не записуємо
+  if (!rlTestMode && typeof addWinner === 'function') addWinner(p.nick);
+  rlBotsStop();
   roySaveState(true);
 }
 
@@ -1169,6 +1175,73 @@ function royTestAddList() {
   const added = rlAddNicks(nicks);
   rlDom.testArea.value = '';
   rlTestMsg('Добавлено: ' + added);
+}
+// ── Тестова гра з ботами: кількість і тактика; боти «пишуть у чат» після кожної зміни зони ──
+// Тактики: center — у центральні клітинки зони; smart — випадкова клітинка в зоні; lazy — не рухаються;
+// chaos — будь-яка клітинка поля; mix — як справжній чат (40% smart, 25% center, 20% lazy, 10% chaos, 5% «ледь встигають»)
+let rlBots = null;
+function rlBotsStop() { if (!rlBots) return; rlBots.timers.forEach(clearTimeout); clearInterval(rlBots.iv); rlBots = null; }
+function rlSqCells(z) {   // клітинки квадратної зони {cx, cy, radius}
+  if (!z) return { x0: 0, y0: 0, n: RL_N };
+  const n = rlClamp(Math.round(z.radius * 2), 1, RL_N);
+  return { x0: rlClamp(Math.round(z.cx - (n - 1) / 2), 0, RL_N - n), y0: rlClamp(Math.round(z.cy - (n - 1) / 2), 0, RL_N - n), n };
+}
+function rlBotTarget(kind) {
+  const Z = rlSqCells(rlZone), red = RV.red ? rlSqCells(RV.red) : null;
+  const inRed = (c, r) => red && c >= red.x0 && c < red.x0 + red.n && r >= red.y0 && r < red.y0 + red.n;
+  const pick = list => { const ok = list.filter(([c, r]) => !inRed(c, r)); const L = ok.length ? ok : list; return L.length ? L[secureRandomInt(L.length)] : null; };
+  const zone = []; for (let c = Z.x0; c < Z.x0 + Z.n; c++) for (let r = Z.y0; r < Z.y0 + Z.n; r++) zone.push([c, r]);
+  if (kind === 'lazy') return null;
+  if (kind === 'chaos') return [secureRandomInt(RL_N), secureRandomInt(RL_N)];
+  if (kind === 'late' && secureRandomInt(2)) return null;
+  if (kind === 'center') {
+    const mx = Z.x0 + (Z.n - 1) / 2, my = Z.y0 + (Z.n - 1) / 2, lim = Z.n % 2 ? 1 : 1.5;
+    return pick(zone.filter(([c, r]) => Math.max(Math.abs(c - mx), Math.abs(r - my)) <= lim));
+  }
+  return pick(zone);   // smart / late
+}
+function rlBotKind(tactic) {
+  if (tactic !== 'mix') return tactic;
+  const x = secureRandomInt(100);
+  return x < 40 ? 'smart' : x < 65 ? 'center' : x < 85 ? 'lazy' : x < 95 ? 'chaos' : 'late';
+}
+function rlBotSig() { const z = rlZone, r = RV.red; return (z ? z.cx + ',' + z.cy + ',' + z.radius : '-') + '|' + (r ? r.cx + ',' + r.cy + ',' + r.radius : '-'); }
+// після зміни зони кожен бот «пише в чат» з випадковою затримкою 0.5–6 с — як живі глядачі
+function rlBotsReact() {
+  if (!rlBots || rlPhase !== 'playing') return;
+  const sig = rlBotSig(); if (sig === rlBots.sig) return; rlBots.sig = sig;
+  for (const b of rlBots.list) {
+    const t = setTimeout(() => {
+      const p = rlPlayers[b.nick]; if (!p || !p.alive || rlPhase !== 'playing') return;
+      const c = rlBotTarget(b.kind); if (c) royHandleMessage(b.nick, rlCoordName(c[0], c[1]));
+    }, 500 + secureRandomInt(5500));
+    rlBots.timers.push(t);
+  }
+  if (rlBots.timers.length > 3000) rlBots.timers.splice(0, rlBots.timers.length - 1000);
+}
+function royTestBots() {
+  if (!rlEnsureDom()) return;
+  if (rlPhase !== 'playing' || rlJoinLocked) { rlTestMsg('Вход закрыт — сначала «Новая»'); return; }
+  const n = rlClamp(parseInt((document.getElementById('rl-bot-n') || {}).value, 10) || 30, 1, RL_MAX_PLAYERS);
+  const tactic = (document.getElementById('rl-bot-tac') || {}).value || 'mix';
+  rlBotsStop();
+  rlTestMode = true;
+  rlBots = { tactic, list: [], sig: '', timers: [], iv: setInterval(rlBotsReact, 700) };
+  let added = 0, k = 1;
+  while (added < n && !rlFull() && k < 1000) {
+    const nick = 'бот_' + String(k++).padStart(3, '0');
+    if (rlPlayers[nick]) continue;
+    const kind = rlBotKind(tactic);
+    // висадка: у випадкову клітинку (центр-тактика — одразу в центр)
+    const c = kind === 'center' ? rlBotTarget('center') : [secureRandomInt(RL_N), secureRandomInt(RL_N)];
+    royHandleMessage(nick, rlCoordName(c[0], c[1]));
+    if (rlPlayers[nick]) { rlBots.list.push({ nick, kind }); added++; }
+  }
+  rlBots.sig = rlBotSig();
+  royRender(); roySaveState(true);
+  const names = { mix: 'как чат', center: 'в центр', smart: 'рандом в зоне', lazy: 'ленивые', chaos: 'хаос' };
+  rlTestMsg('Ботов: +' + added + ' · ' + names[tactic] + ' · ТЕСТ (в победители не идёт)');
+  rlStatus('ТЕСТОВАЯ ИГРА: ' + added + ' ботов (' + names[tactic] + ')');
 }
 function royTestFromParticipants() {
   const list = (typeof state !== 'undefined' && state && Array.isArray(state.participants)) ? state.participants : [];

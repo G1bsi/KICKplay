@@ -339,6 +339,17 @@
   <button class="rl-test-btn" onclick="royToggleTestForm()" title="Тест: загрузить игроков без стрима"><svg class="kp-ico kp-ico-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/><path d="M14 7l3 3"/></svg></button>
   <div class="rl-test-form" id="rl-test-form">
     <div class="form-title">Тест без стрима</div>
+    <div class="rl-test-bots">
+      <label>Ботов <input type="number" id="rl-bot-n" value="40" min="1" max="100"></label>
+      <label>Тактика <select id="rl-bot-tac">
+        <option value="mix">Как чат (микс)</option>
+        <option value="center">В центр</option>
+        <option value="smart">Рандом в зоне</option>
+        <option value="lazy">Ленивые (стоят)</option>
+        <option value="chaos">Хаос (куда угодно)</option>
+      </select></label>
+      <button class="btn-primary btn-small" onclick="royTestBots()">🤖 Запустить ботов</button>
+    </div>
     <textarea id="rl-test-area" placeholder="Ники — по одному в строке или через запятую"></textarea>
     <div class="rl-test-row">
       <button class="btn-dark btn-small" onclick="royTestAddList()">＋ Добавить</button>
@@ -503,7 +514,7 @@
 <!-- «Нищий кейс»: телефон банкіра — «Western Electric 500 Vintage Rotary Telephone» by Skyice (sketchfab.com/vicky12218), CC BY 4.0, змінено. Див. CREDITS.md -->
 <script src="/assets/dnd.js?v=20261126k"></script>
 <script src="/assets/br/brcore.js?v=20261127c"></script>
-<script src="/assets/royale.js?v=20261127k"></script>
+<script src="/assets/royale.js?v=20261130b"></script>
 <script src="/assets/shootout.js?v=20261127k"></script>
 <!-- Гонка прихована — не вантажимо ~70КБ на кожне відкриття панелі. Щоб повернути, розкоментуй:
 <script src="/assets/f1race.js"></script>
