@@ -2400,10 +2400,8 @@ async function startReveal() {
 let announceTimer = null;
 let announceSeconds = 0;
 
-// сигнал «час вийшов» (ElevenLabs, sfx/timeout.mp3 через KPS)
-function playTimeoutSound() {
-  if (window.KPS) KPS.play('timeout', 0.8);
-}
+// сигнал «час вийшов» прибрано на прохання власника (звук не сподобався) — тиша, кільце просто стає червоним
+function playTimeoutSound() {}
 
 function showAnnounce(name, seconds, confirmOn) {
   document.getElementById('wa-name').textContent = name;

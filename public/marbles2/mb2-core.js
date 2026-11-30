@@ -21,28 +21,63 @@
   const HASH = 8192;            // розмір хеш-таблиці (степінь 2)
 
   // ── карта ──
+  // Траса — один шлях (j.frames) або кілька (j.paths: [{frames, next, s0, scale}]) — розвилки й злиття.
+  // Шляхи склеюються в один масив рамок (кулька тримається діапазону свого шляху); у кінці шляху
+  // кулька переходить на найближчий за положенням початок наступного (на розвилці — у ту доріжку,
+  // навпроти якої опинилась). Прогрес: s0 шляху + пройдене × scale (паралельні гілки — спільний відрізок).
   function loadMap(j) {
-    const F = j.frames, n = F.p.length;
+    const paths = j.paths || [{ frames: j.frames, next: [] }];
+    let n = 0; for (const P of paths) n += P.frames.p.length;
     const fp = new Float32Array(n * 3), ft = new Float32Array(n * 3), fu = new Float32Array(n * 3), fr = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { fp[i * 3 + k] = F.p[i][k]; ft[i * 3 + k] = F.T[i][k]; fu[i * 3 + k] = F.U[i][k]; fr[i * 3 + k] = F.R[i][k]; }
+    const W = new Float32Array(n), H = new Float32Array(n), Rf = new Float32Array(n), open = new Uint8Array(n);
+    const pathOf = new Int16Array(n), gs = new Float32Array(n), gsc = new Float32Array(n);
+    const pa = [], pb = [], pnext = [], pprev = paths.map(() => []);
+    let o = 0;
+    paths.forEach((P, k) => {
+      const F = P.frames, m = F.p.length, s0 = P.s0 || 0, sc = P.scale || 1;
+      pa.push(o); pb.push(o + m - 1); pnext.push(P.next || []);
+      for (let i = 0; i < m; i++) {
+        const g = o + i;
+        for (let q = 0; q < 3; q++) { fp[g * 3 + q] = F.p[i][q]; ft[g * 3 + q] = F.T[i][q]; fu[g * 3 + q] = F.U[i][q]; fr[g * 3 + q] = F.R[i][q]; }
+        W[g] = F.W[i]; H[g] = F.H[i]; Rf[g] = F.Rf[i]; open[g] = F.open[i];
+        pathOf[g] = k; gs[g] = s0 + i * j.ds * sc; gsc[g] = sc;
+      }
+      o += m;
+    });
+    pnext.forEach((nx, k) => nx.forEach(q => pprev[q].push(k)));
+    // сусідні доріжки однієї розвилки (спільний попередній шлях)
+    const sib = paths.map((P, k) => pprev[k].length ? paths.map((_, q) => q).filter(q => q !== k && pprev[q].join() === pprev[k].join()) : []);
+    const ends = pb.filter((e, k) => !pnext[k].length);
     const map = {
-      raw: j, n, ds: j.ds, fp, ft, fu, fr,
-      W: Float32Array.from(F.W), H: Float32Array.from(F.H), Rf: Float32Array.from(F.Rf), open: Uint8Array.from(F.open),
-      len: (n - 1) * j.ds,
+      raw: j, n, ds: j.ds, fp, ft, fu, fr, W, H, Rf, open,
+      pathOf, gs, gsc, pa, pb, pnext, pprev, sib, endIdx: ends[0],
+      // запас «товщини» борту для розрахунку: скільки кулька може заглибитись у борт і ще бути відштовхнутою
+      // (стандарт 0.3 / 0.6 м; траси з різкими злиттями дають більше)
+      wallT: j.wallT || 0.3, edgeT: j.edgeT || 0.6,
+      len: Math.max(...ends.map(e => gs[e])),
       funnel: { c: j.funnel.c, prof: j.funnel.prof, exitY: j.funnel.exitY },
       bowl: { c: j.bowl.c, prof: j.bowl.prof },
       box: j.box, eliminate: !!j.eliminate,
       pegs: j.pegs.map(p => ({ x: p.p[0], y: p.p[1], z: p.p[2], ax: p.a[0], ay: p.a[1], az: p.a[2], r: p.r, h: p.h, i: p.i })),
     };
     map.pegs.sort((a, b) => a.i - b.i);
-    map.faces = []; for (let i = 1; i < n; i++) if (map.open[i - 1] && !map.open[i]) map.faces.push(i);
-    map.gapStarts = []; for (let i = 1; i < n; i++) if (!map.open[i - 1] && map.open[i]) map.gapStarts.push(i);   // губи трамплінів
+    map.faces = []; for (let i = 1; i < n; i++) if (pathOf[i] === pathOf[i - 1] && map.open[i - 1] && !map.open[i]) map.faces.push(i);
+    map.gapStarts = []; for (let i = 1; i < n; i++) if (pathOf[i] === pathOf[i - 1] && !map.open[i - 1] && map.open[i]) map.gapStarts.push(i);   // губи трамплінів
     map.pegFirst = map.pegs.length ? map.pegs[0].i - 6 : 1e9; map.pegLast = map.pegs.length ? map.pegs[map.pegs.length - 1].i + 6 : -1;
     map.pegsMove = j.pegsMove !== 0;                 // «Гнев Зевса» — колони стоять на місці
     // хмарні бампери: циліндри, що відкидають кульку з запасом енергії (як у пінболі)
     map.bumpers = (j.bumpers || []).map(p => ({ x: p.p[0], y: p.p[1], z: p.p[2], ax: p.a[0], ay: p.a[1], az: p.a[2], r: p.r, h: p.h, i: p.i, hit: 0 }));
     map.storm = j.storm || [];                       // ділянки рамок, куди б'ють блискавки
     map.boost = j.boost || [];                       // бусти: ділянки рамок, де кульку розганяє вздовж траси
+    map.posts = (j.posts || []).map(p => ({ x: p.p[0], y: p.p[1], z: p.p[2], r: p.r, h: p.h }));   // нерухомі вертикальні стовпи (носи перегородок)
+    map.maxPen = j.maxPen || 0;
+    map.cap = j.cap || [];                           // стеля швидкості [від, до, м/с] — круті віражі, вежі-спіралі
+    // обертові балки з арками: c — центр на підлозі, u — «вгору», r0 — напрям плеча при куті 0, w — рад/с,
+    // arm — півдовжина, teeth — [x, півширина] зубців до підлоги, hb — [низ, верх] балки над арками, th — півтовщина
+    map.spinners = (j.spinners || []).map(p => {
+      const u = p.u, a = p.r0, b = [u[1] * a[2] - u[2] * a[1], u[2] * a[0] - u[0] * a[2], u[0] * a[1] - u[1] * a[0]];   // b = u × r0
+      return { c: p.c, u, e1: a, e2: b, w: p.w, ph: p.ph || 0, arm: p.arm, teeth: p.teeth, hb: p.hb, th: p.th, i: p.i };
+    });
     return map;
   }
 
@@ -64,6 +99,8 @@
       seed: Math.floor(rnd() * 0x7fffffff), rnd, strikes: [], noWin: new Uint8Array(N), ejected: new Uint8Array(N), ghost: new Uint8Array(N), weakV: new Float32Array(N), ejT: new Float32Array(N), struckT: new Float32Array(N).fill(-99), pegOff: new Float32Array(map.pegs.length), pegV: new Float32Array(map.pegs.length),
       finishOrder: [], eliminated: [], firstFinishT: null, done: false, kicks: 0, oob: 0,
     };
+    // напрям обертання балок — свій на кожну гонку (від зерна): потік зносить то в один бік, то в інший
+    s.spinW = map.spinners.map((p, q) => p.w * (hash2(s.seed, 9001 + q, 7) < 0.5 ? -1 : 1));
     if (opts && opts.noWin) for (const i of opts.noWin) if (i >= 0 && i < N) { s.noWin[i] = 1; s.weakV[i] = 5.2 + rnd() * 0.9; }
     // розставляємо кульки в контейнері ярусами (порядок з розіграшу: перші — ближче до центру нижнього ярусу)
     const B = map.box, half = B.half - 0.6, step = 1.06;
@@ -131,6 +168,8 @@
 
   // відштовхнути кульку i від поверхні: нормаль n (одинична, «з поверхні до кульки»), глибина pen
   function resolve(s, i, nx, ny, nz, pen) {
+    // траса з глибоким «запасом» борту: виштовхуємо не більше maxPen за підкрок — інакше кулька помітно «стрибала» вбік
+    if (s.map.maxPen && pen > s.map.maxPen) pen = s.map.maxPen;
     s.px[i] += nx * pen; s.py[i] += ny * pen; s.pz[i] += nz * pen;
     const vn = s.vx[i] * nx + s.vy[i] * ny + s.vz[i] * nz;
     if (vn < 0) {
@@ -163,11 +202,18 @@
   }
 
   // трек: найближча рамка (локальний пошук) і зіткнення з перерізом
-  function trackStep(s, i) {
+  // найближча до кульки рамка з переліку (початки/кінці сусідніх шляхів)
+  function nearestFrame(s, i, list) {
+    const fp = s.map.fp; let best = list[0], bd = 1e18;
+    for (const k of list) { const ex = s.px[i] - fp[k * 3], ey = s.py[i] - fp[k * 3 + 1], ez = s.pz[i] - fp[k * 3 + 2], d2 = ex * ex + ey * ey + ez * ez; if (d2 < bd) { bd = d2; best = k; } }
+    return best;
+  }
+  function trackStep(s, i, hop) {
     const m = s.map, fp = m.fp;
     const x = s.px[i], y = s.py[i], z = s.pz[i];
     let bi = s.idx[i], bd = 1e18;
-    const lo = Math.max(0, bi - 4), hi = Math.min(m.n - 1, bi + 10);
+    const pk = m.pathOf[bi], A = m.pa[pk], Z = m.pb[pk];
+    const lo = Math.max(A, bi - 4), hi = Math.min(Z, bi + 10);
     for (let k = lo; k <= hi; k++) {
       const ex = x - fp[k * 3], ey = y - fp[k * 3 + 1], ez = z - fp[k * 3 + 2], d2 = ex * ex + ey * ey + ez * ez;
       if (d2 < bd) { bd = d2; bi = k; }
@@ -178,12 +224,21 @@
     const lx = ex * fr[o] + ey * fr[o + 1] + ez * fr[o + 2];
     const ly = ex * fu[o] + ey * fu[o + 1] + ez * fu[o + 2];
     const ls = ex * ft[o] + ey * ft[o + 1] + ez * ft[o + 2];
-    s.prog[i] = bi * m.ds + ls;
+    s.prog[i] = m.gs[bi] + ls * m.gsc[bi];
     const W = m.W[bi], H = m.H[bi], Rf = m.Rf[bi];
-    // початок траси — задня стінка
-    if (bi === 0 && ls < 0) resolve(s, i, ft[o], ft[o + 1], ft[o + 2], -ls);
-    // кінець траси — кулька в чаші
-    if (bi === m.n - 1 && ls > 0.2) { s.zone[i] = 2; return; }
+    if (bi === A && ls < 0) {
+      const pv = m.pprev[pk];
+      // початок траси — задня стінка; початок гілки — кулька відкотилась назад у попередній шлях
+      if (!pv.length) resolve(s, i, ft[o], ft[o + 1], ft[o + 2], -ls);
+      else if (ls < -0.6 && !hop) { s.idx[i] = nearestFrame(s, i, pv.map(q => m.pb[q])); return trackStep(s, i, 1); }
+    }
+    if (bi === Z && ls > 0) {
+      const nx = m.pnext[pk];
+      // кінець траси — кулька в чаші
+      if (!nx.length) { if (ls > 0.2) { s.zone[i] = 2; return; } }
+      // кінець шляху — на найближчий початок наступного (розвилка: доріжка навпроти кульки)
+      else if (!hop) { s.idx[i] = nearestFrame(s, i, nx.map(q => m.pa[q])); return trackStep(s, i, 1); }
+    }
     const ax = Math.abs(lx);
     // торець траси за провалом: хто не долетів і йде нижче кромки — відбивається від торця і падає,
     // а не «підстрибує» на трасу
@@ -194,7 +249,22 @@
       const lx0 = ex0 * fr[o0] + ey0 * fr[o0 + 1] + ez0 * fr[o0 + 2];
       if (Math.abs(lx0) < m.W[f0] + 0.35 && ly0 < 0 && ly0 > -0.35 - R && ls0 > -R && ls0 < 0.6) resolve(s, i, -ft[o0], -ft[o0 + 1], -ft[o0 + 2], ls0 + R);
     }
-    const onTrack = !m.open[bi] && ax < W + 0.6 && ly > -0.9 && ly < H + 1.2;
+    // розвилка: кулька перескочила перегородку — переходить у сусідню доріжку, де вона фізично є
+    if (!hop && ax > W + m.wallT && m.sib[pk].length && bi - A < 80) {
+      for (const q of m.sib[pk]) {
+        const qa = m.pa[q], qb = m.pb[q], loc = bi - A;
+        let bk = -1, bd2 = 1e18;
+        for (let k = Math.max(qa, qa + loc - 14); k <= Math.min(qb, qa + loc + 14); k++) {
+          const dx = x - fp[k * 3], dy = y - fp[k * 3 + 1], dz = z - fp[k * 3 + 2], d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < bd2) { bd2 = d2; bk = k; }
+        }
+        if (bk < 0) continue;
+        const o2 = bk * 3, ex2 = x - fp[o2], ey2 = y - fp[o2 + 1], ez2 = z - fp[o2 + 2];
+        const lx2 = ex2 * fr[o2] + ey2 * fr[o2 + 1] + ez2 * fr[o2 + 2], ly2 = ex2 * fu[o2] + ey2 * fu[o2 + 1] + ez2 * fu[o2 + 2];
+        if (Math.abs(lx2) < m.W[bk] + m.wallT && ly2 > -0.9 && ly2 < m.H[bk] + 1.2) { s.idx[i] = bk; return trackStep(s, i, 1); }
+      }
+    }
+    const onTrack = !m.open[bi] && ax < W + m.edgeT && ly > -0.9 && ly < H + 1.2;
     if (!onTrack) {
       if (!m.open[bi] || ly < -1.5) s.fallT[i] += DT / SUB; // поза жолобом або вже нижче провалу — падає
       return;
@@ -206,12 +276,12 @@
     } else if (ly < Rf) {
       const sx = lx > 0 ? 1 : -1, cx = sx * inner, cy = Rf;
       const dx = lx - cx, dy = ly - cy, d = Math.hypot(dx, dy) || 1e-6;
-      if (d > Rf - R && d < Rf + 0.3) {
+      if (d > Rf - R && d < Rf + m.wallT) {
         const pen = d - (Rf - R), nlx = -dx / d, nly = -dy / d;
         resolve(s, i, fr[o] * nlx + fu[o] * nly, fr[o + 1] * nlx + fu[o + 1] * nly, fr[o + 2] * nlx + fu[o + 2] * nly, pen);
       }
     }
-    if (ly >= Rf * 0.5 && ly < H && ax > W - R && ax < W + 0.3) {
+    if (ly >= Rf * 0.5 && ly < H && ax > W - R && ax < W + m.wallT) {
       const sx = lx > 0 ? 1 : -1, pen = ax - (W - R);
       resolve(s, i, -fr[o] * sx, -fr[o + 1] * sx, -fr[o + 2] * sx, pen);
     }
@@ -238,6 +308,50 @@
           if (d < R && d > 1e-6) { const nr = ex / d, na = ey / d; resolve(s, i, rx / rd * nr + p.ax * na, ry / rd * nr + p.ay * na, rz / rd * nr + p.az * na, R - d); }
         }
       }
+    }
+    // носи перегородок: вертикальні циліндри — кулька відскакує в одну з доріжок (без них проходила крізь намальований ніс)
+    const PO = m.posts;
+    for (let q = 0; q < PO.length; q++) {
+      const p = PO[q], qy = s.py[i] - p.y;
+      if (qy > p.h + R || qy < -p.h - R) continue;
+      const qx = s.px[i] - p.x, qz = s.pz[i] - p.z, rd = Math.hypot(qx, qz);
+      if (rd >= p.r + R || rd < 1e-6) continue;
+      resolve(s, i, qx / rd, 0, qz / rd, p.r + R - rd);
+    }
+    // обертові балки: зубці (від підлоги) + балка над арками; кулька відштовхується з урахуванням швидкості балки
+    const SP = m.spinners;
+    for (let q = 0; q < SP.length; q++) {
+      const p = SP[q]; if (p.i < bi - 30 || p.i > bi + 30) continue;
+      const dx = s.px[i] - p.c[0], dy = s.py[i] - p.c[1], dz = s.pz[i] - p.c[2];
+      const yy = dx * p.u[0] + dy * p.u[1] + dz * p.u[2];
+      if (yy > p.hb[1] + R || yy < -R) continue;
+      const px = dx * p.e1[0] + dy * p.e1[1] + dz * p.e1[2], pz = dx * p.e2[0] + dy * p.e2[1] + dz * p.e2[2];
+      const w = s.spinW[q], th = p.ph + w * s.subT, ct = Math.cos(th), st = Math.sin(th);
+      const lx = px * ct + pz * st, lz = -px * st + pz * ct;
+      if (Math.abs(lx) > p.arm + R || Math.abs(lz) > p.th + R) continue;
+      // найглибший дотик серед коробок (зубці + верхня балка)
+      let best = null;
+      const test = (x0, x1, y0, y1) => {
+        const qx = lx < x0 ? x0 : lx > x1 ? x1 : lx, qy = yy < y0 ? y0 : yy > y1 ? y1 : yy, qz = lz < -p.th ? -p.th : lz > p.th ? p.th : lz;
+        let ex = lx - qx, ey = yy - qy, ez = lz - qz, d = Math.hypot(ex, ey, ez);
+        if (d >= R) return;
+        if (d < 1e-6) { ex = 0; ey = 0; ez = lz >= 0 ? 1 : -1; d = 0; }   // центр усередині — виштовхуємо поперек балки
+        const pen = d < 1e-6 ? p.th + R - Math.abs(lz) : R - d;
+        if (!best || pen > best.pen) best = { nx: d < 1e-6 ? 0 : ex / d, ny: d < 1e-6 ? 0 : ey / d, nz: d < 1e-6 ? ez : ez / d, pen };
+      };
+      for (const t of p.teeth) test(t[0] - t[1], t[0] + t[1], 0, p.hb[1]);
+      test(-p.arm, p.arm, p.hb[0], p.hb[1]);
+      if (!best) continue;
+      // нормаль у світі: x — уздовж плеча, y — «вгору», z — поперек
+      const ax = p.e1[0] * ct + p.e2[0] * st, ay = p.e1[1] * ct + p.e2[1] * st, az = p.e1[2] * ct + p.e2[2] * st;
+      const bx = -p.e1[0] * st + p.e2[0] * ct, by = -p.e1[1] * st + p.e2[1] * ct, bz = -p.e1[2] * st + p.e2[2] * ct;
+      const nx = ax * best.nx + p.u[0] * best.ny + bx * best.nz, ny = ay * best.nx + p.u[1] * best.ny + by * best.nz, nz = az * best.nx + p.u[2] * best.ny + bz * best.nz;
+      // швидкість балки в точці дотику: w·(u × r), r = lx·a + lz·b → w·(lx·b − lz·a)
+      const vbx = w * (lx * bx - lz * ax), vby = w * (lx * by - lz * ay), vbz = w * (lx * bz - lz * az);
+      s.px[i] += nx * best.pen; s.py[i] += ny * best.pen; s.pz[i] += nz * best.pen;
+      const rvx = s.vx[i] - vbx, rvy = s.vy[i] - vby, rvz = s.vz[i] - vbz, vn = rvx * nx + rvy * ny + rvz * nz;
+      if (vn < 0) { const k = (1 + 0.3) * vn; s.vx[i] -= k * nx; s.vy[i] -= k * ny; s.vz[i] -= k * nz; }
+      s.stuck[i] = 0;
     }
     // хмарні бампери: відштовхують і додають швидкості вздовж нормалі (мінімум BUMP м/с)
     const BB = m.bumpers;
@@ -350,11 +464,21 @@
       // буст: на ділянці зі стрілками кулька розганяється вздовж траси (до BOOST_V)
       if (s.alive[i] && s.zone[i] === 1 && m.boost.length) {
         const b = s.idx[i];
-        for (const r of m.boost) if (b >= r[0]) {
+        // [від, до] — розгін на смузі й підтримка швидкості до кінця траси; [від, до, 0] — лише на самій смузі (траси з розвилками)
+        for (const r of m.boost) if (b >= r[0] && (r[2] !== 0 || b <= r[1])) {
           // на стрілках — розгін; після них буст тримає швидкість до кінця траси (м'якше, щоб не смикало)
           const a = b <= r[1] ? BOOST_A : BOOST_KEEP_A;
           const o = b * 3, vf = s.vx[i] * m.ft[o] + s.vy[i] * m.ft[o + 1] + s.vz[i] * m.ft[o + 2];
           if (vf < BOOST_V && !m.open[b]) { const d = Math.min(a * DT, BOOST_V - vf); s.vx[i] += m.ft[o] * d; s.vy[i] += m.ft[o + 1] * d; s.vz[i] += m.ft[o + 2] * d; }
+          break;
+        }
+      }
+      // стеля швидкості на ділянці (вежі-спіралі, круті віражі): швидша кулька перелітала б борт
+      if (s.alive[i] && s.zone[i] === 1 && m.cap.length) {
+        const b = s.idx[i];
+        for (const r of m.cap) if (b >= r[0] && b <= r[1]) {
+          const v2 = s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i] + s.vz[i] * s.vz[i];
+          if (v2 > r[2] * r[2]) { const k = r[2] / Math.sqrt(v2); s.vx[i] *= k; s.vy[i] *= k; s.vz[i] *= k; }
           break;
         }
       }

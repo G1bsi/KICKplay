@@ -14,6 +14,8 @@
     neon: { name: 'Неоновый каскад', v: '20261124a', theme: 'neon', look: ['#0b0b26', '#3a1450', '#2fe8ff'] },
     zeus: { name: 'Гнев Зевса', v: '20261123z4', theme: 'zeus', hidden: true,   // прихована: власнику не сподобалась (файли лишаються)
             look: ['#27315f', '#f0c27a', '#ffffff'] },
+    // авторська карта стрімера (blender/mb2_towers.py): розвилки, три доріжки, дві вежі-спіралі
+    towers: { name: 'Спиральные башни', v: '20261130h', theme: 'sky', look: ['#bfd6f2', '#3f62aa', '#e3172a'] },
   };
   const PP_BASE = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
   const PP_FILES = ['shaders/CopyShader.js', 'shaders/LuminosityHighPassShader.js',
@@ -137,6 +139,41 @@
     g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
   }
+  // денне небо над морем хмар («Спиральные башни»): глибока синява згори → світлий горизонт
+  function daySky() {
+    const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, 256);
+    // низ градієнта = колір туману: дальній край моря хмар зливається з небом без шва
+    gr.addColorStop(0, '#4f7fcf'); gr.addColorStop(0.3, '#82a8e0'); gr.addColorStop(0.5, '#b4cdee'); gr.addColorStop(0.62, '#c9daf1'); gr.addColorStop(1, '#c9daf1');
+    g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  }
+  // море хмар: білі купи з синіми розривами (шум із кількох октав, безшовний)
+  function cloudSeaTexture() {
+    const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), im = g.createImageData(N, N), d = im.data;
+    let seed = 11; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const oct = [4, 8, 16, 32].map(f => { const a = []; for (let k = 0; k < f * f; k++) a.push(r()); return { f, a }; });
+    const val = (o, x, y) => { const f = o.f, gx = x * f, gy = y * f, ix = Math.floor(gx), iy = Math.floor(gy), tx = gx - ix, ty = gy - iy, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      const at = (i, j) => o.a[((j % f + f) % f) * f + ((i % f + f) % f)];
+      return (at(ix, iy) * (1 - sx) + at(ix + 1, iy) * sx) * (1 - sy) + (at(ix, iy + 1) * (1 - sx) + at(ix + 1, iy + 1) * sx) * sy; };
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let v = 0, w = 0.5; for (const o of oct) { v += val(o, x / N, y / N) * w; w *= 0.5; }
+      const k = Math.max(0, Math.min(1, (v / 0.94 - 0.42) / 0.2)), o2 = (y * N + x) * 4;
+      d[o2] = 60 + k * 190; d[o2 + 1] = 96 + k * 157; d[o2 + 2] = 168 + k * 85; d[o2 + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); t.anisotropy = 8; return t;
+  }
+  // синій «граніт» траси: синя база, світлі хмарні плями, білий і темний крап (як у ескізі стрімера)
+  function graniteTexture() {
+    const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
+    g.fillStyle = '#3b5fa8'; g.fillRect(0, 0, N, N);
+    let seed = 5; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 70; k++) { const x = r() * N, y = r() * N, rr = 20 + r() * 70, gr = g.createRadialGradient(x, y, 0, x, y, rr);
+      gr.addColorStop(0, 'rgba(120,150,215,' + (0.18 + r() * 0.2).toFixed(2) + ')'); gr.addColorStop(1, 'rgba(120,150,215,0)'); g.fillStyle = gr; g.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
+    for (let k = 0; k < 2600; k++) { g.fillStyle = r() < 0.55 ? 'rgba(235,242,255,' + (0.35 + r() * 0.5).toFixed(2) + ')' : 'rgba(14,26,66,' + (0.3 + r() * 0.5).toFixed(2) + ')'; const s2 = 1 + r() * 2.2; g.fillRect(r() * N, r() * N, s2, s2); }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+  }
   function skyTexture() {
     const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d');
     const gr = g.createLinearGradient(0, 0, 0, 256);
@@ -202,7 +239,7 @@
     // німб лідера і золоте кільце
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: chevronSprite(), depthWrite: false, depthTest: false, transparent: true, toneMapped: false, fog: false }));
     halo.scale.set(0.9, 0.9, 1); halo.renderOrder = 20; halo.visible = false; scene.add(halo);
-    G = { renderer, scene, camera, sun, hemi, envTex, envNeon: envTex, envZeus, flashL, bolts: [], skies: { neon: scene.background, zeus: zeusSky() }, ballMat, ballGeo, balls: null, cap: 0, halo, stars, track: null, trackId: null, gate: null, composer: null, bloom: null,
+    G = { renderer, scene, camera, sun, hemi, envTex, envNeon: envTex, envZeus, flashL, bolts: [], skies: { neon: scene.background, zeus: zeusSky(), sky: daySky() }, ballMat, ballGeo, balls: null, cap: 0, halo, stars, track: null, trackId: null, gate: null, composer: null, bloom: null,
       cam: { pos: new THREE.Vector3(), look: new THREE.Vector3(), init: false, shot: 'chase', shotT: 0, subj: -1, free: false }, mtmp: new THREE.Matrix4(), v3: new THREE.Vector3() };
     window.addEventListener('resize', resize);
     return G;
@@ -210,6 +247,18 @@
   // тема оточення під карту: небо, туман, світло, світіння, відбиття
   function applyTheme(theme) {
     if (!G || G.theme === theme) return; G.theme = theme;
+    if (theme === 'sky') {
+      // день над морем хмар: світле небо, яскраве сонце, світлі відбиття; неону майже нема — світіння ледь-ледь
+      G.scene.background = G.skies.sky;
+      G.scene.fog.color.copy(lin(0xc9daf1)); G.scene.fog.density = 0.0026;
+      G.hemi.color.copy(lin(0xeaf2ff)); G.hemi.groundColor.copy(lin(0x5a6f9e)); G.hemi.intensity = 0.7;
+      G.sun.color.copy(lin(0xfff4e2)); G.sun.intensity = 2.1;
+      G.stars.visible = false;
+      G.envTex = G.envZeus; G.ballMat.envMap = G.envTex; G.ballMat.needsUpdate = true;
+      G.renderer.toneMappingExposure = 0.95;
+      if (G.bloom) { G.bloom.strength = 0.5; G.bloom.radius = 0.4; G.bloom.threshold = 0.92; }
+      return;
+    }
     const z = theme === 'zeus';
     G.scene.background = G.skies[z ? 'zeus' : 'neon'];
     G.scene.fog.color.copy(lin(z ? 0xaeb6cf : 0x0a0a20)); G.scene.fog.density = z ? 0.0038 : 0.0042;
@@ -275,7 +324,24 @@
     const zCloud = new THREE.MeshStandardMaterial({ color: lin(0xffffff), roughness: 1, metalness: 0, emissive: lin(0x9aa3bd), emissiveIntensity: 0.35 });
     const zBump = new THREE.MeshStandardMaterial({ color: lin(0xbfe8ff), roughness: 0.2, metalness: 0, emissive: lin(0x4fc3ff), emissiveIntensity: 1.1, envMap: G.envTex });
     const zGate = new THREE.MeshStandardMaterial({ color: lin(0xc9a24a), roughness: 0.3, metalness: 0.8, envMap: G.envTex, transparent: true, opacity: 1 });
+    // «Спиральные башни»: синій граніт, темний низ, червоні кілочки, світні жовті краї фінішу
+    const twGranite = G.twGranite || (G.twGranite = graniteTexture());
+    const twMarble = new THREE.MeshStandardMaterial({ color: 0xffffff, map: twGranite, roughness: 0.32, metalness: 0.05, envMap: G.envTex, envMapIntensity: 0.6 });
+    const twMarblePlain = new THREE.MeshStandardMaterial({ color: lin(0x5576b8), roughness: 0.34, metalness: 0.05, envMap: G.envTex, envMapIntensity: 0.6 });
+    const twUnder = new THREE.MeshStandardMaterial({ color: lin(0x1c2754), roughness: 0.6, metalness: 0.05, envMap: G.envTex, envMapIntensity: 0.35 });
+    const twGlass = new THREE.MeshStandardMaterial({ color: lin(0xdff0ff), roughness: 0.05, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, envMap: G.envTex, envMapIntensity: 0.9 });
+    const twRed = new THREE.MeshStandardMaterial({ color: lin(0xe3172a), roughness: 0.3, metalness: 0.1, emissive: lin(0x8a0612), emissiveIntensity: 0.6, envMap: G.envTex, envMapIntensity: 0.7 });
+    const twTower = new THREE.MeshStandardMaterial({ color: lin(0x2f4282), roughness: 0.45, metalness: 0.1, envMap: G.envTex, envMapIntensity: 0.5 });
+    const twGate = new THREE.MeshStandardMaterial({ color: lin(0x3f62aa), roughness: 0.3, metalness: 0.1, envMap: G.envTex, transparent: true, opacity: 1 });
     const pick = (name, old) => {
+      if (/^TW_Marble/.test(name)) return twMarble;
+      if (/^TW_Under/.test(name)) return twUnder;
+      if (/^TW_Glass/.test(name)) return twGlass;
+      if (/^TW_Red/.test(name)) return twRed;
+      if (/^TW_Yellow/.test(name)) return neon(0xffd21f);
+      if (/^TW_Rim/.test(name)) return neon(0xcfe9ff);
+      if (/^TW_Tower/.test(name)) return twTower;
+      if (/^TW_Gate/.test(name)) return twGate;
       if (/^ZS_Marble/.test(name)) return zMarble;
       if (/^ZS_Glass/.test(name)) return zGlass;
       if (/^ZS_Gold/.test(name)) return zGold;
@@ -298,7 +364,7 @@
     root.traverse(o => {
       if (!o.isMesh) return;
       if (Array.isArray(o.material)) o.material = o.material.map(m => pick(m.name, m)); else o.material = pick(o.material.name, o.material);
-      if (!o.geometry.attributes.uv) { const a = (Array.isArray(o.material) ? o.material : [o.material]).map(m => m === floor ? floorPlain : m === zMarble ? zMarblePlain : m); o.material = a.length === 1 ? a[0] : a; }
+      if (!o.geometry.attributes.uv) { const a = (Array.isArray(o.material) ? o.material : [o.material]).map(m => m === floor ? floorPlain : m === zMarble ? zMarblePlain : m === twMarble ? twMarblePlain : m); o.material = a.length === 1 ? a[0] : a; }
       if (/Pegs/.test(o.name)) { const a = (Array.isArray(o.material) ? o.material : [o.material]).map(m => m === tower ? chrome : m); o.material = a.length === 1 ? a[0] : a; }
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       const isGlass = mats.every(m => m === glass || m === zGlass), isNeon = mats.every(m => m.isMeshBasicMaterial);
@@ -309,7 +375,8 @@
       if (/GATE/.test(o.name)) { gate = o; o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); }
     });
     // кілки: рухомі (неон) малюємо самі інстансами, нерухомі (колони Олімпу) — як є з GLB
-    if (M.map.pegsMove) { root.traverse(o => { if (o.isMesh && /Pegs/.test(o.name)) o.visible = false; }); buildPegs(M.map, chrome); }
+    const day0 = MAPS[mapId].theme === 'sky';
+    if (M.map.pegsMove) { root.traverse(o => { if (o.isMesh && /Pegs/.test(o.name)) o.visible = false; }); buildPegs(M.map, day0 ? twRed : chrome, day0 ? 0xff7a7a : 0xff2fae); }
     else removePegs();
     // хмарні бампери: у кожного свій матеріал — спалахує при ударі
     G.bumpers = [];
@@ -317,6 +384,19 @@
       const k = +mm[1]; const mats = (Array.isArray(o.material) ? o.material : [o.material]).map(m => m === zBump ? zBump.clone() : m);
       o.material = mats.length === 1 ? mats[0] : mats; const bm = mats.find(m => m.emissive && m.emissiveIntensity === 1.1); if (bm) G.bumpers[k] = bm; });
     buildBoosts(M.map);
+    buildSpinners(M.map, twRed);
+    // море хмар під трасою — лише в денній темі
+    const day = MAPS[mapId].theme === 'sky';
+    if (day && !G.cloudSea) {
+      const tex = cloudSeaTexture();
+      G.cloudSea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshBasicMaterial({ map: tex, fog: true }));
+      G.cloudSea.rotation.x = -Math.PI / 2; G.cloudSea.renderOrder = -1; G.scene.add(G.cloudSea);
+    }
+    if (G.cloudSea) {
+      G.cloudSea.visible = day;
+      if (day) { const m = M.map; let y0 = 1e9, cx = 0, cz = 0; for (let i = 0; i < m.n; i++) { y0 = Math.min(y0, m.fp[i * 3 + 1]); cx += m.fp[i * 3]; cz += m.fp[i * 3 + 2]; }
+        G.cloudSea.position.set(cx / m.n, y0 - 45, cz / m.n); }
+    }
     G.scene.add(root); G.track = root; G.trackId = mapId; G.gate = gate;
     if (gate) gate.userData.y0 = gate.position.y;
     resetGate();
@@ -335,7 +415,9 @@
     G.boosts = []; G.boostTex = null;
     if (!map.boost || !map.boost.length) return;
     const tex = chevronTex(); G.boostTex = tex;
-    const mat = new THREE.MeshBasicMaterial({ map: tex, color: lin(0x2fe8ff).multiplyScalar(2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+    // нітро: на світлій трасі (денна тема) — помаранчеве без адитивного змішування (на світлому мармурі воно перепалювалось у біле)
+    const day = MAPS[mapId] && MAPS[mapId].theme === 'sky';
+    const mat = new THREE.MeshBasicMaterial({ map: tex, color: day ? lin(0xff5a00) : lin(0x2fe8ff).multiplyScalar(2.2), transparent: true, blending: day ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
     for (const r of map.boost) {
       const pos = [], uv = [], idx = [];
       for (let i = r[0], k = 0; i <= r[1]; i++, k++) {
@@ -352,14 +434,52 @@
       G.scene.add(mesh); G.boosts.push(mesh);
     }
   }
+  // обертова балка з арками знизу (той самий обрис, що й у фізиці: зубці до підлоги + балка над арками)
+  function buildSpinners(map, mat) {
+    if (G.spinners) G.spinners.forEach(o => G.scene.remove(o.g));
+    G.spinners = [];
+    for (const p of map.spinners || []) {
+      const sh = new THREE.Shape(), A = p.arm, top = p.hb[1], arch = p.hb[0];
+      const T = p.teeth.slice().sort((a, b) => a[0] - b[0]);
+      sh.moveTo(-A, 0); sh.lineTo(-A, top); sh.lineTo(A, top); sh.lineTo(A, 0);
+      // низ справа наліво: зубці стоять на підлозі, між ними — арки висотою до низу балки
+      for (let k = T.length - 1; k >= 0; k--) {
+        const t = T[k]; sh.lineTo(t[0] + t[1], 0); sh.lineTo(t[0] - t[1], 0);
+        if (k > 0) {
+          const x1 = t[0] - t[1], x0 = T[k - 1][0] + T[k - 1][1], rr = (x1 - x0) / 2, cx = (x0 + x1) / 2, yb = Math.max(0.05, arch - rr);
+          sh.lineTo(x1, yb); sh.absarc(cx, yb, rr, 0, Math.PI, false); sh.lineTo(x0, 0);
+        }
+      }
+      sh.lineTo(-A, 0);
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: 2 * p.th, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2, curveSegments: 10 });
+      geo.translate(0, 0, -p.th);
+      const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true;
+      // вісь-тримач у центрі
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, top + 0.5, 16), mat); hub.position.set(0, (top + 0.5) / 2 - 0.1, 0); m.add(hub);
+      G.scene.add(m); G.spinners.push({ g: m, p });
+    }
+  }
+  const _sq = { x: null, y: null, z: null, m: null };
+  function updateSpinners(alpha) {
+    if (!G.spinners || !G.spinners.length || !S) return;
+    if (!_sq.m) { _sq.x = new THREE.Vector3(); _sq.y = new THREE.Vector3(); _sq.z = new THREE.Vector3(); _sq.m = new THREE.Matrix4(); }
+    const t = S.subT - (1 - alpha) * MB2Core.DT;
+    for (const o of G.spinners) {
+      const p = o.p, th = p.ph + (S.spinW ? S.spinW[G.spinners.indexOf(o)] : p.w) * t, c = Math.cos(th), sn = Math.sin(th);
+      _sq.x.set(p.e1[0] * c + p.e2[0] * sn, p.e1[1] * c + p.e2[1] * sn, p.e1[2] * c + p.e2[2] * sn);
+      _sq.y.set(p.u[0], p.u[1], p.u[2]);
+      _sq.z.crossVectors(_sq.x, _sq.y);
+      _sq.m.makeBasis(_sq.x, _sq.y, _sq.z); o.g.quaternion.setFromRotationMatrix(_sq.m); o.g.position.set(p.c[0], p.c[1], p.c[2]);
+    }
+  }
   function removePegs() { if (G.pegBody) { G.scene.remove(G.pegBody); G.scene.remove(G.pegCap); G.pegBody = G.pegCap = null; } }
-  function buildPegs(map, chrome) {
+  function buildPegs(map, chrome, capCol) {
     removePegs();
     const P = map.pegs; if (!P.length) return;
     const r = P[0].r;
     const bg = new THREE.CylinderGeometry(r, r, 1, 16); bg.translate(0, 0.5, 0);
     const cg = new THREE.CylinderGeometry(r + 0.05, r + 0.05, 0.16, 16);
-    const body = new THREE.InstancedMesh(bg, chrome, P.length), cap = new THREE.InstancedMesh(cg, new THREE.MeshBasicMaterial({ color: lin(0xff2fae).multiplyScalar(1.9), toneMapped: false, fog: false }), P.length);
+    const body = new THREE.InstancedMesh(bg, chrome, P.length), cap = new THREE.InstancedMesh(cg, new THREE.MeshBasicMaterial({ color: lin(capCol || 0xff2fae).multiplyScalar(1.9), toneMapped: false, fog: false }), P.length);
     body.castShadow = true; body.receiveShadow = true; body.instanceMatrix.setUsage(THREE.DynamicDrawUsage); cap.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     body.frustumCulled = cap.frustumCulled = false;
     const up = new THREE.Vector3(0, 1, 0);
@@ -567,8 +687,10 @@
   const SHOTS = ['chase', 'side', 'chase', 'top', 'pack'];
   const HOLD = 2.5;
   // рамка траси в дробовій позиції (між сусідніми рамками — лінійно)
-  function frameLerp(sIdx, out) {
-    const m = S.map, n = m.n, i0 = Math.max(0, Math.min(n - 2, Math.floor(sIdx))), t = Math.max(0, Math.min(1, sIdx - i0)), a = i0 * 3, b = a + 3;
+  // lo/hi — межі шляху (на трасі з розвилками рамки сусідніх шляхів лежать підряд у масиві)
+  function frameLerp(sIdx, out, lo, hi) {
+    const m = S.map, n = m.n; lo = lo || 0; hi = hi == null ? n - 1 : hi; sIdx = Math.max(lo, Math.min(hi, sIdx));
+    const i0 = Math.max(lo, Math.min(Math.max(lo, hi - 1), Math.floor(sIdx))), i1 = Math.min(hi, i0 + 1), t = Math.max(0, Math.min(1, sIdx - i0)), a = i0 * 3, b = i1 * 3;
     for (let k = 0; k < 3; k++) {
       out.p[k] = m.fp[a + k] + (m.fp[b + k] - m.fp[a + k]) * t; out.t[k] = m.ft[a + k] + (m.ft[b + k] - m.ft[a + k]) * t;
       out.u[k] = m.fu[a + k] + (m.fu[b + k] - m.fu[a + k]) * t; out.r[k] = m.fr[a + k] + (m.fr[b + k] - m.fr[a + k]) * t;
@@ -584,10 +706,12 @@
     if (S.zone[subj] === 0 || (S.map.raw.theme === 'zeus' && S.idx[subj] < 70)) return 'funnel';
     const idx = S.idx[subj];
     for (const g of ST.gaps) if (idx > g[0] - 60 && idx < g[1] + 16) return 'gap' + g[2];
-    const tw = m.raw.tower;
-    if (tw && tw.hr && S.zone[subj] === 1) {
+    // вежа-спіраль (одна в «Неоні», дві в «Спиральных башнях»)
+    const tws = m.raw.towers || (m.raw.tower ? [m.raw.tower] : []);
+    if (S.zone[subj] === 1) for (const tw of tws) {
+      if (!tw.hr) continue;
       const d = Math.hypot(ST.rx[subj] - tw.c[0], ST.rz[subj] - tw.c[2]);
-      if (Math.abs(d - tw.hr) < 6 && ST.ry[subj] < tw.z0 + 2.5) return 'helix';
+      if (Math.abs(d - tw.hr) < 6 && ST.ry[subj] < tw.z0 + 2.5 && (tw.z1 == null || ST.ry[subj] > tw.z1 - 2)) { C.tw = tw; return 'helix'; }
     }
     return SHOTS[C.si || 0];
   }
@@ -613,8 +737,10 @@
     // згладжені позиція обʼєкта і напрям траси
     if (subj >= 0) {
       const sp = C.sp || (C.sp = new THREE.Vector3()), tv = C.tv || (C.tv = new THREE.Vector3()), rv = C.rv || (C.rv = new THREE.Vector3());
-      const sIdx = S.zone[subj] === 1 ? Math.max(0, S.prog[subj] / m.ds) : 0;
-      frameLerp(sIdx + 6, FR);
+      // точка траси трохи попереду кульки — у межах її шляху (рамка кульки, а не загальний прогрес: на розвилках він спільний)
+      const bi = S.idx[subj], pk = m.pathOf[bi];
+      const sIdx = S.zone[subj] === 1 ? (m.pa.length > 1 ? bi : Math.max(0, S.prog[subj] / m.ds)) : 0;
+      frameLerp(sIdx + 6, FR, m.pa[pk], m.pb[pk]);
       const snap = C.cut || C.snapSubj || !C.spInit; C.snapSubj = false; C.spInit = true;
       // зміна обʼєкта без зміни плану — плавно перевозимо камеру (повільніше, ніж стежимо)
       const ks = snap && C.cut ? 1 : 1 - Math.exp(-(C.subjT < 1 ? 2.5 : 4.5) * dt), kt = C.cut ? 1 : 1 - Math.exp(-2.5 * dt);
@@ -628,7 +754,7 @@
       pos.set(B[0] + Math.cos(a) * r, B[1] + 14, B[2] + Math.sin(a) * r); look.set(B[0], B[1] - 2, B[2]); return 1.5;
     }
     if (mode === 'fin' || mode === 'end') {
-      const b = m.bowl.c, f = frameLerp(m.n - 1, FR), zs = m.raw.theme === 'zeus';
+      const b = m.bowl.c, f = frameLerp(m.endIdx, FR), zs = m.raw.theme === 'zeus';
       pos.set(b[0] - f.t[0] * (zs ? 12 : 16) + f.r[0] * (zs ? 4 : 9), b[1] + (zs ? 17 : 11), b[2] - f.t[2] * (zs ? 12 : 16) + f.r[2] * (zs ? 4 : 9)); look.set(b[0], b[1] + 1, b[2]); return 2;
     }
     if (mode === 'funnel') {
@@ -644,7 +770,7 @@
     }
     if (mode === 'helix') {
       // всередині спіралі, між вежею і жолобом: віраж нахилений до центру, внутрішній борт низький
-      const tw = m.raw.tower, dx = x - tw.c[0], dz = z - tw.c[2], d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, R2 = tw.r + 1.6;
+      const tw = C.tw || m.raw.tower, dx = x - tw.c[0], dz = z - tw.c[2], d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, R2 = tw.r + 1.6;
       pos.set(tw.c[0] + ux * R2 - T.x * 6, y + 4.2, tw.c[2] + uz * R2 - T.z * 6); look.set(x + T.x * 3, y + 0.3, z + T.z * 3); return 4;
     }
     if (mode === 'chase') { pos.set(x - T.x * 9, y - T.y * 9 + 4.2, z - T.z * 9); look.set(x + T.x * 6, y + T.y * 6, z + T.z * 6); return 3; }
@@ -852,7 +978,7 @@
         dom.end.classList.add('on'); dom.cd.style.display = 'none';
       }
     } else if (ST.phase === 'intro') { if (!ST.ranking.length) { rankNow(); } }
-    writeInstances(Math.min(1, acc / MB2Core.DT)); updatePegs(Math.min(1, acc / MB2Core.DT));
+    writeInstances(Math.min(1, acc / MB2Core.DT)); updatePegs(Math.min(1, acc / MB2Core.DT)); updateSpinners(Math.min(1, acc / MB2Core.DT));
     updateFx(dt); updateCamera(dt); updateSun(); labels();
     if (G.composer) G.composer.render(); else G.renderer.render(G.scene, G.camera);
   }

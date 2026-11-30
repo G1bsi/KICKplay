@@ -39,7 +39,7 @@
       s.connect(g); g.connect(a.destination); s.start();
     } catch (e) {}
   }
-  const ALL = ['rl-tick', 'rl-whoosh', 'rl-win', 'pl-peg', 'pl-pop', 'pl-big', 'pl-pick', 'pl-drop', 'pl-double', 'pl-win', 'timeout'];
+  const ALL = ['rl-tick', 'rl-whoosh', 'rl-win', 'pl-peg', 'pl-pop', 'pl-big', 'pl-pick', 'pl-drop', 'pl-double', 'pl-win'];
   ALL.forEach(load);
   window.KPS = { ctx, load, play };
 })();
