@@ -140,8 +140,9 @@ FC = Vector((0, 0, 166.0))                    # низ горловини
 FUN = [(3.0, 0.0), (3.0, 8.0), (6.5, 11.6), (10.5, 14.4), (14.5, 16.6), (18.5, 18.4), (22.0, 19.8), (22.0, 23.0)]
 EXIT_Y = FC.z - 0.3
 # горловина: під виходом жолоб 9 м завширшки з високими бортами (кульки падають згори)
-T = Tur((FC.x - 4.2, FC.y, FC.z - 2.6), 0.0, 4.5)
-fwd(T, 2.2, -0.35); ramp(T, 2.5, 2 * 3.4 + DIV, -0.6)
+# початок подовжено назад на 3.2 м і закруглено (див. «закруглений початок» нижче); далі траса там само, де й була
+T = Tur((FC.x - 7.4, FC.y, FC.z - 2.6), 0.0, 4.5)
+fwd(T, 3.0, -0.35); ramp(T, 2.5, 2 * 3.4 + DIV, -0.6)
 neck = path('neck', 'neck', T, H=4.2)
 
 arms, T, Wg = group(T, [1, -1], lambda b, s: (turn(b, 3, 65 * s, -0.6), fwd(b, 3.5, -0.9), turn(b, 3, -65 * s, -0.6),
@@ -267,6 +268,10 @@ def ring(f, glass=False):
     pts.append((-W - TH, -TH, 'TW_Under')); pts.append((-W - TH, 0.3, g if glass else 'TW_Under'))
     return pts
 names = [m for (_, _, m) in ring(PATHS[0]['fr'][0])]
+# закруглений початок: центр півкола — на рамці I_ROUND (радіус = півширина жолоба там)
+_f0 = PATHS[0]['fr']
+I_ROUND = min(range(len(_f0)), key=lambda i: abs(_f0[i]['s'] - _f0[0]['W']))
+ROUND_R = _f0[I_ROUND]['s']
 bm = bmesh.new(); uvl = bm.loops.layers.uv.new('UVMap')
 KF = NF + 4   # індекс точки посередині підлоги в кільці
 for k, P in enumerate(PATHS):
@@ -274,6 +279,7 @@ for k, P in enumerate(PATHS):
     # шлях після стику малюємо з того місця, де закінчився попередній (без накладання й поперечних торців усередині траси)
     # (остання рамка ДО стику: шматки заходять один в одного на ~0.1 м — без шпарини)
     i0 = 0
+    if k == 0: i0 = I_ROUND   # перші метри траси — закруглений початок (окремо, нижче)
     if any(k in Q['next'] for Q in PATHS):
         while i0 + 1 < len(full) and full[i0 + 1]['s'] <= 0.6 + 1e-3: i0 += 1
     idx = list(range(i0, len(full), 2))
@@ -293,14 +299,37 @@ for k, P in enumerate(PATHS):
             for lp in face.loops:
                 x, sv = vinfo[lp.vert]; lp[uvl].uv = (x * 0.0625 + 0.5, sv * 0.0625)
     # торці — лише на самому початку траси й над фінішем
-    if k == 0 or not P['next']:
-        rr = rings[0] if k == 0 else rings[-1]
+    if not P['next']:
+        rr = rings[-1]
         try: f2 = bm.faces.new(rr); f2.material_index = MI['TW_Under']; faces_p.append(f2)
         except ValueError: pass
     # орієнтація: підлога має дивитись «угору» — інакше перевертаємо весь шлях (без перерахунку по всій трасі:
     # на незамкненій сітці він перевертав шматки стін, і в грі вони зникали)
     bm.normal_update()
     if faces_p[KF].normal.dot(fr[0]['U']) < 0: bmesh.ops.reverse_faces(bm, faces=faces_p)
+# закруглений початок траси: той самий профіль жолоба (підлога, заокруглення, борт, кромка), обернутий півколом
+# навколо вертикалі рамки I_ROUND — суцільно з жолобом; у фізиці — закруглений торець ядра (startRound)
+fc = _f0[I_ROUND]; Wc, Hc, Rfc = fc['W'], fc['H'], fc['Rf']
+half = [(0.0, 0.0, 'TW_Marble')]
+for kk in range(1, NB + 1): half.append(((Wc - Rfc) * kk / NB, 0.0, 'TW_Marble'))
+for kk in range(1, NF):
+    a_ = 1.5 * math.pi + kk / NF * math.pi / 2; half.append(((Wc - Rfc) + Rfc * math.cos(a_), Rfc + Rfc * math.sin(a_), 'TW_Marble'))
+half += [(Wc, Rfc, 'TW_Marble'), (Wc, Hc + 0.06, 'TW_Marble'), (Wc + TH, Hc + 0.06, 'TW_Under'), (Wc + TH, 0.3, 'TW_Under'), (Wc + TH, -TH, 'TW_Under'), (0.0, -TH, 'TW_Under')]
+NSR = 28; rr_ = []
+for q in range(NSR + 1):
+    th_ = -math.pi / 2 + math.pi * q / NSR
+    dirv = (-fc['T'] * math.cos(th_) + fc['R'] * math.sin(th_)).normalized()
+    rr_.append([bm.verts.new(fc['p'] + dirv * x + fc['U'] * y) for (x, y, m) in half])
+fr_round = []
+for q in range(NSR):
+    A_, B_ = rr_[q], rr_[q + 1]
+    for kk in range(len(half) - 1):
+        try:
+            f_ = bm.faces.new((A_[kk], A_[kk + 1], B_[kk + 1], B_[kk])); f_.material_index = MI[half[kk][2]]; f_.smooth = True; fr_round.append(f_)
+        except ValueError: pass
+bm.normal_update()
+_fl = [f_ for f_ in fr_round if f_.material_index == MI['TW_Marble']][2]
+if _fl.normal.dot(fc['U']) < 0: bmesh.ops.reverse_faces(bm, faces=fr_round)
 # носи й хвости перегородок: вертикальні півциліндри, щоб стінки доріжок не обривались зрізом
 for nz in NOSES:
     d = Vector((nz['d'].x, nz['d'].y, 0)).normalized(); sd = Vector((-d.y, d.x, 0)); r = DIV + TH; NS = 12
@@ -477,7 +506,7 @@ data = dict(version=2, ds=DS, ballR=0.5,
     posts=[dict(p=C(nz['p'] + Vector((0, 0, (nz['H'] + 0.06 - TH) / 2))), r=round(DIV + TH, 3), h=round((nz['H'] + 0.06 + TH) / 2, 3)) for nz in NOSES],
     boost=boost,
     spinners=[dict(c=C(sp['c']), u=C(sp['u']), r0=C(sp['r0']), w=sp['w'], arm=sp['arm'], teeth=sp['teeth'], hb=sp['hb'], th=sp['th'], i=sp['i']) for sp in SPIN],
-    towers=towers, cap=cap, eliminate=0, theme='sky', wallT=0.9, edgeT=1.2, maxPen=0.2)
+    towers=towers, cap=cap, eliminate=0, theme='sky', wallT=0.9, edgeT=1.2, maxPen=0.2, startRound=round(ROUND_R, 3))
 with open(os.path.join(OUT, 'towers.json'), 'w') as fjs: json.dump(data, fjs, separators=(',', ':'))
 for s_ in bpy.context.selected_objects: s_.select_set(False)
 for o in col.objects: o.select_set(True)

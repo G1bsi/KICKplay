@@ -15,7 +15,7 @@
     zeus: { name: 'Гнев Зевса', v: '20261123z4', theme: 'zeus', hidden: true,   // прихована: власнику не сподобалась (файли лишаються)
             look: ['#27315f', '#f0c27a', '#ffffff'] },
     // авторська карта стрімера (blender/mb2_towers.py): розвилки, три доріжки, дві вежі-спіралі
-    towers: { name: 'Спиральные башни', v: '20261130h', theme: 'sky', look: ['#bfd6f2', '#3f62aa', '#e3172a'] },
+    towers: { name: 'Спиральные башни', v: '20261130j', theme: 'sky', look: ['#bfd6f2', '#3f62aa', '#e3172a'] },
   };
   const PP_BASE = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
   const PP_FILES = ['shaders/CopyShader.js', 'shaders/LuminosityHighPassShader.js',

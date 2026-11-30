@@ -71,6 +71,7 @@
     map.boost = j.boost || [];                       // бусти: ділянки рамок, де кульку розганяє вздовж траси
     map.posts = (j.posts || []).map(p => ({ x: p.p[0], y: p.p[1], z: p.p[2], r: p.r, h: p.h }));   // нерухомі вертикальні стовпи (носи перегородок)
     map.maxPen = j.maxPen || 0;
+    map.startRound = j.startRound || 0;               // закруглений початок траси: центр півкола на цій відстані від рамки 0
     map.cap = j.cap || [];                           // стеля швидкості [від, до, м/с] — круті віражі, вежі-спіралі
     // обертові балки з арками: c — центр на підлозі, u — «вгору», r0 — напрям плеча при куті 0, w — рад/с,
     // arm — півдовжина, teeth — [x, півширина] зубців до підлоги, hb — [низ, верх] балки над арками, th — півтовщина
@@ -226,6 +227,19 @@
     const ls = ex * ft[o] + ey * ft[o + 1] + ez * ft[o + 2];
     s.prog[i] = m.gs[bi] + ls * m.gsc[bi];
     const W = m.W[bi], H = m.H[bi], Rf = m.Rf[bi];
+    // закруглений початок траси: стінка-півколо (радіус = півширина жолоба) навколо точки startRound від рамки 0
+    if (m.startRound && pk === 0 && bi - A < m.startRound / m.ds + 4) {
+      const oA = A * 3, ax0 = x - fp[oA], ay0 = y - fp[oA + 1], az0 = z - fp[oA + 2];
+      const sA = ax0 * ft[oA] + ay0 * ft[oA + 1] + az0 * ft[oA + 2], xA = ax0 * fr[oA] + ay0 * fr[oA + 1] + az0 * fr[oA + 2], yA = ax0 * fu[oA] + ay0 * fu[oA + 1] + az0 * fu[oA + 2];
+      const Wr = m.W[A];
+      if (sA < m.startRound && yA > -0.9 && yA < m.H[A]) {
+        const dsx = sA - m.startRound, d = Math.hypot(dsx, xA);
+        if (d > Wr - R && d < Wr + m.wallT) {
+          const nt = -dsx / d, nr = -xA / d;
+          resolve(s, i, ft[oA] * nt + fr[oA] * nr, ft[oA + 1] * nt + fr[oA + 1] * nr, ft[oA + 2] * nt + fr[oA + 2] * nr, d - (Wr - R));
+        }
+      }
+    }
     if (bi === A && ls < 0) {
       const pv = m.pprev[pk];
       // початок траси — задня стінка; початок гілки — кулька відкотилась назад у попередній шлях
