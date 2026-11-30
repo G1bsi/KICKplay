@@ -401,6 +401,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({
       ok: TENANTS.every(T => T.kick.subscribed),
       uptimeSec: Math.round(process.uptime()),
+      random: rngStat,   // чи доходить до random.org (інакше розіграші йдуть на crypto)
       streamers: TENANTS.map(T => ({
         channel: T.channel || null, ok: T.kick.subscribed, state: T.kick.state, chatroom: T.chatroomId, msgs: T.kick.msgs,
         lastMsgAgo: T.kick.lastMsgAt ? Math.round((Date.now() - T.kick.lastMsgAt) / 1000) : null,
@@ -865,12 +866,16 @@ const playRelay = MP_ENABLED ? createPlayRelay({
 // Чому: розіграш має бути перевірюваним для глядачів — random.org видає
 // атмосферний шум, а не псевдовипадкові числа. Мережа може лежати або
 // вичерпатись квота, тому будь-який збій тихо падає назад на crypto.
-const RANDOM_ORG_TIMEOUT = 2500;
+const RANDOM_ORG_TIMEOUT = 3500;
 // Ключ Signed API (безкоштовний на api.random.org) — Render → Environment →
 // RANDOM_ORG_KEY. Є ключ → числа приходять ПІДПИСАНИМИ, і глядач може
 // перевірити розіграш на офіційному сайті random.org. Немає — працює
 // звичайний відкритий API, лише без сторінки перевірки.
 const RANDOM_ORG_KEY = process.env.RANDOM_ORG_KEY || '';
+// стан random.org для /healthz: чому розіграш пішов на crypto (без ключів і даних)
+const rngStat = { key: !!RANDOM_ORG_KEY, ok: 0, fail: 0, lastErr: null, lastErrAt: null, lastOkAt: null };
+function rngOk() { rngStat.ok++; rngStat.lastOkAt = new Date().toISOString(); }
+function rngFail(where, e) { rngStat.fail++; rngStat.lastErr = where + ': ' + String((e && e.message) || e).slice(0, 160); rngStat.lastErrAt = new Date().toISOString(); }
 // Джерело ролла ('random.org' | 'crypto') і доказ {url, serial} пишуться в ctx конкретного виклику:
 // два стрімери можуть розігрувати одночасно, і спільна змінна переплутала б їхні посилання перевірки
 
@@ -908,7 +913,7 @@ async function randomOrgSigned(num, min, max, ctx) {
     };
     return data;
   } catch (e) {
-    console.log('[ROLL] signed API не спрацював (' + (e && e.message) + ') → відкритий API');
+    console.log('[ROLL] signed API не спрацював (' + (e && e.message) + ') → відкритий API'); rngFail('signed', e);
     return null;
   } finally { clearTimeout(t); }
 }
@@ -925,7 +930,7 @@ async function randomOrgInts(num, min, max) {
     if (out.length !== num || out.some(v => !Number.isInteger(v) || v < min || v > max)) throw new Error('bad payload');
     return out;
   } catch (e) {
-    console.log('[ROLL] random.org недоступний (' + (e && e.message) + ') → crypto');
+    console.log('[ROLL] random.org недоступний (' + (e && e.message) + ') → crypto'); rngFail('open', e);
     return null;
   } finally { clearTimeout(t); }
 }
@@ -937,9 +942,9 @@ async function rollInts(num, max, ctx = {}) {
      збігалося з номером учасника у списку (людям зрозуміло: випало 29 —
      дивись 29-го). Всередині коду індекси лишаються 0-базовані. */
   const signed = await randomOrgSigned(num, 1, max, ctx);
-  if (signed) { ctx.source = 'random.org'; return signed.map(v => v - 1); }
+  if (signed) { ctx.source = 'random.org'; rngOk(); return signed.map(v => v - 1); }
   const got = await randomOrgInts(num, 1, max);
-  if (got) { ctx.source = 'random.org'; return got.map(v => v - 1); }
+  if (got) { ctx.source = 'random.org'; rngOk(); return got.map(v => v - 1); }
   ctx.source = 'crypto';
   return Array.from({ length: num }, () => crypto.randomInt(0, max));
 }
@@ -976,7 +981,7 @@ async function randomOrgSignedPerm(n, what, total, ctx) {
     };
     return data;
   } catch (e) {
-    console.log('[ROLL] підписана перестановка не вийшла (' + (e && e.message) + ')');
+    console.log('[ROLL] підписана перестановка не вийшла (' + (e && e.message) + ')'); rngFail('signed-perm', e);
     return null;
   } finally { clearTimeout(t); }
 }
@@ -992,7 +997,7 @@ async function randomOrgPerm(n) {
     if (out.length !== n || out.some(v => !Number.isInteger(v) || v < 1 || v > n)) throw new Error('bad payload');
     return out;
   } catch (e) {
-    console.log('[ROLL] перестановка з random.org не вийшла (' + (e && e.message) + ') → crypto');
+    console.log('[ROLL] перестановка з random.org не вийшла (' + (e && e.message) + ') → crypto'); rngFail('open-perm', e);
     return null;
   } finally { clearTimeout(t); }
 }
@@ -1004,9 +1009,9 @@ async function truePick(total, k, what, ctx = {}) {
   ctx.proof = null;
   if (k >= total) return trueShuffle(Array.from({ length: total }, (_, i) => i), what, ctx).then(a => a.slice(0, k));
   const signed = await randomOrgSignedPerm(k, what, total, ctx);
-  if (signed) { ctx.source = 'random.org'; return signed.map(v => v - 1); }
+  if (signed) { ctx.source = 'random.org'; rngOk(); return signed.map(v => v - 1); }
   const perm = await randomOrgPerm(total);
-  if (perm) { ctx.source = 'random.org'; return perm.slice(0, k).map(v => v - 1); }
+  if (perm) { ctx.source = 'random.org'; rngOk(); return perm.slice(0, k).map(v => v - 1); }
   ctx.source = 'crypto';
   const a = Array.from({ length: total }, (_, i) => i);
   for (let i = a.length - 1; i > 0; i--) {
@@ -1023,7 +1028,7 @@ async function trueShuffle(arr, what, ctx = {}) {
   if (a.length < 2) { ctx.source = 'crypto'; return a; }
   const perm = (await randomOrgSignedPerm(a.length, what, undefined, ctx)) || (await randomOrgPerm(a.length));
   if (perm) {
-    ctx.source = 'random.org';
+    ctx.source = 'random.org'; rngOk();
     // perm[k] = який учасник (1-базовано) стає на k-ту клітинку
     return perm.map(v => a[v - 1]);
   }
@@ -1193,6 +1198,9 @@ async function connect(T) {
       T.players.push(username);
       avatarWant(username);
       saveState(T);
+      // одразу в панель (без чекання її опитування раз на 2 с — учасники з'являлися «пачками»)
+      const joinMsg = JSON.stringify({ type: 'join', name: username, count: T.players.length });
+      T.chatClients.forEach(c => c.write(`data: ${joinMsg}\n\n`));
       console.log(`[РОЗІГРАШ + ${T.id}] ${username} (${T.players.length})`);
       }
         continue;

@@ -95,7 +95,7 @@
     return { date, span, days };
   }
   function chip(cls, k, v, title) {
-    return '<div class="wa-ic ' + cls + '"' + (title ? ' title="' + title + '"' : '') + '><span>' + k + '</span><b>' + v + '</b></div>';
+    return '<div class="wa-ic ' + cls + '"' + (title ? ' title="' + title + '"' : '') + '>' + (k ? '<span>' + k + '</span>' : '') + '<b>' + v + '</b></div>';
   }
   function setInfo(name) {
     let box = document.querySelector('#winner-announce .wa-info');
@@ -114,8 +114,8 @@
         const a = j.createdAt && ago(j.createdAt);
         if (a) out.push(a.days < 30 ? chip('warn', 'Новый аккаунт', a.span, 'Создан ' + a.date) : chip('', 'Аккаунт', a.date + ' · ' + a.span));
         const f = j.followingSince && ago(j.followingSince);
-        if (f) out.push(chip(f.days < 1 ? 'warn' : 'ok', 'Фоловит', 'с ' + f.date + ' · ' + f.span));
-        else if (!j.owner) out.push(chip('warn', 'Фоловит', 'нет'));
+        if (f) out.push(chip(f.days < 1 ? 'warn' : 'ok', 'Отслеживает', 'с ' + f.date + ' · ' + f.span));
+        else if (!j.owner) out.push(chip('warn', '', 'Не отслеживает'));
         if (j.subMonths > 0) out.push(chip('gold', 'Саб', j.subMonths + ' мес.'));
         if (j.moderator) out.push(chip('mod', 'Роль', 'модератор'));
         if (j.banned) out.push(chip('warn', 'Статус', 'забанен'));

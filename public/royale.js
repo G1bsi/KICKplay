@@ -15,7 +15,7 @@ const RL_SAVE_KEY = 'royaleState';
 const RL_MIN_RADIUS = 0.5;
 const RL_SHRINK_K = 0.62, RL_SHRINK_B = 0.3;
 const RL_ANCHOR_R = 1.2;
-const RL_MAX_PLAYERS = 100;             // місць на острові: перші 100, хто встиг написати координату
+const RL_MAX_PLAYERS = Infinity;        // без ліміту місць: заходять усі, поки вхід не закриє перша зона
 const RL_LABEL_MAX = 60;                // до стількох живих — ніки над усіма
 const RL_SCALE = 2.1;                   // бійці на острові трохи «мультяшно» великі — щоб читались на стрімі
 const RL_ZONE_MS = 2400;
@@ -439,6 +439,7 @@ function rlStep3d(dt) {
   } else if (!rlJoinLocked && rlPhase === 'playing' && Object.keys(rlPlayers).length && RV.t - (RV.planeAt || -99) > 26) rlFlyPlane();
   // бійці
   let ri = 0, fresh = 0;
+  const crowd = RV.list.length > 150; RV.fr = (RV.fr || 0) + 1;
   for (const v of RV.list) {
     if (v.dead) {
       if (v.air) {
@@ -469,7 +470,9 @@ function rlStep3d(dt) {
       if (v.crown && v.actName !== 'Wave') rlPlay(v, 'Wave');
       if (!v.crown && v.actName === 'Wave' && v.mode === 'stand') rlPlay(v, 'Idle');
     }
-    v.mixer.update(dt);
+    // багато бійців: ті, що стоять, анімуються через кадр-два (з накопиченим dt), мертві після падіння — взагалі ні
+    v.mdt = (v.mdt || 0) + dt;
+    if (!crowd || (v.dead ? RV.t - v.diedT < 2.5 : v.mode !== 'stand' || (RV.fr + v.num) % 3 === 0)) { v.mixer.update(v.mdt); v.mdt = 0; }
     v.obj.position.set(v.x, v.y, v.z); v.obj.rotation.set(0, v.yaw, 0);
     // кільце
     if (!v.dead || RV.t - v.diedT < 1.2) {
@@ -636,6 +639,8 @@ function rlHoverCell(c, r, showTip) {
   const alive = here.filter(p => p.alive).sort((a, b) => a.num - b.num);
   const dead = here.filter(p => !p.alive);
   rlDom.tip.innerHTML = rlTipHtml(c, r, alive, dead);
+  const L = rlDom.tip.querySelector('.rt-list.rt-multi');
+  rlDom.tip.style.width = L ? (parseInt(L.style.getPropertyValue('--rt-cols'), 10) * (L.classList.contains('rt-tight') ? 118 : 160) + 24) + 'px' : '';
   rlDom.tip.classList.add('rl-show');
   const P = _rlP; RV.labels.project(RV.camera, _rlV.set(rlWX(c) + RL_CELL / 2, rlGround(rlWX(c), rlWZ(r)) + 2, rlWZ(r)), P);
   const sr = rlDom.stage.getBoundingClientRect(), tw = rlDom.tip.offsetWidth, th = rlDom.tip.offsetHeight;
@@ -664,10 +669,14 @@ function rlTipHtml(c, r, alive, dead) {
     const AV = 6;
     h += '<div class="rt-avs">' + alive.slice(0, AV).map(p => rlTipAv(p.nick)).join('') + (alive.length > AV ? '<span class="rt-av rt-more">+' + (alive.length - AV) + '</span>' : '') + '</div>';
   }
-  const MAX = 8, list = alive.slice(0, MAX).map(p => ({ p, d: 0 })).concat(dead.slice(0, Math.max(0, MAX - alive.length)).map(p => ({ p, d: 1 })));
-  h += '<div class="rt-list">' + list.map(({ p, d }) => '<div class="rt-n' + (d ? ' rt-dead' : '') + '" style="--pc:' + BR3.cssOf(p.nick) + '"><i></i><span>' + rlEsc(p.nick) + '</span><em>#' + p.num + '</em></div>').join('') + '</div>';
-  const rest = alive.length + dead.length - list.length;
-  if (rest > 0) h += '<div class="rt-rest">и ещё ' + rest + '</div>';
+  // усі ніки, завжди: багато — розкладаємо в кілька колонок (і дрібніше), щоб картка влазила по висоті
+  const list = alive.map(p => ({ p, d: 0 })).concat(dead.map(p => ({ p, d: 1 })));
+  const tight = list.length > 36, rowH = tight ? 16 : 22;
+  const stH = (rlDom && rlDom.stage && rlDom.stage.clientHeight) || 700, stW = (rlDom && rlDom.stage && rlDom.stage.clientWidth) || 1200;
+  const perCol = Math.max(6, Math.floor((stH - 150) / rowH));
+  const colW = tight ? 118 : 160, cols = Math.max(1, Math.min(Math.floor((stW * 0.7) / colW), Math.ceil(list.length / perCol)));
+  h += '<div class="rt-list' + (cols > 1 ? ' rt-multi' : '') + (tight ? ' rt-tight' : '') + '" style="--rt-cols:' + cols + ';--rt-rows:' + Math.ceil(list.length / cols) + '">' +
+    list.map(({ p, d }) => '<div class="rt-n' + (d ? ' rt-dead' : '') + '" style="--pc:' + BR3.cssOf(p.nick) + '"><i></i><span>' + rlEsc(p.nick) + '</span><em>#' + p.num + '</em></div>').join('') + '</div>';
   return h;
 }
 function rlUnhover() {
@@ -799,7 +808,6 @@ function royHandleMessage(nick, text) {
     rlRecent.set(nick, performance.now());
   } else {
     rlAddPlayer(nick, coord.col, coord.row);
-    if (rlFull()) rlStatus('Все ' + RL_MAX_PLAYERS + ' мест заняты — вход закрыт');
   }
   rlScheduleRender();
 }
@@ -840,13 +848,13 @@ function rlRenderLists() {
 }
 function rlRenderHud() {
   const n = Object.keys(rlPlayers).length, shut = rlJoinLocked || n >= RL_MAX_PLAYERS;
-  // кільце «живих»: частка живих від усіх, хто зайшов; кільце місць: n/100; мінісітка — де зараз зона
+  // кільце «живих»: частка живих від усіх, хто зайшов; кільце місць: заповнюється до 100 (далі — повне), ліміту немає; мінісітка — де зараз зона
   const C = 2 * Math.PI * 18, aliveN = rlAlive().length;
   if (rlDom.dAlive) rlDom.dAlive.textContent = aliveN;
   if (rlDom.dRing) rlDom.dRing.style.strokeDashoffset = (C * (1 - (n ? aliveN / n : 0))).toFixed(1);
   if (rlDom.dSeat) rlDom.dSeat.textContent = n;
-  if (rlDom.dSRing) rlDom.dSRing.style.strokeDashoffset = (C * (1 - n / RL_MAX_PLAYERS)).toFixed(1);
-  if (rlDom.dSeatK) { rlDom.dSeatK.textContent = shut ? 'закрыто' : 'из ' + RL_MAX_PLAYERS; rlDom.dSeatK.parentNode.classList.toggle('rl-shut', shut); }
+  if (rlDom.dSRing) rlDom.dSRing.style.strokeDashoffset = (C * (shut ? 0 : 1 - Math.min(1, n / 100))).toFixed(1);
+  if (rlDom.dSeatK) { rlDom.dSeatK.textContent = shut ? 'закрыто' : 'в игре'; rlDom.dSeatK.parentNode.classList.toggle('rl-shut', shut); }
   if (rlDom.dZone) rlDom.dZone.textContent = rlPhase === 'finished' ? 'финиш' : !rlZone ? 'весь остров' : 'зона ' + rlZoneN(rlZone) + '×' + rlZoneN(rlZone);
   if (rlDom.dZmap) {
     const x = rlDom.dZmap.getContext('2d'), W = 88, c = W / 10;
@@ -867,7 +875,7 @@ function rlRenderHud() {
   if (lc) {
     const n = Object.keys(rlPlayers).length, shut = rlJoinLocked || n >= RL_MAX_PLAYERS;
     lc.className = 'rl-chip ' + (shut ? 'rl-lock-closed' : 'rl-lock-open');
-    lc.innerHTML = shut ? '<b>ВХОД ЗАКРЫТ</b> ' + n + '/' + RL_MAX_PLAYERS : 'МЕСТА <b>' + n + '/' + RL_MAX_PLAYERS + '</b>';
+    lc.innerHTML = shut ? '<b>ВХОД ЗАКРЫТ</b> ' + n : 'ВХОД ОТКРЫТ · <b>' + n + '</b>';
   }
 }
 function rlFinalAvailable() {
@@ -1222,26 +1230,33 @@ function rlBotsReact() {
 function royTestBots() {
   if (!rlEnsureDom()) return;
   if (rlPhase !== 'playing' || rlJoinLocked) { rlTestMsg('Вход закрыт — сначала «Новая»'); return; }
-  const n = rlClamp(parseInt((document.getElementById('rl-bot-n') || {}).value, 10) || 30, 1, RL_MAX_PLAYERS);
+  const n = rlClamp(parseInt((document.getElementById('rl-bot-n') || {}).value, 10) || 30, 1, 1000);
   const tactic = (document.getElementById('rl-bot-tac') || {}).value || 'mix';
   rlBotsStop();
   rlTestMode = true;
   rlBots = { tactic, list: [], sig: '', timers: [], iv: setInterval(rlBotsReact, 700) };
+  // заходять поступово, як чат у ролі: спершу по одному, далі — хвилями (≈ n·60 мс, але не довше 40 с)
+  const names = { mix: 'как чат', center: 'в центр', smart: 'рандом в зоне', lazy: 'ленивые', chaos: 'хаос' };
+  const span = Math.min(40000, Math.max(3000, n * 60));
+  const plan = [];
+  for (let i = 0; i < n; i++) { const u = (i + Math.random()) / n; plan.push(Math.round(span * Math.pow(u, 0.7) + Math.random() * 400)); }
+  plan.sort((a, b) => a - b);
   let added = 0, k = 1;
-  while (added < n && !rlFull() && k < 1000) {
-    const nick = 'бот_' + String(k++).padStart(3, '0');
-    if (rlPlayers[nick]) continue;
+  const B = rlBots;
+  const joinOne = () => {
+    if (rlBots !== B || rlPhase !== 'playing' || rlJoinLocked) return;
+    let nick; do { nick = 'бот_' + String(k++).padStart(3, '0'); } while (rlPlayers[nick] && k < 9999);
     const kind = rlBotKind(tactic);
     // висадка: у випадкову клітинку (центр-тактика — одразу в центр)
     const c = kind === 'center' ? rlBotTarget('center') : [secureRandomInt(RL_N), secureRandomInt(RL_N)];
     royHandleMessage(nick, rlCoordName(c[0], c[1]));
-    if (rlPlayers[nick]) { rlBots.list.push({ nick, kind }); added++; }
-  }
-  rlBots.sig = rlBotSig();
-  royRender(); roySaveState(true);
-  const names = { mix: 'как чат', center: 'в центр', smart: 'рандом в зоне', lazy: 'ленивые', chaos: 'хаос' };
-  rlTestMsg('Ботов: +' + added + ' · ' + names[tactic] + ' · ТЕСТ (в победители не идёт)');
-  rlStatus('ТЕСТОВАЯ ИГРА: ' + added + ' ботов (' + names[tactic] + ')');
+    if (rlPlayers[nick]) { B.list.push({ nick, kind }); added++; }
+    rlTestMsg('Ботов: ' + added + '/' + n + ' · ' + names[tactic] + ' · ТЕСТ (в победители не идёт)');
+    if (added === n || added % 25 === 0) { B.sig = rlBotSig(); roySaveState(true); }
+  };
+  plan.forEach(ms => B.timers.push(setTimeout(joinOne, ms)));
+  rlTestMsg('Ботов: 0/' + n + ' · заходят…');
+  rlStatus('ТЕСТОВАЯ ИГРА: ' + n + ' ботов заходят (' + names[tactic] + ')');
 }
 function royTestFromParticipants() {
   const list = (typeof state !== 'undefined' && state && Array.isArray(state.participants)) ? state.participants : [];

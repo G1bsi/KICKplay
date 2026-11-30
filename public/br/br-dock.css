@@ -198,5 +198,11 @@
 .rl-tip .rt-n em { font-style: normal; font-size: 10px; font-weight: 700; color: rgba(255, 255, 255, 0.35); }
 .rl-tip .rt-n.rt-dead { opacity: 0.45; }
 .rl-tip .rt-n.rt-dead span { text-decoration: line-through; text-decoration-color: #ff5a45; }
+.rl-tip .rt-list.rt-multi { display: grid; grid-auto-flow: column; grid-template-columns: repeat(var(--rt-cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rt-rows), auto); column-gap: 6px; }
+.rl-tip .rt-list.rt-multi .rt-n:nth-child(odd) { background: none; }
+.rl-tip .rt-list.rt-tight { gap: 0; }
+.rl-tip .rt-list.rt-tight .rt-n { padding: 1px 4px; font-size: 11px; gap: 5px; }
+.rl-tip .rt-list.rt-tight .rt-n i { width: 6px; height: 6px; }
+.rl-tip .rt-list.rt-tight .rt-n em { display: none; }
 .rl-tip .rt-n.rt-dead i { background: #555c6e; }
 .rl-tip .rt-rest { margin-top: 4px; padding-left: 6px; font-size: 11px; font-weight: 700; color: rgba(255, 255, 255, 0.4); }

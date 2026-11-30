@@ -13,13 +13,13 @@
 <link rel="stylesheet" href="/assets/shell.css">
 <link rel="stylesheet" href="/assets/royale.css">
 <link rel="stylesheet" href="/assets/br/br.css?v=20261127b">
-<link rel="stylesheet" href="/assets/br/br-dock.css?v=20261127e">
-<link rel="stylesheet" href="/assets/br/br-final.css?v=20261127j">
+<link rel="stylesheet" href="/assets/br/br-dock.css?v=20261130a">
+<link rel="stylesheet" href="/assets/br/br-final.css?v=20261130b">
 <link rel="stylesheet" href="/assets/marbles.css">
-<link rel="stylesheet" href="/assets/marbles2/mb2.css?v=20261123m">
+<link rel="stylesheet" href="/assets/marbles2/mb2.css?v=20261130b">
 <!-- стилі гонки лишаються навіть коли режим прихований: вони ховають розмітку #f1-overlay -->
 <link rel="stylesheet" href="/assets/f1race.css">
-<link rel="stylesheet" href="/assets/dnd.css?v=20261126b">
+<link rel="stylesheet" href="/assets/dnd.css?v=20261130a">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="/assets/vendor/GLTFLoader.js"></script>
@@ -340,7 +340,7 @@
   <div class="rl-test-form" id="rl-test-form">
     <div class="form-title">Тест без стрима</div>
     <div class="rl-test-bots">
-      <label>Ботов <input type="number" id="rl-bot-n" value="40" min="1" max="100"></label>
+      <label>Ботов <input type="number" id="rl-bot-n" value="40" min="1" max="1000"></label>
       <label>Тактика <select id="rl-bot-tac">
         <option value="mix">Как чат (микс)</option>
         <option value="center">В центр</option>
@@ -512,17 +512,17 @@
 <script src="/assets/wincard-modes.js"></script>
 <script src="/assets/plinko.js"></script>
 <!-- «Нищий кейс»: телефон банкіра — «Western Electric 500 Vintage Rotary Telephone» by Skyice (sketchfab.com/vicky12218), CC BY 4.0, змінено. Див. CREDITS.md -->
-<script src="/assets/dnd.js?v=20261126k"></script>
+<script src="/assets/dnd.js?v=20261130a"></script>
 <script src="/assets/br/brcore.js?v=20261127c"></script>
-<script src="/assets/royale.js?v=20261130b"></script>
-<script src="/assets/shootout.js?v=20261127k"></script>
+<script src="/assets/royale.js?v=20261130e"></script>
+<script src="/assets/shootout.js?v=20261130g"></script>
 <!-- Гонка прихована — не вантажимо ~70КБ на кожне відкриття панелі. Щоб повернути, розкоментуй:
 <script src="/assets/f1race.js"></script>
 -->
 <!-- 🔮 Шарики — 3D-гонка (ядро marbles.js + карти) -->
 <!-- Шарики 2.0: власна фізика на 1000 кульок (mb2-core.js) + рендер (mb2.js), траси з Blender (blender/mb2_*.py) -->
 <script src="/assets/marbles2/mb2-core.js?v=20261130e"></script>
-<script src="/assets/marbles2/mb2.js?v=20261130j"></script>
+<script src="/assets/marbles2/mb2.js?v=20261130m"></script>
 <!-- Стара версія Шариків (Rapier) прихована. Щоб повернути — розкоментуй і в app.js приберіть виклик startMarbles2Game:
 <script src="/assets/marbles.js"></script>
 <script src="/assets/marbles-maps/sky.js"></script>

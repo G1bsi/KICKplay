@@ -1105,7 +1105,9 @@
     el.innerHTML = typeof parseChatContent === 'function' ? parseChatContent(String(content)) : esc(content);
     box.appendChild(el);
     while (box.children.length > 3) box.removeChild(box.firstElementChild);
-    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 600); }, 15000);
+    // бульбашка тане за 15 с, але не поки над нею мишка (стрімер виділяє й копіює повідомлення)
+    const fade = () => { if (el.matches(':hover')) return setTimeout(fade, 1000); el.classList.add('out'); setTimeout(() => el.remove(), 600); };
+    setTimeout(fade, 15000);
   }
   function closeDndOverlay(silent) {
     closeChooser(); clearChat();

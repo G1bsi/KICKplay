@@ -210,7 +210,7 @@
 .dnd-start-x .kp-ico { width: 16px; height: 16px; }
 
 /* що пише гравець — під його ніком справа вгорі */
-.dnd-chat { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(380px, 30vw); }
+.dnd-chat { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(380px, 30vw); pointer-events: auto; }   /* бульбашки можна виділяти мишкою й копіювати */
 .dnd-chat:empty { display: none; }
 .dnd-msg {
   position: relative; padding: 10px 15px; border-radius: 16px 4px 16px 16px; text-align: left; word-break: break-word;

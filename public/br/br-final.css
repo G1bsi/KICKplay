@@ -154,3 +154,16 @@
 #royale-shootout.sf-island #so-canvas { display: none; }
 #royale-overlay.rl-final-on .rl-dock, #royale-overlay.rl-final-on .rl-minimap, #royale-overlay.rl-final-on .br-labels,
 #royale-overlay.rl-final-on .rl-toast, #royale-overlay.rl-final-on .rl-banner { visibility: hidden !important; }
+
+/* схована картка чемпіона й інші шари фіналу не ловлять кліків. Глобальне правило button { pointer-events: auto !important }
+   вмикало невидиму кнопку «Готово» поверх доку камери: клік по «наступний гравець / поле / авто» закривав фінал */
+#royale-shootout .sf-win:not(.show), #royale-shootout .sf-win:not(.show) *,
+#royale-shootout .sf-load:not(.show), #royale-shootout .sf-load:not(.show) * { pointer-events: none !important; visibility: hidden; }
+
+/* відповідь переможця в картці чемпіона (той самий вміст, що й у плашці над лобі) */
+#royale-shootout .sf-win-msg { margin-top: 14px; width: 100%; max-width: min(560px, 80vw); }
+#royale-shootout .sf-win-msg:empty { display: none; }
+#royale-shootout .sf-win-msg .kp-reply-msg { padding: 12px 18px; border-radius: 14px; background: rgba(8, 10, 20, .55); box-shadow: inset 0 0 0 1px rgba(255, 210, 90, .45);
+  font: 700 clamp(18px, 2.2vw, 26px)/1.3 var(--font-ui, Manrope, sans-serif); color: #fff; word-break: break-word; user-select: text; -webkit-user-select: text; cursor: text; }
+#royale-shootout .sf-win-msg .kp-reply-msg img { height: 1.3em; vertical-align: -0.25em; }
+#royale-shootout .sf-win-msg .kp-reply-wait { display: flex; align-items: center; justify-content: center; gap: 8px; font: 600 13px/1.2 var(--font-ui, Manrope, sans-serif); color: rgba(255,255,255,.65); }

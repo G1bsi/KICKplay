@@ -195,6 +195,9 @@ chatEvtSource.onmessage = (e) => {
     return;
   }
 
+  // новий учасник — одразу в список (сервер шле подію в момент реєстрації)
+  if (parsed.type === 'join') { kpJoinLive(parsed.name, parsed.count); return; }
+
   const { username, content, color, badges = [] } = parsed;
   chatSeen++;
 
@@ -304,6 +307,20 @@ let chatSeen = 0;
 // порожній стан панелі: іконка в плитці + заголовок + підпис (kind: users / trophy / chat, + live — пульс «чекаємо»)
 function emptyState(kind, title, sub) {
   return '<div class="empty-box eb ' + kind.split(' ').map(k => 'eb-' + k).join(' ') + '"><i class="eb-ico"></i><span class="eb-t">' + title + '</span>' + (sub ? '<span class="eb-s">' + sub + '</span>' : '') + '</div>';
+}
+// живий захід учасника: додаємо без чекання опитування; перемальовка — не частіше ніж раз на 150 мс
+let kpJoinRaf = 0;
+function kpJoinLive(name, count) {
+  if (!name || !state || !Array.isArray(state.participants) || !raffleOpen) return;
+  if (typeof isBlacklisted === 'function' && isBlacklisted(name)) return;
+  if (state.participants.includes(name)) return;
+  state.participants.push(name); state.count = Math.max(count || 0, state.participants.length);
+  if (kpJoinRaf) return;
+  kpJoinRaf = setTimeout(() => {
+    kpJoinRaf = 0;
+    document.getElementById('participants-count-title').textContent = state.participants.length;
+    if (phase === 'idle') renderParticipants(state.participants);
+  }, 150);
 }
 function renderParticipants(list) {
   const box = document.getElementById('main-box');
@@ -742,7 +759,8 @@ async function rollInts(count, max) {
   if (max <= 1) { lastRollSource = 'crypto'; return new Array(count).fill(0); }
   try {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 4000);
+    // сервер сам чекає random.org (підписаний API до 7 с, далі відкритий до 3.5 с) — клієнт не здається раніше за нього
+    const t = setTimeout(() => ctl.abort(), 12000);
     const res = await fetch('/api/random/ints?n=' + count + '&max=' + max, { signal: ctl.signal });
     clearTimeout(t);
     const d = await res.json();
@@ -766,7 +784,7 @@ async function rollPick(arr, n, what) {
   if (a.length < 2) { lastRollSource = 'crypto'; lastRollProof = null; return a.slice(0, n); }
   try {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 6000);
+    const t = setTimeout(() => ctl.abort(), 12000);
     const res = await fetch('/api/random/perm?n=' + a.length + '&k=' + n +
                             (what ? '&what=' + encodeURIComponent(what) : ''), { signal: ctl.signal });
     clearTimeout(t);
@@ -1978,7 +1996,7 @@ function renderChatgameWinners() {
       '<div class="cg-av"><span></span><img alt=""><b class="cg-num">' + (i + 1) + '</b></div>' +
       '<div class="chatgame-winner-info">' +
         '<div class="cg-top"><span class="cg-nick">' + escapeHtml(w.nick) + '</span><span class="cg-time">' + escapeHtml(w.time || '') + '</span></div>' +
-        (w.slot ? '<div class="cg-slot" title="' + escapeHtml(w.slot) + '">' + escapeHtml(w.slot) + '</div>'
+        (w.slot ? '<div class="cg-slot">' + parseChatContent(String(w.slot)) + '</div>'
                 : '<div class="cg-slot empty"><span class="cg-typing"><i></i><i></i><i></i></span>ждём сообщение</div>') +
       '</div>' +
       '<div class="cg-acts">' +
@@ -2439,7 +2457,30 @@ function showAnnounce(name, seconds, confirmOn) {
   }
 }
 
+// плашка відповіді переможця поверх лобі Батл Рояля (там немає загальної картки переможця):
+// спершу «ждём сообщение…», потім сам текст — його можна виділити мишкою й скопіювати
+function kpReplyShow(name, message) {
+  let el = document.getElementById('kp-reply');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'kp-reply';
+    el.innerHTML = '<div class="kp-reply-top"><span class="kp-reply-k">ПОБЕДИТЕЛЬ</span><b class="kp-reply-n"></b><button type="button" class="kp-reply-x" title="Закрыть">✕</button></div><div class="kp-reply-body"></div>';
+    el.querySelector('.kp-reply-x').onclick = () => el.classList.remove('on');
+    document.body.appendChild(el);
+  }
+  const n = el.querySelector('.kp-reply-n');
+  if (message == null) n.textContent = name;
+  else if (n.textContent.toLowerCase() !== String(name).toLowerCase()) return;   // відповідь не того, кого показуємо
+  const html = message == null
+    ? '<div class="kp-reply-wait"><span class="cg-typing"><i></i><i></i><i></i></span>ждём сообщение в чате…</div>'
+    : '<div class="kp-reply-msg">' + parseChatContent(String(message)) + '</div>';
+  el.querySelector('.kp-reply-body').innerHTML = html;
+  el.classList.add('on');
+  // після фіналу переможець великим планом — повідомлення прямо в його картці (плашку зверху тоді ховаємо)
+  const card = document.getElementById('sf-win-msg');
+  if (card) card.innerHTML = html;
+}
 function updateAnnounceMsg(name, message) {
+  if (gameMode === 'royale') kpReplyShow(name, message);
   const ann = document.getElementById('winner-announce');
   if (!ann.classList.contains('visible')) return;
   const waName = document.getElementById('wa-name').textContent;
@@ -2452,7 +2493,7 @@ function updateAnnounceMsg(name, message) {
 
   setKpTimer(timerEl, 'answered');   // відповів — бейдж стає зеленим «Ответил», як у Бонусбурі
   subEl.style.display = 'none';
-  msgEl.textContent = message;
+  msgEl.innerHTML = parseChatContent(String(message));   // емоути Kick — картинками (parseChatContent екранує текст)
   msgEl.style.display = '';
 }
 
@@ -2519,6 +2560,8 @@ function addWinner(name) {
      Решта конвеєра (історія, сервер, чат-анонс, таймер підтвердження) працює як скрізь */
   /* «Нищий кейс» показує власну картку виграшу — загальна заставка з таймером там зайва */
   if (gameMode !== 'royale' && gameMode !== 'dnd') showAnnounce(name, seconds, confirmOn);
+  // у Батл Роялі загальної картки немає — відповідь переможця показуємо плашкою поверх лобі
+  if (gameMode === 'royale' && confirmOn) kpReplyShow(name, null);
   renderRollSource();
 
   if (confirmOn) {
@@ -2557,6 +2600,8 @@ function renderWinners() {
         '<span class="w-num">' + (i + 1) + '</span>' +
         '<span class="w-name">' + escapeHtml(w.name) + '</span>' +
       '</div>' +
+      // що написав переможець — можна виділити й скопіювати
+      (w.message ? '<div class="w-msg">' + parseChatContent(String(w.message)) + '</div>' : '') +
     '</div>'
   ).join('');
 }
@@ -2864,3 +2909,6 @@ function initCashhuntBulbs() {
   });
   boxObs.observe(boxEl, { attributes: true, attributeFilter: ['class'] });
 })();
+
+/* ── Повідомлення переможця й чату можна виділяти мишкою (будь-яку частину) і копіювати Ctrl+C.
+   Сторінка вимикає виділення тексту (body), тож потрібні блоки дозволені в shell.css. */

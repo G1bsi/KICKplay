@@ -70,6 +70,8 @@
     $('mb2-again').onclick = () => restart();
     dom.free.onclick = () => setFree(!fly.on);
     dom.auto.onclick = () => setFree(false);
+    // ніки всіх кульок — один канвас під мітками топ-10 (DOM-мітка на кожну з 1000 кульок важка)
+    dom.namecv = document.createElement('canvas'); dom.namecv.className = 'mb2-namecv'; dom.labels.appendChild(dom.namecv); dom.namectx = dom.namecv.getContext('2d');
     for (let k = 0; k < LABELS; k++) { const d = document.createElement('div'); d.className = 'mb2-lab'; dom.labels.appendChild(d); dom.lab.push({ el: d, txt: '' }); }
     return dom;
   }
@@ -664,20 +666,38 @@
   const pv = () => (G.v3);
   function labels() {
     const w = dom.root.clientWidth, h = dom.root.clientHeight, cam = G.camera, v = pv();
-    const list = (ST.racing || []).slice(0, LABELS);
+    // у рамці — лише перший у гонці (золота рамка й місце); усі інші — білі ніки на канвасі нижче
+    const list = (ST.racing || []).slice(0, 1), top = new Set(list);
     for (let k = 0; k < LABELS; k++) {
       const L = dom.lab[k], i = list[k];
       if (i == null || ST.phase === 'intro') { if (L.on) { L.el.style.display = 'none'; L.on = false; } continue; }
       v.set(ST.rx[i], ST.ry[i] + 1.1, ST.rz[i]);
       const d = v.distanceTo(cam.position);
       v.project(cam);
-      if (v.z > 1 || d > 60 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) { if (L.on) { L.el.style.display = 'none'; L.on = false; } continue; }
+      if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) { if (L.on) { L.el.style.display = 'none'; L.on = false; } continue; }
       if (!L.on) { L.el.style.display = 'block'; L.on = true; }
       const txt = (k + 1 + S.finishOrder.length) + ' ' + S.nicks[i];
-      if (L.txt !== txt) { L.txt = txt; L.el.textContent = txt; L.el.style.borderColor = ST.colors[i]; L.el.classList.toggle('gold', k === 0 && !S.finishOrder.length); }
+      if (L.txt !== txt) { L.txt = txt; L.el.textContent = txt; L.el.style.borderColor = ST.colors[i]; L.el.classList.toggle('gold', k === 0); }
       L.el.style.transform = 'translate(' + ((v.x * 0.5 + 0.5) * w).toFixed(1) + 'px,' + ((-v.y * 0.5 + 0.5) * h).toFixed(1) + 'px) translate(-50%,-100%)';
-      L.el.style.opacity = d > 40 ? (60 - d) / 20 : 1;
     }
+    // решта кульок — ніки на канвасі (без обмеження відстані: здалеку дрібніше, але не зникають)
+    const cv = dom.namecv, c = dom.namectx, dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+    if (ST.phase === 'intro' || fly.hideNames) return;
+    // кожна кулька — свій нік над нею: фіксований розмір, білий з темним контуром, без пріоритетів і без приховування
+    // (відбір «ближчі першими» перемикав ніки щокадру — мерехтіло); порядок малювання сталий — за номером кульки
+    c.textAlign = 'center'; c.textBaseline = 'bottom'; c.lineJoin = 'round';
+    c.font = '700 12px Manrope, Inter, sans-serif'; c.lineWidth = 3.2; c.strokeStyle = 'rgba(6,8,18,.9)'; c.fillStyle = '#ffffff';
+    for (let i = 0; i < S.N; i++) {
+      if (!S.alive[i] || S.fin[i] || top.has(i)) continue;
+      v.set(ST.rx[i], ST.ry[i] + 0.95, ST.rz[i]);
+      v.project(cam);
+      if (v.z > 1 || v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.1) continue;
+      const x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h, nick = S.nicks[i];
+      c.strokeText(nick, x, y); c.fillText(nick, x, y);
+    }
+    c.globalAlpha = 1;
   }
 
   // ── режисер камери ──
@@ -1069,6 +1089,7 @@
       dom.root.classList.remove('visible'); loading(null); dom.end.classList.remove('on'); dom.win.classList.remove('on'); dom.big.classList.remove('on');
       dom.board.innerHTML = ''; dom.rows = []; dom.feed.innerHTML = '';
       for (const L of dom.lab) { L.el.style.display = 'none'; L.on = false; L.txt = ''; }
+      if (dom.namectx) dom.namectx.clearRect(0, 0, dom.namecv.width, dom.namecv.height);
     }
     if (G && fly.on) setFree(false);
     if (dom) dom.pick.classList.remove('on');

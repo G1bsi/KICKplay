@@ -54,11 +54,13 @@
 
 /* ніки над кульками */
 .mb2-labels { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.mb2-namecv { position: absolute; left: 0; top: 0; pointer-events: none; }
 .mb2-lab {
   position: absolute; left: 0; top: 0; display: none; padding: 3px 8px; border-radius: 7px; white-space: nowrap;
   font: 700 12px/1.2 var(--font-ui, sans-serif); background: rgba(8, 8, 20, .7); border: 1.5px solid #fff; will-change: transform;
 }
-.mb2-lab.gold { background: rgba(70, 44, 0, .78); border-color: #ffcf5a !important; color: #ffe39a; }
+.mb2-lab { color: #fff; }
+.mb2-lab.gold { background: rgba(70, 44, 0, .78); border-color: #ffcf5a !important; color: #fff; }
 
 /* великий текст (відлік) */
 .mb2-big { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 4; pointer-events: none; opacity: 0;

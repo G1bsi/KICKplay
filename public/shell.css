@@ -24,6 +24,7 @@ body {
 }
 /* виділяти можна лише ніки, переможців, чат і поля */
 .participant-row .p-name, .participant-row span:last-child, .w-name, .wa-name, .chat-msg,
+.wa-msg, .w-msg, .dnd-msg, .chatgame-msg-text,
 input[type=text], input[type=number], input[type=password] { user-select: text; -webkit-user-select: text; }
 button, input, select, label, a, [onclick], summary, details { pointer-events: auto !important; cursor: pointer; }
 :focus-visible { outline: none; box-shadow: var(--focus-ring); }
@@ -527,3 +528,27 @@ body.reg-open .reg-sub .rs-off { display: none; }
 #saved-msg.reg-note.ok i { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 10px rgba(var(--accent-rgb), .6); }
 #saved-msg.reg-note.err { color: #ff7a8a; background: rgba(var(--danger-rgb), .1); border: 1px solid rgba(var(--danger-rgb), .35); }
 #saved-msg.reg-note.err i { background: var(--danger); color: #fff; }
+
+/* повідомлення переможця в списку — виділяється мишкою */
+.w-msg { margin-top: 5px; padding: 5px 8px; border-radius: 8px; font-size: 12.5px; line-height: 1.3; color: var(--text-muted);
+  background: rgba(255,255,255,.04); border: 1px solid var(--border); word-break: break-word; cursor: text; }
+.w-msg:hover { color: var(--text); border-color: rgba(var(--accent-rgb), .45); }
+.w-msg img { height: 1.4em; vertical-align: middle; }
+#winner-announce .wa-msg, .dnd-msg { cursor: text; }
+#winner-announce .wa-msg img { height: 1.25em; vertical-align: -0.2em; }
+.chatgame-winner-info .cg-slot:not(.empty) { cursor: text; }
+.chatgame-winner-info .cg-slot img { height: 1.3em; vertical-align: -0.25em; }
+.chatgame-msg-text { cursor: text; }
+
+/* відповідь переможця поверх лобі Батл Рояля (app.js kpReplyShow); видно лише коли лобі відкрите */
+#kp-reply { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 99990; display: none; min-width: 280px; max-width: min(620px, 90vw);
+  padding: 12px 16px 14px; border-radius: 16px; background: rgba(14,16,30,.92); box-shadow: 0 0 0 1px rgba(var(--accent-rgb), .45), 0 16px 40px rgba(0,0,0,.5); backdrop-filter: blur(8px); }
+body:has(#royale-overlay.visible) #kp-reply.on { display: block; }
+body:has(#so-winner.show) #kp-reply.on { display: none; }   /* картка чемпіона показує відповідь сама */
+#kp-reply .kp-reply-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+#kp-reply .kp-reply-k { font: 800 10px/1 var(--font-ui); letter-spacing: 2px; color: var(--text-faint); }
+#kp-reply .kp-reply-n { flex: 1; font: 800 16px/1.1 var(--font-ui); color: #ffd25a; user-select: text; -webkit-user-select: text; }
+#kp-reply .kp-reply-x { width: 26px; height: 26px; border-radius: 8px; border: 0; background: rgba(255,255,255,.08); color: var(--text-muted); font-size: 12px; }
+#kp-reply .kp-reply-msg { font: 700 20px/1.3 var(--font-ui); color: #fff; word-break: break-word; user-select: text; -webkit-user-select: text; cursor: text; }
+#kp-reply .kp-reply-msg img { height: 1.3em; vertical-align: -0.25em; }
+#kp-reply .kp-reply-wait { font: 600 13px/1.2 var(--font-ui); color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
