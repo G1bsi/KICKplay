@@ -1811,6 +1811,7 @@ function openChatgameOverlay(nick) {
   overlay.classList.add('visible');
 
   document.getElementById('chatgame-winner-name').textContent = nick;
+  if (window.kpWinnerInfo) kpWinnerInfo(document.getElementById('cg-winfo'), nick);   // акаунт / фоловінг / саб
   document.getElementById('chatgame-msgs').innerHTML =
     '<div id="chatgame-no-msgs"><span class="cg-typing"><i></i><i></i><i></i></span>ждём ответ в чате</div>';
   const oldBadge = document.getElementById('chatgame-replied-badge');
@@ -1957,6 +1958,7 @@ function addChatgameWinner(nick, slot) {
   renderChatgameWinners();
   saveChatgameWinnersToServer();
   document.getElementById('chatgame-winner-name').textContent = nick;
+  if (window.kpWinnerInfo) kpWinnerInfo(document.getElementById('cg-winfo'), nick);   // акаунт / фоловінг / саб
 }
 
 function deleteChatgameWinner(idx) {
@@ -2463,12 +2465,12 @@ function kpReplyShow(name, message) {
   let el = document.getElementById('kp-reply');
   if (!el) {
     el = document.createElement('div'); el.id = 'kp-reply';
-    el.innerHTML = '<div class="kp-reply-top"><span class="kp-reply-k">ПОБЕДИТЕЛЬ</span><b class="kp-reply-n"></b><button type="button" class="kp-reply-x" title="Закрыть">✕</button></div><div class="kp-reply-body"></div>';
+    el.innerHTML = '<div class="kp-reply-top"><span class="kp-reply-k">ПОБЕДИТЕЛЬ</span><b class="kp-reply-n"></b><button type="button" class="kp-reply-x" title="Закрыть">✕</button></div><div class="kp-winfo kp-winfo-sm"></div><div class="kp-reply-body"></div>';
     el.querySelector('.kp-reply-x').onclick = () => el.classList.remove('on');
     document.body.appendChild(el);
   }
   const n = el.querySelector('.kp-reply-n');
-  if (message == null) n.textContent = name;
+  if (message == null) { n.textContent = name; if (window.kpWinnerInfo) kpWinnerInfo(el.querySelector('.kp-winfo'), name); }
   else if (n.textContent.toLowerCase() !== String(name).toLowerCase()) return;   // відповідь не того, кого показуємо
   const html = message == null
     ? '<div class="kp-reply-wait"><span class="cg-typing"><i></i><i></i><i></i></span>ждём сообщение в чате…</div>'

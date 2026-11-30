@@ -67,6 +67,7 @@ function ensureDom() {
     '<div class="sf-win" id="so-winner">' +
       '<div class="sf-win-av" id="sf-win-av"></div>' +
       '<div class="sf-win-n" id="so-winner-name"></div>' +
+      '<div class="kp-winfo" id="sf-winfo"></div>' +   // акаунт / фоловінг / саб (winner-card.js)
       '<div class="sf-win-msg" id="sf-win-msg"></div>' +   // відповідь переможця в чаті (app.js kpReplyShow)
       '<button class="sf-win-x" id="so-winner-close" type="button">Готово</button>' +
     '</div>';
@@ -819,6 +820,7 @@ function outro(dt) {
     W.fx.confetti(new THREE.Vector3(w.x, w.y + 5, w.z), 160, 10);
     BR3.snd('br-win', 0.85);
     $('so-winner-name').textContent = w.nick;
+    if (window.kpWinnerInfo) kpWinnerInfo($('sf-winfo'), w.nick);
     $('so-winner').style.setProperty('--pc', BR3.cssOf(w.nick)); $('sf-win-av').innerHTML = avatarHtml(w.nick);
     setTimeout(() => { if (G && G.winner === w) $('so-winner').classList.add('show'); }, 900);
     // переможця записуємо одразу (лобі оновить свій стан)

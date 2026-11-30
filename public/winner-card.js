@@ -101,15 +101,20 @@
     let box = document.querySelector('#winner-announce .wa-info');
     if (!box) { box = document.createElement('div'); box.className = 'wa-info'; const card = document.querySelector('#winner-announce .wa-card'); if (card) card.insertAdjacentElement('afterend', box); }
     if (!box) return;
+    fillInfo(box, name, () => ++infoSeq, () => infoSeq);
+  }
+  // заповнює будь-який контейнер плашками інфо (і в інших режимах: Бонусбуря, Батл Рояль, Нищий кейс)
+  function fillInfo(box, name, next, cur) {
     box.innerHTML = ''; box.classList.remove('show');
-    const my = ++infoSeq;
+    if (!name) return;
+    const my = next(), infoSeq_ = cur;
     // Kick час від часу відповідає помилкою — до 3 спроб із паузою
     const load = (n) => fetch('/api/userinfo/' + encodeURIComponent(name), { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null).catch(() => null)
-      .then(j => (j && j.ok) || n <= 1 || my !== infoSeq ? j : new Promise(res => setTimeout(res, 2200)).then(() => load(n - 1)));
+      .then(j => (j && j.ok) || n <= 1 || my !== infoSeq_() ? j : new Promise(res => setTimeout(res, 2200)).then(() => load(n - 1)));
     load(3)
       .then(j => {
-        if (my !== infoSeq || !j || !j.ok) return;
+        if (my !== infoSeq_() || !j || !j.ok) return;
         const out = [];
         const a = j.createdAt && ago(j.createdAt);
         if (a) out.push(a.days < 30 ? chip('warn', 'Новый аккаунт', a.span, 'Создан ' + a.date) : chip('', 'Аккаунт', a.date + ' · ' + a.span));
@@ -123,6 +128,12 @@
         if (out.length) box.classList.add('show');
       });
   }
+
+  window.kpWinnerInfo = function (box, name) {
+    if (!box) return;
+    box._seq = box._seq || 0;
+    fillInfo(box, name, () => ++box._seq, () => box._seq);
+  };
 
   window.spawnParticles = function () {};              // старі CSS-частинки замінює canvas-конфеті
 

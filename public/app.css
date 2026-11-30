@@ -2258,7 +2258,10 @@ button > svg.kp-ico-only { margin-right: 0; vertical-align: -3px; }
 #winner-announce .wa-actions .wa-close { margin-top: 0; }
 #winner-announce .wa-ban { padding: 11px 20px; border-radius: 12px; font: 800 13px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase; opacity: 0; }
 #winner-announce.visible .wa-ban { animation: waFade .4s var(--ease-out) .8s forwards; }
-#chatgame-controls .cg-ban { padding: 0 18px; border-radius: var(--r-sm); font: 800 var(--fs-sm)/1 var(--font-ui); }
+/* «В блеклист» — як сусідні «Следующий» / «Закрыть»: той самий розмір, шрифт і скруглення, іконка з текстом по центру */
+#chatgame-controls button { height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; box-sizing: border-box; }
+#chatgame-controls .cg-ban { justify-content: center; gap: 10px; }
+#chatgame-controls .cg-ban svg { width: 17px; height: 17px; flex: 0 0 auto; }
 /* список переможців: кнопка бану при наведенні, заблоковані — перекреслені з червоною міткою */
 #winners-box .winner-row { position: relative; }
 #winners-box .w-ban { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; padding: 0; border-radius: 8px;

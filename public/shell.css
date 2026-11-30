@@ -581,3 +581,26 @@ body:has(#kp-speed.show) .sf-feed, body:has(#kp-speed.show) .so-feed, body:has(#
 #kp-exit .kp-exit-stay:hover, #kp-exit .kp-exit-stay:focus-visible { background: rgba(255, 255, 255, 0.14); outline: none; }
 #kp-exit .kp-exit-go { background: #ff5a45; color: #fff; }
 #kp-exit .kp-exit-go:hover { background: #ff6f5c; }
+/* інфо про переможця (акаунт / фоловінг / саб) в інших режимах — winner-card.js kpWinnerInfo() */
+.kp-winfo { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; opacity: 0; transform: translateY(6px);
+  transition: opacity .3s ease-out, transform .3s ease-out; pointer-events: none; }
+.kp-winfo:empty { display: none; }
+.kp-winfo.show { opacity: 1; transform: none; }
+.kp-winfo .wa-ic { display: flex; align-items: baseline; gap: 8px; padding: 7px 13px; border-radius: 12px; white-space: nowrap;
+  background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); backdrop-filter: blur(4px); }
+.kp-winfo .wa-ic span { font: 800 11px/1 Manrope, system-ui, sans-serif; letter-spacing: 1.4px; text-transform: uppercase; color: rgba(255,255,255,.55); }
+.kp-winfo .wa-ic b { font: 700 15px/1 Manrope, system-ui, sans-serif; color: #fff; font-variant-numeric: tabular-nums; }
+.kp-winfo .wa-ic.ok { box-shadow: inset 0 0 0 1px rgba(83,252,24,.35); }
+.kp-winfo .wa-ic.ok span { color: #7dff4f; }
+.kp-winfo .wa-ic.gold { background: rgba(255,201,61,.12); box-shadow: inset 0 0 0 1px rgba(255,201,61,.45); }
+.kp-winfo .wa-ic.gold span, .kp-winfo .wa-ic.gold b { color: #ffd45c; }
+.kp-winfo .wa-ic.mod { box-shadow: inset 0 0 0 1px rgba(139,92,246,.5); }
+.kp-winfo .wa-ic.mod span { color: #b79bff; }
+.kp-winfo .wa-ic.warn { background: rgba(255,75,75,.14); box-shadow: inset 0 0 0 1px rgba(255,90,90,.55); }
+.kp-winfo .wa-ic.warn span, .kp-winfo .wa-ic.warn b { color: #ff8a8a; }
+/* компактні — у плашці переможця (Батл Рояль) і в «Играет» (Нищий кейс) */
+.kp-winfo.kp-winfo-sm { justify-content: flex-start; gap: 5px; margin-top: 6px; }
+.kp-winfo.kp-winfo-sm .wa-ic { padding: 4px 8px; border-radius: 8px; gap: 5px; }
+.kp-winfo.kp-winfo-sm .wa-ic span { font-size: 9.5px; letter-spacing: 1px; }
+.kp-winfo.kp-winfo-sm .wa-ic b { font-size: 12px; }
+#kp-reply .kp-winfo-sm { margin: 0 0 8px; }

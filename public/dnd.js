@@ -145,7 +145,7 @@
       '<div id="dnd-stage"></div>' +
       '<div class="dnd-board dnd-board-l" id="dnd-board-l"></div>' +
       '<div class="dnd-board dnd-board-r" id="dnd-board-r"></div>' +
-      '<div class="dnd-top"><div class="dnd-who" id="dnd-who"><div class="dnd-av" id="dnd-av"><span></span><img alt=""></div><div><div class="dnd-who-k">Играет</div><div class="dnd-who-n" id="dnd-who-n">…</div></div></div>' +
+      '<div class="dnd-top"><div class="dnd-who" id="dnd-who"><div class="dnd-av" id="dnd-av"><span></span><img alt=""></div><div><div class="dnd-who-k">Играет</div><div class="dnd-who-n" id="dnd-who-n">…</div><div class="kp-winfo kp-winfo-sm" id="dnd-winfo"></div></div></div>' +
         '<div class="dnd-offers" id="dnd-offers"></div><div class="dnd-chat" id="dnd-chat"></div></div>' +
       '<div class="dnd-panel" id="dnd-panel">' +
         '<div class="dnd-panel-h"><div><div class="dnd-panel-t">Суммы в кейсах</div><div class="dnd-panel-s">16 кейсов от мин. до макс.</div></div></div>' +
@@ -695,6 +695,7 @@
   function setPlayer(player) {
     S.player = player;
     $('dnd-who-n').textContent = player; $('dnd-who').classList.remove('dnd-rolling');
+    if (window.kpWinnerInfo) kpWinnerInfo($('dnd-winfo'), player);   // акаунт / фоловінг / саб
     if (window.WC) WC.avatar($('dnd-av'), player);
   }
   // ── хто грає: вписати нік (нагорода за бали каналу) або рулетка серед учасників ──
