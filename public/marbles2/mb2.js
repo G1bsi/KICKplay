@@ -666,6 +666,9 @@
   const pv = () => (G.v3);
   function labels() {
     const w = dom.root.clientWidth, h = dom.root.clientHeight, cam = G.camera, v = pv();
+    // матриці камери оновлює лише render() — а мітки малюємо ДО нього; без цього ніки відставали на кадр
+    // і на камері, «прилиплій» до кульки, смикались
+    cam.updateMatrixWorld();
     // у рамці — лише перший у гонці (золота рамка й місце); усі інші — білі ніки на канвасі нижче
     const list = (ST.racing || []).slice(0, 1), top = new Set(list);
     for (let k = 0; k < LABELS; k++) {
@@ -704,8 +707,10 @@
   // План обирається з «гістерезисом» (мінімум 2.5 с до наступної склейки), обʼєкт зйомки
   // тримається щонайменше 2.5 с, а позиція кульки й напрям траси для камери згладжені —
   // інакше кадр смикається на кожній зміні лідера і на кожній рамці траси.
-  const SHOTS = ['chase', 'side', 'chase', 'top', 'pack'];
-  const HOLD = 2.5;
+  // як у Marbles on Stream: один безперервний план без склейок — камера позаду лідера, низько й близько,
+  // дивиться туди, куди котиться кулька (напрям — згладжена швидкість), і плавно повертає на віражах
+  const SHOTS = ['follow'];
+  const HOLD = 1.5;
   // рамка траси в дробовій позиції (між сусідніми рамками — лінійно)
   // lo/hi — межі шляху (на трасі з розвилками рамки сусідніх шляхів лежать підряд у масиві)
   function frameLerp(sIdx, out, lo, hi) {
@@ -725,13 +730,12 @@
     if (subj < 0) return 'end';
     if (S.zone[subj] === 0 || (S.map.raw.theme === 'zeus' && S.idx[subj] < 70)) return 'funnel';
     const idx = S.idx[subj];
-    for (const g of ST.gaps) if (idx > g[0] - 60 && idx < g[1] + 16) return 'gap' + g[2];
     // вежа-спіраль (одна в «Неоні», дві в «Спиральных башнях»)
     const tws = m.raw.towers || (m.raw.tower ? [m.raw.tower] : []);
     if (S.zone[subj] === 1) for (const tw of tws) {
       if (!tw.hr) continue;
       const d = Math.hypot(ST.rx[subj] - tw.c[0], ST.rz[subj] - tw.c[2]);
-      if (Math.abs(d - tw.hr) < 6 && ST.ry[subj] < tw.z0 + 2.5 && (tw.z1 == null || ST.ry[subj] > tw.z1 - 2)) { C.tw = tw; return 'helix'; }
+      if (Math.abs(d - tw.hr) < 6 && ST.ry[subj] < tw.z0 + 2.5 && (tw.z1 == null || ST.ry[subj] > tw.z1 - 2)) { C.tw = tw; return SHOTS[0]; }
     }
     return SHOTS[C.si || 0];
   }
@@ -740,7 +744,6 @@
     C.subjT = (C.subjT || 0) + dt;
     const ok = C.subj >= 0 && C.subj < S.N && S.alive[C.subj] && !S.fin[C.subj];
     let want = racing.length ? racing[0] : -1;
-    if (C.mode === 'pack' && racing.length > 20) want = racing[Math.floor(racing.length * 0.25)];
     if ((!ok || C.subjT > HOLD) && want !== C.subj) { C.subj = want; C.subjT = 0; C.snapSubj = true; }
     return C.subj;
   }
@@ -749,7 +752,6 @@
     const subj = pickSubject(dt);
     // вибір плану
     C.modeT = (C.modeT || 0) + dt;
-    if (C.mode && SHOTS.indexOf(C.mode) >= 0 && C.modeT > 7.5) C.si = ((C.si || 0) + 1) % SHOTS.length;
     const want = wantMode(subj);
     if (want !== C.mode && (C.modeT > HOLD || !C.mode || C.mode === 'intro' || C.mode === 'fin' || C.mode === 'end' || want === 'fin' || want === 'end')) {
       C.mode = want; C.modeT = 0; C.cut = true;
@@ -767,6 +769,14 @@
       sp.x += (ST.rx[subj] - sp.x) * ks; sp.y += (ST.ry[subj] - sp.y) * ks; sp.z += (ST.rz[subj] - sp.z) * ks;
       tv.x += (FR.t[0] - tv.x) * kt; tv.y += (FR.t[1] - tv.y) * kt; tv.z += (FR.t[2] - tv.z) * kt; tv.normalize();
       rv.x += (FR.r[0] - rv.x) * kt; rv.y += (FR.r[1] - rv.y) * kt; rv.z += (FR.r[2] - rv.z) * kt; rv.normalize();
+      // напрям руху: швидкість кульки, згладжена ~0.4 с; повільна кулька — тримаємо попередній (або напрям траси)
+      const dv = C.dv || (C.dv = new THREE.Vector3().copy(tv));
+      const vx = S.vx[subj], vy = S.vy[subj], vz = S.vz[subj], spd = Math.hypot(vx, vy, vz);
+      if (C.cut) dv.copy(tv);
+      const kd = 1 - Math.exp(-2.6 * dt);
+      if (spd > 1.2) { dv.x += (vx / spd - dv.x) * kd; dv.y += (vy / spd - dv.y) * kd; dv.z += (vz / spd - dv.z) * kd; }
+      else { dv.x += (tv.x - dv.x) * kd * 0.5; dv.y += (tv.y - dv.y) * kd * 0.5; dv.z += (tv.z - dv.z) * kd * 0.5; }
+      dv.normalize();
     }
     const mode = C.mode;
     if (mode === 'intro') {
@@ -793,6 +803,36 @@
       const tw = C.tw || m.raw.tower, dx = x - tw.c[0], dz = z - tw.c[2], d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, R2 = tw.r + 1.6;
       pos.set(tw.c[0] + ux * R2 - T.x * 6, y + 4.2, tw.c[2] + uz * R2 - T.z * 6); look.set(x + T.x * 3, y + 0.3, z + T.z * 3); return 4;
     }
+    if (mode === 'follow') {
+      // вид зверху-збоку, як з літака, що летить поряд: тримаємо лідера, але відлітаємо так, щоб у кадр влазила вся група
+      // (кульки в межах 60 м від лідера; хто відстав далі — уже не тягне камеру на пів траси)
+      const racing = ST.racing || [];
+      let cx = x, cy = y, cz = z, n = 1;
+      for (let k = 0; k < racing.length; k++) {
+        const i = racing[k]; if (i === subj) continue;
+        const dx = ST.rx[i] - x, dy2 = ST.ry[i] - y, dz = ST.rz[i] - z;
+        if (dx * dx + dy2 * dy2 + dz * dz > 3600) continue;
+        cx += ST.rx[i]; cy += ST.ry[i]; cz += ST.rz[i]; n++;
+      }
+      cx /= n; cy /= n; cz /= n;
+      // центр кадру — між лідером і центром групи (лідер ближче до переднього краю кадру)
+      const fx = x * 0.45 + cx * 0.55, fy = y * 0.45 + cy * 0.55, fz = z * 0.45 + cz * 0.55;
+      let spread = Math.hypot(x - fx, y - fy, z - fz);
+      for (let k = 0; k < racing.length; k++) {
+        const i = racing[k]; const dx = ST.rx[i] - x, dy2 = ST.ry[i] - y, dz = ST.rz[i] - z;
+        if (dx * dx + dy2 * dy2 + dz * dz > 3600) continue;
+        spread = Math.max(spread, Math.hypot(ST.rx[i] - fx, ST.ry[i] - fy, ST.rz[i] - fz));
+      }
+      C.spread = C.spread == null ? spread : C.spread + (spread - C.spread) * (1 - Math.exp(-(spread > C.spread ? 2.2 : 0.8) * dt));
+      const dist = Math.max(16, Math.min(70, C.spread * 1.75 + 10));
+      // напрям руху (горизонтально) і бік; висота ~40°
+      const D = C.dv, hl = Math.hypot(D.x, D.z) || 1, bx = D.x / hl, bz = D.z / hl, sx = -bz, sz = bx;
+      const el = 0.7, hor = Math.cos(el) * dist, up = Math.sin(el) * dist;
+      // камера попереду групи й трохи збоку, дивиться назад — лідер найближчий, за ним видно всю погоню
+      pos.set(fx + bx * hor * 0.9 + sx * hor * 0.38, fy + up, fz + bz * hor * 0.9 + sz * hor * 0.38);
+      look.set(fx - bx * 2, fy, fz - bz * 2);
+      return 4;
+    }
     if (mode === 'chase') { pos.set(x - T.x * 9, y - T.y * 9 + 4.2, z - T.z * 9); look.set(x + T.x * 6, y + T.y * 6, z + T.z * 6); return 3; }
     if (mode === 'side') { pos.set(x + Rr.x * 10 + T.x * 3, y + 3.5, z + Rr.z * 10 + T.z * 3); look.set(x + T.x * 2, y, z + T.z * 2); return 2.5; }
     if (mode === 'top') { pos.set(x - T.x * 4, y + 17, z - T.z * 4); look.set(x + T.x * 3, y, z + T.z * 3); return 2.5; }
@@ -803,17 +843,41 @@
     const C = G.cam, cam = G.camera;
     if (!tp.a) { tp.a = new THREE.Vector3(); tp.b = new THREE.Vector3(); }
     if (fly.on) { flyUpdate(dt); return; }
+    if (orb.on && orbitUpdate(dt)) return;
     const k = camTarget(dt, tp.a, tp.b);
     // новий план — жорстка склейка, як у трансляції (а не проліт крізь пів траси)
     if (C.cut) { C.cut = false; C.init = false; }
-    if (!C.init) { C.pos.copy(tp.a); C.look.copy(tp.b); C.init = true; }
-    C.pos.lerp(tp.a, 1 - Math.exp(-k * dt)); C.look.lerp(tp.b, 1 - Math.exp(-k * 1.8 * dt));
+    const vel = C.vel || (C.vel = new THREE.Vector3());
+    if (!C.init) { C.pos.copy(tp.a); C.look.copy(tp.b); C.init = true; vel.set(0, 0, 0); C.roll = 0; C.yawP = null; }
+    if (C.mode === 'follow' && dt > 0) {
+      // «як на літаку»: позиція — пружина з інерцією (камера розганяється, проноситься трохи далі й плавно гальмує),
+      // а не миттєве підтягування; у поворотах — крен, як у літака на віражі
+      const w = 2.4, sub = Math.max(1, Math.ceil(dt / 0.02)), h = dt / sub;
+      for (let i = 0; i < sub; i++) {
+        vel.x += ((tp.a.x - C.pos.x) * w * w - vel.x * 1.6 * w) * h;
+        vel.y += ((tp.a.y - C.pos.y) * w * w - vel.y * 1.6 * w) * h;
+        vel.z += ((tp.a.z - C.pos.z) * w * w - vel.z * 1.6 * w) * h;
+        C.pos.addScaledVector(vel, h);
+      }
+      C.look.lerp(tp.b, 1 - Math.exp(-5 * dt));
+      // крен: від швидкості повороту напрямку польоту
+      const D = C.dv, yaw = D ? Math.atan2(D.x, D.z) : 0;
+      let yr = 0; if (C.yawP != null) { let d = yaw - C.yawP; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; yr = d / dt; }
+      C.yawP = yaw;
+      const want = Math.max(-0.22, Math.min(0.22, yr * 0.18));
+      C.roll += (want - C.roll) * (1 - Math.exp(-2.2 * dt));
+    } else {
+      vel.set(0, 0, 0); C.yawP = null; C.roll = (C.roll || 0) * Math.exp(-4 * dt);
+      C.pos.lerp(tp.a, 1 - Math.exp(-k * dt)); C.look.lerp(tp.b, 1 - Math.exp(-k * 1.8 * dt));
+    }
     cam.position.copy(C.pos); cam.lookAt(C.look);
+    if (C.roll) cam.rotateZ(C.roll);
     if (C.shake > 0.01) { const a = C.shake; cam.position.x += (Math.random() - 0.5) * a; cam.position.y += (Math.random() - 0.5) * a; cam.position.z += (Math.random() - 0.5) * a; C.shake *= Math.exp(-7 * dt); }
   }
   // ── вільний політ (як у старих Шариках): WASD — рух, миша — огляд (pointer lock або затиснута кнопка),
   //    Space/E — вгору, C/Q — вниз, Shift — швидше, колесо — швидкість. Ctrl не чіпаємо: Ctrl+W закриває вкладку ──
   const PITCH_MAX = 1.45;
+  const FLY_HINT = 'WASD — движение · мышь — обзор · Space/E — вверх · C/Q — вниз · Shift — быстрее · колесо — скорость · Esc — отпустить мышь';
   const fly = { on: false, px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, mul: 1, k: {}, drag: false, lx: 0, ly: 0, big: 0, bound: false };
   function flyLock() {
     const cv = dom.canvas; if (document.pointerLockElement === cv) return;
@@ -894,13 +958,14 @@
   function setFree(on) {
     const C = G && G.cam; if (!C || !dom) return;
     on = !!on;
+    if (orb.on) { orb.on = false; orb.drag = false; C.cut = true; hint(false); }
     if (on && !fly.on) {
       bindFly();
       const cam = G.camera, d = new THREE.Vector3().subVectors(C.look, cam.position);
       fly.px = cam.position.x; fly.py = cam.position.y; fly.pz = cam.position.z;
       fly.yaw = Math.atan2(d.z, d.x); fly.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, Math.atan2(d.y, Math.hypot(d.x, d.z) || 1e-4)));
       fly.vx = fly.vy = fly.vz = 0; fly.k = {}; fly.mul = 1; fly.on = true;
-      flyLock(); hint(true);
+      dom.hint.textContent = FLY_HINT; flyLock(); hint(true);
     } else if (!on && fly.on) {
       fly.on = false; fly.drag = false; fly.k = {};
       if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) { /* не наш lock */ } }
@@ -910,6 +975,75 @@
     }
     C.free = fly.on;
     dom.free.classList.toggle('on', fly.on); dom.auto.classList.toggle('on', !fly.on);
+  }
+
+  // ── камера «прилипає» до місця: цифра 1–9 — стежити за тим, хто зараз на цьому місці (1 — лідер),
+  //    затиснута кнопка миші + рух — обертати навколо кульки, колесо — ближче/далі, 0 — назад до режисера ──
+  const orb = { on: false, rank: 1, yaw: 0, pitch: 0.42, dist: 11, drag: false, lx: 0, ly: 0, bound: false, subj: -1, init: false,
+    p: new THREE.Vector3(), dv: new THREE.Vector3(0, 0, 1), cp: new THREE.Vector3(), glide: 0 };
+  function bindOrbit() {
+    if (orb.bound || !dom) return; orb.bound = true;
+    const vis = () => dom && dom.root.classList.contains('visible') && S && ST;
+    window.addEventListener('keydown', e => {
+      if (!vis() || e.ctrlKey || e.altKey || e.metaKey) return;
+      const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code); if (!m) return;
+      const n = +m[1];
+      e.preventDefault(); e.stopPropagation();
+      if (n === 0) { setOrbit(0); return; }
+      setOrbit(n);
+    }, true);
+    dom.canvas.addEventListener('mousedown', e => { if (!orb.on) return; orb.drag = true; orb.lx = e.clientX; orb.ly = e.clientY; e.preventDefault(); });
+    window.addEventListener('mouseup', () => { orb.drag = false; });
+    window.addEventListener('blur', () => { orb.drag = false; });
+    window.addEventListener('mousemove', e => {
+      if (!orb.on || !orb.drag) return;
+      const dx = e.clientX - orb.lx, dy = e.clientY - orb.ly; orb.lx = e.clientX; orb.ly = e.clientY;
+      orb.yaw -= dx * 0.0065; orb.pitch = Math.max(0.08, Math.min(1.5, orb.pitch + dy * 0.005));   // нижче — камера пірнає під жолоб
+    });
+    dom.canvas.addEventListener('wheel', e => {
+      if (!orb.on) return; e.preventDefault();
+      orb.dist = Math.max(2.5, Math.min(90, orb.dist * Math.pow(1.13, e.deltaY / 100)));
+    }, { passive: false });
+    dom.canvas.addEventListener('contextmenu', e => { if (orb.on) e.preventDefault(); });
+  }
+  function setOrbit(n) {
+    const C = G && G.cam; if (!C || !dom) return;
+    if (n > 0) {
+      if (fly.on) setFree(false);
+      if (!orb.on) { orb.init = false; orb.pitch = 0.42; }
+      orb.on = true; orb.rank = n; orb.glide = 0;
+      dom.hint.textContent = n + ' место · тяни мышью — вращать · колесо — ближе/дальше · 1–9 — другое место · 0 — режиссёр';
+      hint(true);
+    } else if (orb.on) {
+      orb.on = false; orb.drag = false; C.cut = true; hint(false);
+    }
+    dom.free.classList.toggle('on', fly.on); dom.auto.classList.toggle('on', !fly.on && !orb.on);
+  }
+  function orbitUpdate(dt) {
+    const rk = ST.ranking || [], racing = ST.racing || [];
+    let i = rk[orb.rank - 1]; if (i == null) i = racing[0]; if (i == null) i = rk[0];
+    if (i == null) return false;
+    if (i !== orb.subj) { orb.subj = i; orb.glide = orb.init ? 0.0001 : 1; }
+    const x = ST.rx[i], y = ST.ry[i], z = ST.rz[i];
+    // центр: на зміні кульки — плавний переліт, далі — щільно за кулькою
+    orb.glide = Math.min(1, orb.glide + dt / 0.9);
+    const kc = !orb.init ? 1 : orb.glide < 1 ? 1 - Math.exp(-4 * dt) : 1 - Math.exp(-14 * dt);
+    if (!orb.init) orb.p.set(x, y, z); else orb.p.set(orb.p.x + (x - orb.p.x) * kc, orb.p.y + (y - orb.p.y) * kc, orb.p.z + (z - orb.p.z) * kc);
+    // кут камери — сталий у світі: сама вона не повертає за трасою, лише мишкою.
+    // Стартовий кут — позаду кульки в напрямку її руху на момент натискання цифри
+    if (!orb.init) {
+      const vx = S.vx[i], vz = S.vz[i];
+      orb.yaw = Math.hypot(vx, vz) > 0.5 ? Math.atan2(vx, vz) : Math.atan2(orb.p.x - G.camera.position.x, orb.p.z - G.camera.position.z);
+    }
+    const head = orb.yaw;
+    const cpch = Math.cos(orb.pitch), d = orb.dist;
+    const tx = orb.p.x - Math.sin(head) * cpch * d, ty = orb.p.y + Math.sin(orb.pitch) * d + 0.6, tz = orb.p.z - Math.cos(head) * cpch * d;
+    orb.cp.set(tx, ty, tz); orb.init = true;   // жорстко за кулькою — без власних «доворотів»
+    const cam = G.camera;
+    cam.position.copy(orb.cp); cam.lookAt(orb.p.x, orb.p.y + 0.4, orb.p.z);
+    G.cam.pos.copy(orb.cp); G.cam.look.set(orb.p.x, orb.p.y, orb.p.z);   // тінь і режисер підхоплять звідси
+    return true;
   }
 
   // сонце й тінь — за точкою огляду
@@ -985,7 +1119,7 @@
       if (G.gate.material.opacity <= 0) G.gate.visible = false;
     }
     acc += dt; let n = 0;
-    while (acc >= MB2Core.DT && n < 4) { physStep(); acc -= MB2Core.DT; n++; }
+    while (acc >= MB2Core.DT && n < 8) { physStep(); acc -= MB2Core.DT; n++; }
     if (n === 4) acc = 0;
     if (ST.finFocus > 0) ST.finFocus -= dt;
     if (ST.phase === 'race') {
@@ -1048,7 +1182,7 @@
     baseList = list;
     if (typeof phase !== 'undefined') phase = 'racing';
     dom.root.classList.add('visible'); dom.end.classList.remove('on');
-    gfxInit(); resize();
+    gfxInit(); resize(); bindOrbit();
     loadPost();
     const picked = await pickMap();
     if (!picked || !dom.root.classList.contains('visible')) { if (!picked) closeMarbles2Overlay(); return; }

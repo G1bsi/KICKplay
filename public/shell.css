@@ -552,3 +552,32 @@ body:has(#so-winner.show) #kp-reply.on { display: none; }   /* картка че
 #kp-reply .kp-reply-msg { font: 700 20px/1.3 var(--font-ui); color: #fff; word-break: break-word; user-select: text; -webkit-user-select: text; cursor: text; }
 #kp-reply .kp-reply-msg img { height: 1.3em; vertical-align: -0.25em; }
 #kp-reply .kp-reply-wait { font: 600 13px/1.2 var(--font-ui); color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
+
+/* ×2 — прискорення гри (kpspeed.js): кнопка в правому верхньому куті поверх будь-якого режиму */
+#kp-speed { position: fixed; top: 14px; right: 64px; z-index: 2147483000; display: none; align-items: center; justify-content: center;
+  height: 34px; min-width: 52px; padding: 0 12px; border-radius: 999px; border: 0; cursor: pointer; pointer-events: auto;
+  font: 900 15px/1 Unbounded, Manrope, system-ui, sans-serif; letter-spacing: 0.5px; color: rgba(255, 255, 255, 0.85);
+  background: rgba(10, 14, 26, 0.72); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.35); backdrop-filter: blur(6px);
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s, transform 0.1s; }
+#kp-speed.show { display: flex; }
+#kp-speed:hover { transform: translateY(-1px); color: #fff; }
+#kp-speed:active { transform: scale(0.96); }
+#kp-speed.on { color: #0b1a05; background: #53fc18; box-shadow: 0 0 0 1px rgba(83, 252, 24, 0.6), 0 0 18px rgba(83, 252, 24, 0.45); }
+/* стрічки кілів/подій у правому верхньому куті — нижче кнопки ×2, щоб не перекривались */
+body:has(#kp-speed.show) .sf-feed, body:has(#kp-speed.show) .so-feed, body:has(#kp-speed.show) .mb2-feed { top: 56px; }
+/* підтвердження виходу з гри (kpconfirm.js) */
+#kp-exit { position: fixed; inset: 0; z-index: 2147483600; display: none; align-items: center; justify-content: center; background: rgba(4, 6, 12, 0.55); backdrop-filter: blur(3px); }
+#kp-exit.on { display: flex; animation: kpExitIn 0.14s ease-out; }
+@keyframes kpExitIn { from { opacity: 0; } to { opacity: 1; } }
+#kp-exit .kp-exit-card { width: min(340px, calc(100vw - 32px)); padding: 22px 22px 18px; border-radius: 18px; text-align: center; font-family: Manrope, system-ui, sans-serif;
+  background: #121726; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 24px 60px rgba(0, 0, 0, 0.55); color: #fff; }
+#kp-exit .kp-exit-ic { width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 14px; display: grid; place-items: center; background: rgba(255, 90, 69, 0.14); }
+#kp-exit .kp-exit-ic svg { width: 24px; height: 24px; fill: none; stroke: #ff6b57; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#kp-exit .kp-exit-t { display: block; font: 800 18px/1.2 Unbounded, Manrope, sans-serif; }
+#kp-exit .kp-exit-s { margin: 8px 0 18px; font-size: 13.5px; color: rgba(255, 255, 255, 0.6); }
+#kp-exit .kp-exit-btns { display: flex; gap: 10px; }
+#kp-exit .kp-exit-btns button { flex: 1; height: 42px; border-radius: 12px; border: 0; cursor: pointer; font: 800 14px/1 Manrope, system-ui, sans-serif; pointer-events: auto; }
+#kp-exit .kp-exit-stay { background: rgba(255, 255, 255, 0.08); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+#kp-exit .kp-exit-stay:hover, #kp-exit .kp-exit-stay:focus-visible { background: rgba(255, 255, 255, 0.14); outline: none; }
+#kp-exit .kp-exit-go { background: #ff5a45; color: #fff; }
+#kp-exit .kp-exit-go:hover { background: #ff6f5c; }
