@@ -812,12 +812,14 @@ function renderRollSource() {
   if (!el) return;
   const proof = lastRollProof && lastRollProof.url ? lastRollProof : null;
   if (proof) {
-    el.textContent = '🎲 проверить на random.org' + (proof.serial ? ' #' + proof.serial : '');
+    // мінімалістична кнопка: щит-галочка + «Проверить рандом»; серійний номер — у підказці
+    el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.3-2.9 8-7 9.5-4.1-1.5-7-5.2-7-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.3-4.6"/></svg><span>Проверить рандом</span>';
+    el.title = 'Открыть проверку на random.org' + (proof.serial ? ' · №' + proof.serial : '');
     el.href = proof.url;
     el.classList.add('is-link');
   } else {
-    el.textContent = lastRollSource === 'random.org' ? '🎲 random.org' : '🎲 crypto';
-    el.removeAttribute('href');
+    el.textContent = lastRollSource === 'random.org' ? 'random.org' : 'crypto';
+    el.removeAttribute('href'); el.removeAttribute('title');
     el.classList.remove('is-link');
   }
 }

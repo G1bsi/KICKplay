@@ -1669,11 +1669,15 @@
 }
 #winner-announce .wa-source { font: 600 11px/1 var(--font-mono); letter-spacing: 2px; text-transform: uppercase; color: var(--text-faint); text-decoration: none; }
 #winner-announce .wa-source:empty { display: none; }
+/* «Проверить рандом» — тиха мінімалістична кнопка: тонка рамка, без капсу; на наведення — зелена */
 #winner-announce .wa-source.is-link {
-  color: var(--accent); border: 1px solid rgba(var(--accent-rgb), .35); border-radius: 999px; padding: 7px 14px; cursor: pointer;
-  transition: background .15s, border-color .15s;
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px 7px 10px; border-radius: 999px; cursor: pointer;
+  font: 600 12.5px/1 var(--font-ui); letter-spacing: 0; text-transform: none; color: rgba(255,255,255,.6);
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12);
+  transition: color .15s, background .15s, border-color .15s;
 }
-#winner-announce .wa-source.is-link:hover { background: rgba(var(--accent-rgb), .12); border-color: var(--accent); }
+#winner-announce .wa-source.is-link svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#winner-announce .wa-source.is-link:hover { color: var(--accent); background: rgba(var(--accent-rgb), .08); border-color: rgba(var(--accent-rgb), .5); }
 #winner-announce .wa-close {
   margin-top: 4px; padding: 11px 34px; border-radius: 12px; cursor: pointer;
   font: 800 13px/1 var(--font-ui); letter-spacing: 3px; text-transform: uppercase;
