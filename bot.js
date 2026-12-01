@@ -60,7 +60,7 @@ function newKickState() {
 }
 const TENANTS = parseStreamers().map((c, i) => ({
   id: c.channel || 'main', channel: c.channel, password: c.password, botToken: c.botToken,
-  chatroomId: c.chatroom || 235222,
+  chatroomId: c.chatroom || (i === 0 ? 235222 : 0),   // іншим — без «чужого» дефолту: спершу знайдемо їхній чат
   // перший стрімер лишається на старому файлі стану (сумісність), решта — на своїх
   stateFile: i === 0 ? STATE_FILE : path.join(STATE_DIR, 'state_' + (c.channel || 'main').replace(/[^\w-]/g, '_') + '.json'),
   players: [], accepting: false, joinCmd: '', game: null, checks: {}, blacklist: [],
@@ -115,13 +115,30 @@ const KICK_WS_URL = process.env.KICK_WS_URL || 'wss://realtime.us-east-1.platfor
 const KICK_TOKEN_URL = process.env.KICK_TOKEN_URL || 'https://web.kick.com/api/v1/realtime/auth/connection';
 
 // Гостьовий токен живе ~45 хв; після розриву беремо новий
-async function fetchRealtimeToken() {
-  const r = await fetch(KICK_TOKEN_URL, {
+// запит із тайм-аутом: без нього fetch до Kick міг «висіти» безкінечно — і бот так і лишався без чату
+// (лампочка «ЧАТ KICK» червона, перепідключення не відбувалось, бо помилки не було)
+async function fetchT(url, opts, ms) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 10000);
+  try { return await fetch(url, Object.assign({}, opts, { signal: ac.signal })); }
+  catch (e) { throw new Error(e && e.name === 'AbortError' ? 'тайм-аут ' + Math.round((ms || 10000) / 1000) + 'с' : (e && e.message) || String(e)); }
+  finally { clearTimeout(t); }
+}
+// токен realtime — один на всіх стрімерів: раніше кожен канал просив свій одночасно, і Kick відповідав
+// другому 403 — один стрімер працював, інший висів без чату. Один запит на всіх + кеш на 4 хв
+let rtTok = null, rtTokAt = 0, rtTokP = null;
+function fetchRealtimeToken() {
+  if (rtTok && Date.now() - rtTokAt < 4 * 60000) return Promise.resolve(rtTok);
+  if (!rtTokP) rtTokP = fetchRealtimeTokenRaw().then(t => { rtTok = t; rtTokAt = Date.now(); return t; }).finally(() => { rtTokP = null; });
+  return rtTokP;
+}
+function dropRealtimeToken() { rtTok = null; rtTokAt = 0; }
+async function fetchRealtimeTokenRaw() {
+  const r = await fetchT(KICK_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Origin': 'https://kick.com', 'User-Agent': 'Mozilla/5.0' },
     body: JSON.stringify({ client_id: 'js' }),
-  });
-  if (!r.ok) throw new Error('токен: HTTP ' + r.status);
+  }, 10000);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
   const j = await r.json();
   const token = j && j.data && j.data.token;
   if (!token) throw new Error('у відповіді немає токена: ' + JSON.stringify(j).slice(0, 120));
@@ -1076,18 +1093,31 @@ server.listen(process.env.PORT || 3000, () => {
 });
 
 // ── Kick realtime (Centrifugo) ──────────────────────────────
+function kickState(T, st) { T.kick.state = st; T.kick.stateAt = Date.now(); }
 async function connect(T) {
-  T.kick.state = 'connecting';
+  if (T.kick.connecting) return;
+  if (!T.chatroomId) {
+    // чат каналу ще не знайдено (Kick не відповів) — шукаємо знову, а не слухаємо чужий
+    kickState(T, 'no-chatroom');
+    await resolveChatroom(T).catch(() => {});
+    if (!T.chatroomId) { setTimeout(() => connect(T), 20000); return; }
+  }          // уже підключаємось (сторож і reconnect не мають запускати другий паралельно)
+  T.kick.connecting = true;
+  kickState(T, 'connecting');
+  if (T.kick.ws) { const old = T.kick.ws; T.kick.ws = null; try { old.terminate(); } catch {} }
   let token;
   try {
-    token = await fetchRealtimeToken();
+    token = await (T.kick.ownToken ? fetchRealtimeTokenRaw() : fetchRealtimeToken());
   } catch (e) {
     T.kick.lastError = 'токен: ' + e.message;
-    console.error('[WS] Не вдалось отримати токен Kick: ' + e.message + ' — повтор через 10с');
+    console.error(`[WS ${T.id}] Не вдалось отримати токен Kick: ` + e.message + ' — повтор через 10с');
+    T.kick.connecting = false;
     setTimeout(() => connect(T), 10000);
     return;
   }
-  const ws = new WebSocket(KICK_WS_URL, { headers: { Origin: 'https://kick.com' } });
+  // рукостискання теж обмежене: «завислий» сокет без open/close інакше тримав стрімера без чату
+  const ws = new WebSocket(KICK_WS_URL, { headers: { Origin: 'https://kick.com' }, handshakeTimeout: 15000 });
+  T.kick.ws = ws; T.kick.connecting = false;
   let aliveTimer = null, subTimer = null;
   // будь-який байт = звʼязок живий; тиша довше 90с означає напівмертвий сокет
   // (на хмарному хостингу так буває після простою): сокет «відкритий», а чату вже нема
@@ -1101,7 +1131,8 @@ async function connect(T) {
   };
 
   ws.on('open', () => {
-    T.kick.state = 'open'; T.kick.lastError = '';
+    if (T.kick.ws !== ws) return;
+    kickState(T, 'open'); T.kick.lastError = '';
     console.log('[WS] Подключено к Kick realtime');
     ws.send(JSON.stringify({ connect: { token, name: 'js' }, id: 1 }));
     ws.send(JSON.stringify({ subscribe: { channel: `chatrooms.${T.chatroomId}.v2`, flag: 1 }, id: 2 }));
@@ -1116,6 +1147,7 @@ async function connect(T) {
   });
 
   ws.on('message', (raw) => {
+    if (T.kick.ws !== ws) return;          // повідомлення від замінено сокета — інакше учасники реєструвались би двічі
     bump();
     // Centrifugo шле кілька кадрів в одному повідомленні, розділених \n
     for (const line of String(raw).split('\n')) {
@@ -1129,6 +1161,7 @@ async function connect(T) {
       if (msg.id === 1) {
         if (msg.error) {
           T.kick.lastError = 'connect: ' + JSON.stringify(msg.error).slice(0, 120);
+          dropRealtimeToken(); T.kick.ownToken = true;   // якщо Kick не приймає спільний токен — цьому каналу свій
           console.error('[WS] Kick відмовив у підключенні: ' + T.kick.lastError);
           try { ws.terminate(); } catch {}
         }
@@ -1141,7 +1174,7 @@ async function connect(T) {
           try { ws.terminate(); } catch {}
           continue;
         }
-        T.kick.state = 'subscribed'; T.kick.subscribed = true;
+        kickState(T, 'subscribed'); T.kick.subscribed = true;
         console.log(`[WS] Подписка на chatroom ${T.chatroomId} активна`);
         console.log('[BOT] Бот работает! Жду команды в чате...\n');
         continue;
@@ -1208,12 +1241,14 @@ async function connect(T) {
     }
   });
 
-  ws.on('error', (err) => { T.kick.lastError = err.message; console.error('[WS] Ошибка:', err.message); });
+  ws.on('error', (err) => { if (T.kick.ws !== ws && T.kick.ws) return; T.kick.lastError = err.message; console.error('[WS] Ошибка:', err.message); });
 
   ws.on('close', (code, reason) => {
     if (aliveTimer) clearTimeout(aliveTimer);
     if (subTimer) clearTimeout(subTimer);
-    T.kick.state = 'closed'; T.kick.subscribed = false; T.kick.reconnects++;
+    if (T.kick.ws !== ws) return;          // старий сокет, який ми самі замінили, — не перепідключаємо вдруге
+    T.kick.ws = null;
+    kickState(T, 'closed'); T.kick.subscribed = false; T.kick.reconnects++;
     const why = code ? (' код ' + code + (reason ? ' ' + String(reason).slice(0, 120) : '')) : '';
     console.log('[WS] Соединение закрыто' + why + ', переподключение через 5с...');
     setTimeout(() => connect(T), 5000);
@@ -1226,9 +1261,9 @@ async function connect(T) {
 async function resolveChatroom(T) {
   if (!T.channel) return;
   try {
-    const r = await fetch('https://kick.com/api/v2/channels/' + encodeURIComponent(T.channel), {
+    const r = await fetchT('https://kick.com/api/v2/channels/' + encodeURIComponent(T.channel), {
       headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0' },
-    });
+    }, 8000);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     const id = j && j.chatroom && j.chatroom.id;
@@ -1238,7 +1273,7 @@ async function resolveChatroom(T) {
   } catch (e) {
     // Kick часто ріже запити з хмарних IP — тоді лишаємось на KICK_CHATROOM/дефолті
     T.kick.lastError = 'не вдалось знайти chatroom для ' + T.channel + ': ' + e.message;
-    console.error('[KICK] ' + T.kick.lastError + ' — слухаю chatroom ' + T.chatroomId);
+    console.error('[KICK] ' + T.kick.lastError + (T.chatroomId ? ' — слухаю chatroom ' + T.chatroomId : ' — повторю пошук'));
   }
 }
 
@@ -1256,8 +1291,22 @@ console.log('  Якщо [CHAT] нема, а в чаті пишуть — це н
 
 for (const T of TENANTS) {
   loadState(T);
-  resolveChatroom(T).then(() => connect(T));
+  resolveChatroom(T).catch(() => {}).then(() => connect(T));
 }
+// сторож: якщо стрімер довше 90 с без підписки на чат і нічого не відбувається (стан не змінюється) —
+// примусово перепідключаємо. Раніше один «завислий» запит лишав канал без чату до перезапуску сервера
+setInterval(() => {
+  for (const T of TENANTS) {
+    if (T.kick.subscribed) continue;
+    const idle = Date.now() - (T.kick.stateAt || T.kick.since || 0);
+    if (idle < 90000) continue;
+    console.log(`[WS ${T.id}] ${Math.round(idle / 1000)}с без чату (стан ${T.kick.state}) — сторож перепідключає`);
+    T.kick.lastError = (T.kick.lastError ? T.kick.lastError + '; ' : '') + 'сторож: перепідключення';
+    T.kick.connecting = false;
+    if (T.kick.ws) { try { T.kick.ws.terminate(); } catch {} } else connect(T);
+    kickState(T, T.kick.state);   // не смикати щохвилини, поки йде нова спроба
+  }
+}, 30000);
 
 // сам себе будить: інакше після 15 хв сну в чаті можна писати слово скільки завгодно —
 // бот його не побачить, бо процес зупинено
