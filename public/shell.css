@@ -617,5 +617,8 @@ body:has(#mb2-overlay.visible) #kp-speed { bottom: 62px; }
 #kp-reply .kp-winfo-sm { margin: 0 0 8px; }
 /* блеклист у топбарі — схований (щоб глядачі на стрімі не бачили); з'являється, коли навести курсор у правий верхній кут */
 .topbar .bl-open { position: relative; opacity: 0; transition: opacity .18s ease; }
-.topbar .bl-open::before { content: ''; position: absolute; top: -14px; right: -24px; bottom: -14px; left: -40px; }   /* ширша зона наведення */
+.topbar .bl-open::before { content: ''; position: absolute; top: -14px; right: -4px; bottom: -14px; left: -40px; }   /* ширша зона наведення (праворуч не залазить на акаунт) */
+/* порядок праворуч у топбарі: [блеклист] [акаунт] — акаунт у самому куті (через order: не залежить від того, хто вставився першим) */
+.topbar .bl-open { order: 1; margin-left: auto !important; margin-right: 0; }
+.topbar .acct-chip { order: 2; margin-left: 8px; margin-right: 0; }
 .topbar .bl-open:hover, .topbar .bl-open:focus-visible, body:has(#bl-modal[style*="grid"]) .topbar .bl-open, body:has(#bl-modal.on) .topbar .bl-open { opacity: 1; }
