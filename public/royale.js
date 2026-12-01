@@ -1138,7 +1138,7 @@ function royDeclareWinner(f) {
   rlWinner = p.nick; rlPhase = 'finished'; rlPendingFight = null;
   royRender();
   rlStatus((rlTestMode ? 'ТЕСТ · ' : '') + 'ПОБЕДИТЕЛЬ: ' + p.nick);
-  BR3.snd('br-win', 0.8);
+  BR3.snd('br-win', 0.35, 1, 4000);   // тихіше (було 0.8) і не двічі: фінал і лобі грали його один за одним — звучало подвійно гучно
   // тестова гра з ботами — у список переможців не записуємо
   if (!rlTestMode && typeof addWinner === 'function') addWinner(p.nick);
   rlBotsStop();

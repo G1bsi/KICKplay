@@ -818,7 +818,7 @@ function outro(dt) {
     G.celebrated = true;
     w.mode = 'win'; w.aim = 0; w.crown = true; w.target = null;
     W.fx.confetti(new THREE.Vector3(w.x, w.y + 5, w.z), 160, 10);
-    BR3.snd('br-win', 0.85);
+    BR3.snd('br-win', 0.35, 1, 4000);   // тихіше (було 0.8) і не двічі: фінал і лобі грали його один за одним — звучало подвійно гучно
     $('so-winner-name').textContent = w.nick;
     if (window.kpWinnerInfo) kpWinnerInfo($('sf-winfo'), w.nick);
     $('so-winner').style.setProperty('--pc', BR3.cssOf(w.nick)); $('sf-win-av').innerHTML = avatarHtml(w.nick);
