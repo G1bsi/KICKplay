@@ -553,8 +553,8 @@ body:has(#so-winner.show) #kp-reply.on { display: none; }   /* картка че
 #kp-reply .kp-reply-msg img { height: 1.3em; vertical-align: -0.25em; }
 #kp-reply .kp-reply-wait { font: 600 13px/1.2 var(--font-ui); color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
 
-/* ×2 — прискорення гри (kpspeed.js): помітна кнопка в правому верхньому куті поверх будь-якого режиму */
-#kp-speed { position: fixed; top: 14px; right: 64px; z-index: 2147483000; display: none; align-items: center; gap: 8px;
+/* ×2 — прискорення гри (kpspeed.js): помітна кнопка в правому нижньому куті поверх будь-якого режиму */
+#kp-speed { position: fixed; right: 18px; bottom: 18px; z-index: 2147483000; display: none; align-items: center; gap: 8px;
   height: 42px; padding: 0 15px 0 13px; border-radius: 999px; border: 0; cursor: pointer; pointer-events: auto;
   font-family: Unbounded, Manrope, system-ui, sans-serif; color: #fff;
   background: linear-gradient(180deg, rgba(30, 40, 24, 0.92), rgba(12, 18, 10, 0.92));
@@ -574,8 +574,8 @@ body:has(#so-winner.show) #kp-reply.on { display: none; }   /* картка че
   box-shadow: 0 0 0 2px #9dff6b, 0 0 28px rgba(83, 252, 24, 0.7), 0 8px 22px rgba(0, 0, 0, 0.45); }
 #kp-speed.on svg { fill: #0b1a05; }
 #kp-speed.on span { color: rgba(11, 26, 5, 0.75); }
-/* стрічки кілів/подій у правому верхньому куті — нижче кнопки ×2, щоб не перекривались */
-body:has(#kp-speed.show) .sf-feed, body:has(#kp-speed.show) .so-feed, body:has(#kp-speed.show) .mb2-feed { top: 66px; }
+/* у Шариках правий нижній кут зайнятий кнопками камери — ×2 над ними */
+body:has(#mb2-overlay.visible) #kp-speed { bottom: 62px; }
 /* підтвердження виходу з гри (kpconfirm.js) */
 #kp-exit { position: fixed; inset: 0; z-index: 2147483600; display: none; align-items: center; justify-content: center; background: rgba(4, 6, 12, 0.55); backdrop-filter: blur(3px); }
 #kp-exit.on { display: flex; animation: kpExitIn 0.14s ease-out; }
