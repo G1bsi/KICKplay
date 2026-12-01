@@ -48,7 +48,7 @@
     if (btn || !document.body) return btn;
     btn = document.createElement('button');
     btn.id = 'kp-speed'; btn.type = 'button'; btn.title = 'Ускорить игру ×2';
-    btn.innerHTML = '<b>×2</b>';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5v11l8-5.5zM12 6.5v11l8-5.5z"/></svg><b>×2</b>';
     btn.addEventListener('click', e => { e.stopPropagation(); want = !want; try { sessionStorage.setItem('kpSpeed2', want ? '1' : ''); } catch (er) { /* без сховища */ } tick(); });
     document.body.appendChild(btn);
     return btn;

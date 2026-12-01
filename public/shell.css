@@ -553,18 +553,29 @@ body:has(#so-winner.show) #kp-reply.on { display: none; }   /* картка че
 #kp-reply .kp-reply-msg img { height: 1.3em; vertical-align: -0.25em; }
 #kp-reply .kp-reply-wait { font: 600 13px/1.2 var(--font-ui); color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
 
-/* ×2 — прискорення гри (kpspeed.js): кнопка в правому верхньому куті поверх будь-якого режиму */
-#kp-speed { position: fixed; top: 14px; right: 64px; z-index: 2147483000; display: none; align-items: center; justify-content: center;
-  height: 34px; min-width: 52px; padding: 0 12px; border-radius: 999px; border: 0; cursor: pointer; pointer-events: auto;
-  font: 900 15px/1 Unbounded, Manrope, system-ui, sans-serif; letter-spacing: 0.5px; color: rgba(255, 255, 255, 0.85);
-  background: rgba(10, 14, 26, 0.72); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.35); backdrop-filter: blur(6px);
-  transition: background 0.15s, color 0.15s, box-shadow 0.15s, transform 0.1s; }
+/* ×2 — прискорення гри (kpspeed.js): помітна кнопка в правому верхньому куті поверх будь-якого режиму */
+#kp-speed { position: fixed; top: 14px; right: 64px; z-index: 2147483000; display: none; align-items: center; gap: 8px;
+  height: 42px; padding: 0 15px 0 13px; border-radius: 999px; border: 0; cursor: pointer; pointer-events: auto;
+  font-family: Unbounded, Manrope, system-ui, sans-serif; color: #fff;
+  background: linear-gradient(180deg, rgba(30, 40, 24, 0.92), rgba(12, 18, 10, 0.92));
+  box-shadow: 0 0 0 2px rgba(83, 252, 24, 0.75), 0 0 22px rgba(83, 252, 24, 0.35), 0 8px 22px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px); transition: background 0.15s, color 0.15s, box-shadow 0.15s, transform 0.1s;
+  animation: kpSpeedPulse 2.4s ease-in-out infinite; }
 #kp-speed.show { display: flex; }
-#kp-speed:hover { transform: translateY(-1px); color: #fff; }
+#kp-speed svg { width: 18px; height: 18px; fill: #53fc18; flex: 0 0 auto; }
+#kp-speed b { font-size: 17px; font-weight: 900; line-height: 1; letter-spacing: 0.5px; }
+#kp-speed span { font: 800 11px/1 Manrope, system-ui, sans-serif; letter-spacing: 1.4px; text-transform: uppercase; color: rgba(255, 255, 255, 0.7); }
+#kp-speed:hover { transform: translateY(-1px) scale(1.03); }
 #kp-speed:active { transform: scale(0.96); }
-#kp-speed.on { color: #0b1a05; background: #53fc18; box-shadow: 0 0 0 1px rgba(83, 252, 24, 0.6), 0 0 18px rgba(83, 252, 24, 0.45); }
+@keyframes kpSpeedPulse { 0%, 100% { box-shadow: 0 0 0 2px rgba(83, 252, 24, 0.75), 0 0 14px rgba(83, 252, 24, 0.25), 0 8px 22px rgba(0, 0, 0, 0.45); }
+  50% { box-shadow: 0 0 0 2px rgba(83, 252, 24, 1), 0 0 30px rgba(83, 252, 24, 0.55), 0 8px 22px rgba(0, 0, 0, 0.45); } }
+/* увімкнено — суцільна зелена */
+#kp-speed.on { color: #0b1a05; background: #53fc18; animation: none;
+  box-shadow: 0 0 0 2px #9dff6b, 0 0 28px rgba(83, 252, 24, 0.7), 0 8px 22px rgba(0, 0, 0, 0.45); }
+#kp-speed.on svg { fill: #0b1a05; }
+#kp-speed.on span { color: rgba(11, 26, 5, 0.75); }
 /* стрічки кілів/подій у правому верхньому куті — нижче кнопки ×2, щоб не перекривались */
-body:has(#kp-speed.show) .sf-feed, body:has(#kp-speed.show) .so-feed, body:has(#kp-speed.show) .mb2-feed { top: 56px; }
+body:has(#kp-speed.show) .sf-feed, body:has(#kp-speed.show) .so-feed, body:has(#kp-speed.show) .mb2-feed { top: 66px; }
 /* підтвердження виходу з гри (kpconfirm.js) */
 #kp-exit { position: fixed; inset: 0; z-index: 2147483600; display: none; align-items: center; justify-content: center; background: rgba(4, 6, 12, 0.55); backdrop-filter: blur(3px); }
 #kp-exit.on { display: flex; animation: kpExitIn 0.14s ease-out; }
