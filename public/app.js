@@ -817,9 +817,11 @@ function renderRollSource() {
     el.title = 'Открыть проверку на random.org' + (proof.serial ? ' · №' + proof.serial : '');
     el.href = proof.url;
     el.classList.add('is-link');
+    // відкриваємо явно: якщо щось на сторінці перехоплює клік по посиланню, сторінка перевірки все одно відкриється
+    el.onclick = e => { e.preventDefault(); e.stopPropagation(); try { window.open(proof.url, '_blank', 'noopener'); } catch (er) { location.href = proof.url; } };
   } else {
     el.textContent = lastRollSource === 'random.org' ? 'random.org' : 'crypto';
-    el.removeAttribute('href'); el.removeAttribute('title');
+    el.removeAttribute('href'); el.removeAttribute('title'); el.onclick = null;
     el.classList.remove('is-link');
   }
 }
