@@ -969,12 +969,15 @@ function royaleShrinkZone() {
       // остання клітинка — будь-яка клітинка поточної зони навмання (не «де найбільше людей»)
       nz = rlSquare(x0 + secureRandomInt(n), y0 + secureRandomInt(n), 1);
     } else {
-      // великі зони (7×7, 5×5) — завжди всередині попередньої; маленькі (3×3, 2×2) можуть різко «з'їхати»
-      // за межі старої (3×3 — до 2 клітинок, 2×2 — на 1), але хоч одним рядом перекривають її —
-      // тож у кінці центр попередньої зони не гарантовано безпечний
-      const drift = n2 === 3 ? 2 : n2 === 2 ? 1 : 0, rng = (lo, hi) => lo + secureRandomInt(hi - lo + 1);
-      const nx = rng(Math.max(0, x0 - drift), Math.min(RL_N - n2, x0 + n - n2 + drift));
-      const ny = rng(Math.max(0, y0 - drift), Math.min(RL_N - n2, y0 + n - n2 + drift));
+      // великі зони (7×7, 5×5) — завжди всередині попередньої; маленькі (3×3, 2×2) можуть трохи «з'їхати»:
+      // щонайбільше на 1 лінію за межі старої і лише по одній осі (не по діагоналі) — тож нова зона завжди
+      // перекриває стару майже повністю (3×3 — мінімум 2 ряди, 2×2 — мінімум 1 ряд), а не однією клітинкою
+      const drift = (n2 === 3 || n2 === 2) ? 1 : 0, rng = (lo, hi) => lo + secureRandomInt(hi - lo + 1);
+      const loX = x0, hiX = x0 + n - n2, loY = y0, hiY = y0 + n - n2;
+      let nx = rng(Math.max(0, loX - drift), Math.min(RL_N - n2, hiX + drift));
+      let ny = rng(Math.max(0, loY - drift), Math.min(RL_N - n2, hiY + drift));
+      // вийшли за стару зону по обох осях — одну з них повертаємо всередину
+      if ((nx < loX || nx > hiX) && (ny < loY || ny > hiY)) { if (secureRandomInt(2)) nx = rng(loX, hiX); else ny = rng(loY, hiY); }
       nz = rlSquare(nx, ny, n2);
     }
   }
@@ -1217,13 +1220,17 @@ function rlBotSig() { const z = rlZone, r = RV.red; return (z ? z.cx + ',' + z.c
 // після зміни зони кожен бот «пише в чат» з випадковою затримкою 0.5–6 с — як живі глядачі
 function rlBotsReact() {
   if (!rlBots || rlPhase !== 'playing') return;
+  // поки зона звужується — боти стоять: реагують лише ПІСЛЯ анімації (sig не оновлюємо — підхопимо наступним тіком)
+  if (rlZoneBusy) return;
   const sig = rlBotSig(); if (sig === rlBots.sig) return; rlBots.sig = sig;
   for (const b of rlBots.list) {
-    const t = setTimeout(() => {
+    const go = () => {
       const p = rlPlayers[b.nick]; if (!p || !p.alive || rlPhase !== 'playing') return;
+      // запізнілий хід припав на нове звуження — чекаємо, поки воно закінчиться
+      if (rlZoneBusy) { rlBots && rlBots.timers.push(setTimeout(go, 300)); return; }
       const c = rlBotTarget(b.kind); if (c) royHandleMessage(b.nick, rlCoordName(c[0], c[1]));
-    }, 500 + secureRandomInt(5500));
-    rlBots.timers.push(t);
+    };
+    rlBots.timers.push(setTimeout(go, 500 + secureRandomInt(5500)));
   }
   if (rlBots.timers.length > 3000) rlBots.timers.splice(0, rlBots.timers.length - 1000);
 }
