@@ -31,8 +31,8 @@
     return realST.apply(window, [fn, d].concat(args));
   };
 
-  // ігрові оверлеї: якщо хоч один відкритий — гра йде («Бонусбуря с чатом» — без ×2: там темп задає чат)
-  const OVERLAYS = ['roulette-overlay', 'revolver-overlay', 'cashhunt-overlay', 'royale-overlay', 'royale-shootout',
+  // ігрові оверлеї: якщо хоч один відкритий — гра йде (без «Бонусбурі с чатом» — там темп задає чат, і без Батл Рояля — у фіналі своя кнопка швидкості)
+  const OVERLAYS = ['roulette-overlay', 'revolver-overlay', 'cashhunt-overlay',
     'mb2-overlay', 'marbles-overlay', 'plinko-overlay', 'dnd-overlay', 'race-overlay', 'f1-overlay'];
   function gameOpen() {
     for (const id of OVERLAYS) { const el = document.getElementById(id); if (el && el.classList.contains('visible')) return true; }
