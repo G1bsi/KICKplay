@@ -622,3 +622,11 @@ body:has(#mb2-overlay.visible) #kp-speed { bottom: 62px; }
 .topbar .bl-open { order: 1; margin-left: auto !important; margin-right: 0; }
 .topbar .acct-chip { order: 2; margin-left: 8px; margin-right: 0; }
 .topbar .bl-open:hover, .topbar .bl-open:focus-visible, body:has(#bl-modal[style*="grid"]) .topbar .bl-open, body:has(#bl-modal.on) .topbar .bl-open { opacity: 1; }
+/* «В блеклист» у режимах (Дефолт — панель після прокруту, Бонусбуря) — сховано: функція блеклиста прихована,
+   лишається лише схована кнопка в топбарі (з'являється при наведенні) */
+.bl-win { display: none !important; }
+/* бан з рядків учасників і переможців — прибрано; позначки заблокованих теж не показуємо (на стрімі не видно, хто в блеклисті).
+   Блеклист працює як і раніше — список видно лише у вікні «Блеклист» (схована кнопка в топбарі) */
+#main-box .p-ban, #winners-box .w-ban { display: none !important; }
+#main-box .participant-row.p-banned { opacity: 1; filter: none; }
+#winners-box .winner-row.w-banned .w-name { text-decoration: none; opacity: 1; }
