@@ -1124,7 +1124,11 @@ function royLaunchFight() {
     // фінал — прямо на острові: у центрі останньої зони, бійці стартують там, де стоять у лобі
     const z = rlZone || rlInitialZone(), pos = {};
     finalists.forEach(f => { const v = RV.vis.get(f.nick); if (v) pos[f.nick] = { x: v.x, z: v.z }; });
-    window.RSO.start(finalists, { onWinner: (f) => royDeclareWinner(f), center: { x: rlWX(z.cx), z: rlWZ(z.cy) }, pos });
+    // у клітинці нікого (усі за зоною / у червоній зоні) — фінал там, де стоять бійці, а не в порожній клітинці
+    let center = { x: rlWX(z.cx), z: rlWZ(z.cy) };
+    const P = Object.values(pos);
+    if (P.length && !finalists.some(f => rlInZone(f.col, f.row))) center = { x: P.reduce((a, p) => a + p.x, 0) / P.length, z: P.reduce((a, p) => a + p.z, 0) / P.length };
+    window.RSO.start(finalists, { onWinner: (f) => royDeclareWinner(f), center, pos });
   } catch (e) {
     rlPhase = 'playing'; rlSyncControls();
     rlStatus('Ошибка запуска финала: ' + (e && e.message ? e.message : e));

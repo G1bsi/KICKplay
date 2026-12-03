@@ -365,8 +365,12 @@ function setup(finalists, opts) {
   buildBoxes();
   const freeSpot = (rMin, rMax, pad) => { for (let k = 0; k < 80; k++) { const a = rnd() * TAU, r = rMin + rnd() * (rMax - rMin), x = CX + Math.cos(a) * r, z = CZ + Math.sin(a) * r;
     if (!cellFree(x, z) || !cellFree(x + pad, z) || !cellFree(x - pad, z) || !cellFree(x, z + pad) || !cellFree(x, z - pad)) continue; return { x, z }; } return null; };
-  for (let k = 0; k < 9; k++) { const p = freeSpot(3, AR - 3, 1.2); if (p) G.crates.push({ x: p.x, z: p.z, y: ground(p.x, p.z) - 0.02, rot: rnd() < 0.5 ? 0 : Math.PI / 2, s: 1.6 }); }
-  for (let k = 0; k < 6; k++) { const p = freeSpot(3, AR - 3, 1.0); if (p) G.barrels.push({ x: p.x, z: p.z, y: ground(p.x, p.z) - 0.02, rot: 0, s: 1.25 }); }
+  // ящики — не один в одному: між ними щонайменше 3 м; бочок немає (стрімер попросив прибрати)
+  for (let k = 0; k < 9; k++) {
+    let p = null;
+    for (let t = 0; t < 12 && !p; t++) { const q = freeSpot(3, AR - 3, 1.2); if (q && G.crates.every(c => Math.hypot(c.x - q.x, c.z - q.z) > 3.0)) p = q; }
+    if (p) G.crates.push({ x: p.x, z: p.z, y: ground(p.x, p.z) - 0.02, rot: rnd() < 0.5 ? 0 : Math.PI / 2, s: 1.6 });
+  }
   W.crateInst = makeInst('T_crate', G.crates); W.barrelInst = makeInst('T_barrel', G.barrels);
   buildBoxes();   // тепер разом із ящиками й бочками
   // бійці — там, де стояли в лобі (якщо далеко — на краю поля в їхньому напрямку)
@@ -446,8 +450,11 @@ function animate(f, dt) {
     }
   } else if (f.mode === 'chute') play(f, 'Wave');
   else if (f.mode === 'win') play(f, 'Wave');
-  else if (f.moving) play(f, f.target && f.target.alive ? 'Run_Shoot' : 'Run_Gun');
+  else if (f.hitReactT > 0) { f.hitReactT -= dt; play(f, 'HitReact', true); }
+  else if (f.moving) play(f, f.target && f.target.alive && !f.turnRun ? 'Run_Shoot' : 'Run_Gun');
   else play(f, f.target && f.target.alive ? 'Idle_Shoot' : 'Idle');
+  // ноги — у темпі руху: без «ковзання» на повільному кроці й без «тупцювання» на бігу
+  if (f.act && f.alive) { const sp = Math.hypot(f.vx || 0, f.vz || 0); f.act.timeScale = f.moving && f.actName !== 'HitReact' ? clamp(sp / 4.6, 0.55, 1.45) : 1; }
   f.mixer.update(dt);
   f.obj.position.set(f.x, f.y, f.z); f.obj.rotation.set(0, f.yaw, 0);
   // смикання від влучання: відкид на ~15 см за напрямом кулі, нахил назад і червоний спалах
@@ -613,8 +620,10 @@ function move(f, dt, al) {
   f.ph += dt * spd * 2.4;
   // куди дивимось
   const T = f.target;
-  if (T && T.alive) {
-    const want = Math.atan2(T.x - f.x, T.z - f.z); f.yaw += angD(want, f.yaw) * Math.min(1, dt * 9);
+  const runDir = Math.atan2(f.vx, f.vz), toT = T && T.alive ? Math.atan2(T.x - f.x, T.z - f.z) : 0;
+  f.turnRun = !!(T && T.alive && spd > 2.6 && Math.abs(angD(runDir, toT)) > 1.2);
+  if (T && T.alive && !f.turnRun) {
+    const want = toT; f.yaw += angD(want, f.yaw) * Math.min(1, dt * 9);
     f.aim = Math.min(1, f.aim + dt * 4);
     f.pitch = Math.atan2(chestY(T) - eyeY(f), Math.hypot(T.x - f.x, T.z - f.z)) * 0.8;
   } else {
@@ -701,6 +710,7 @@ function damage(T, dmg, by, kind, dir) {
   T.hp -= dmg; T.heat += 0.5; if (by) by.dmg += dmg;
   T.hitT = G.t; hitFx(T, dmg, kind, dir);
   if (T.hp <= 0) kill(T, by, kind, dir);
+  else if (G.t - (T.hitReactAt || -9) > 0.9) { T.hitReactAt = G.t; T.hitReactT = 0.3; }   // смикнувся від кулі (анімація HitReact)
 }
 function kill(T, by, kind, dir, blast) {
   T.alive = false; T.hp = 0; T.diedT = G.t; G.lastDead = T;
@@ -713,10 +723,8 @@ function kill(T, by, kind, dir, blast) {
   BR3.snd('br-death', 0.45, 0.9 + rnd() * 0.25, 150);
   addFeed(by, T, kind);
   const left = alive().length;
-  if (left === 1) {   // фінальне вбивство — кіно-уповільнення
-    G.killcam = { victim: T, killer: by && by.alive ? by : alive()[0], t: 0 };
-    G.slow = 0.2; G.slowT = 2.4;
-  } else if (by && (T === G.cam.focus || by === G.cam.focus) && rnd() < 0.6) { G.slow = 0.4; G.slowT = 0.45; }
+  // останній кіл — уповільнення без руху камери: загальний план лишається, переможений плавно падає
+  if (left === 1) { G.slow = 0.25; G.slowT = 1.8; G.freezeCam = true; }
   if (T === G.cam.focus && !G.cam.manual) G.cam.sw = 0;
 }
 
@@ -808,7 +816,7 @@ function finishFight() {
   const w = al[0] || G.lastDead || null;
   G.winner = w;
   G.phase = 'outro'; G.outroT = 0;
-  if (!G.killcam) { G.slow = 1; }
+  if (!G.killcam && !G.freezeCam) { G.slow = 1; }   // уповільнення останнього кіла доживає своє (камера стоїть)
 }
 function outro(dt) {
   G.outroT += dt / Math.max(0.2, G.slow);
@@ -844,8 +852,14 @@ function camera(rdt, dt) {
   const C = G.cam, cam = W.camera;
   const al = alive();
   let pos = _cp, look = _cl, low = false;
-  if (G.phase === 'intro' || G.phase === 'count') {
-    mobaPose(CX, CZ + 1, 40, pos, look);
+  if (G.freezeCam && G.slowT > 0) {
+    pos.copy(C.pos); look.copy(C.look);   // камера стоїть, поки триває уповільнення
+  } else if (G.phase === 'intro' || G.phase === 'count') {
+    // охоплюємо всіх бійців (а не центр клітинки, де їх може й не бути)
+    let sx = 0, sz = 0; for (const f of G.fighters) { sx += f.x; sz += f.z; }
+    const n = G.fighters.length || 1, mx = sx / n, mz = sz / n;
+    let sp = 0; for (const f of G.fighters) sp = Math.max(sp, Math.hypot(f.x - mx, f.z - mz));
+    mobaPose(mx, mz + 1, clamp(sp * 1.6 + 18, 32, 72), pos, look);
   } else if (G.killcam && G.slowT > 0) {
     const K = G.killcam, c = V3().set(K.victim.x, K.victim.y + 0.8, K.victim.z);
     K.t += rdt; const a = K.t * 0.9 + 0.4;
