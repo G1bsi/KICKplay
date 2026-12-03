@@ -69,6 +69,7 @@ const MOCK_CHAT = [
   ['Гриць',        'ну шо там',             '#53fc18'],
 ];
 
+let MOCK_WHEEL = null;   // «Колесо стріма» — налаштування в памʼяті превʼю
 let MOCK_BL = [];   // блеклист у памʼяті превʼю (як raffleBlacklist у bot.js)
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
@@ -143,6 +144,13 @@ const server = http.createServer((req, res) => {
           res.end(JSON.stringify({ ok }));
         } catch { res.end('{"ok":false}'); }
       });
+      return;
+    }
+    if (url === '/api/wheel' && req.method === 'GET') return res.end(JSON.stringify({ enabled: true, config: MOCK_WHEEL }));
+    if (url === '/api/wheel' && req.method === 'POST') {
+      let body = '';
+      req.on('data', d => body += d);
+      req.on('end', () => { try { MOCK_WHEEL = JSON.parse(body).config || null; res.end('{"ok":true}'); } catch { res.end('{"ok":false}'); } });
       return;
     }
     if (url === '/api/blacklist' && req.method === 'POST') {

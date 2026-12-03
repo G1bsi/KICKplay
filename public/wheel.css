@@ -1,0 +1,139 @@
+/* «Колесо стрима» (wheel.js) — повноекранний оверлей у стилі сайту: темне скло, золото, неоновий акцент категорії */
+#wheel-overlay { position: fixed; inset: 0; z-index: var(--z-overlay, 9990); display: none; overflow: hidden; color: #fff; font-family: Manrope, system-ui, sans-serif;
+  background: #07080f; }
+#wheel-overlay.visible { display: block; }
+#wheel-overlay .wh-bg { position: absolute; inset: -20%; pointer-events: none;
+  background: radial-gradient(closest-side at 50% 52%, rgba(255, 196, 61, .16), transparent 70%),
+              repeating-conic-gradient(from 0deg at 50% 52%, rgba(255, 210, 90, .06) 0 6deg, transparent 6deg 18deg),
+              radial-gradient(ellipse at 50% 120%, rgba(83, 252, 24, .10), transparent 60%);
+  animation: whRays 60s linear infinite; }
+@keyframes whRays { to { transform: rotate(360deg); } }
+
+/* верх: назва + ланцюжок кроків */
+#wheel-overlay .wh-top { position: absolute; left: 0; right: 0; top: 18px; display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 3; pointer-events: none; }
+#wheel-overlay .wh-brand { font: 900 15px/1 Unbounded, sans-serif; letter-spacing: 6px; color: rgba(255, 255, 255, .55); }
+#wheel-overlay .wh-brand b { color: #ffd25a; }
+#wheel-overlay .wh-chain { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: min(1100px, 94vw); }
+#wheel-overlay .wh-arr { font-style: normal; color: rgba(255, 255, 255, .3); font: 800 20px/1 Manrope, sans-serif; }
+#wheel-overlay .wh-chip { --cc: #ffd25a; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 92px; padding: 8px 14px; border-radius: 14px;
+  background: rgba(16, 19, 36, .82); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); transition: box-shadow .25s, transform .25s; }
+#wheel-overlay .wh-chip span { font: 800 10px/1 Manrope, sans-serif; letter-spacing: 1.6px; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+#wheel-overlay .wh-chip b { font: 800 17px/1.1 Unbounded, sans-serif; color: rgba(255, 255, 255, .35); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+#wheel-overlay .wh-chip.cur { box-shadow: inset 0 0 0 2px var(--cc), 0 0 22px color-mix(in srgb, var(--cc) 45%, transparent); }
+#wheel-overlay .wh-chip.cur b { color: var(--cc); animation: whBlink 1s ease-in-out infinite; }
+@keyframes whBlink { 50% { opacity: .35; } }
+#wheel-overlay .wh-chip.done { background: color-mix(in srgb, var(--cc) 22%, rgba(16, 19, 36, .9)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cc) 70%, transparent); }
+#wheel-overlay .wh-chip.done b { color: #fff; }
+#wheel-overlay .wh-chip.pop { animation: whPop .55s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes whPop { 0% { transform: scale(.6); } 100% { transform: scale(1); } }
+
+/* сцена з колесом */
+#wheel-overlay .wh-stage { position: absolute; left: 0; right: 0; top: 118px; bottom: 30px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+#wheel-overlay .wh-step { --wc: #ffd25a; z-index: 2; }
+#wheel-overlay .wh-step span { display: inline-block; padding: 10px 26px; border-radius: 999px; font: 900 clamp(18px, 2.2vw, 30px)/1 Unbounded, sans-serif; letter-spacing: 1px;
+  color: #fff; background: rgba(16, 19, 36, .85); box-shadow: inset 0 0 0 2px var(--wc), 0 0 30px color-mix(in srgb, var(--wc) 35%, transparent); }
+#wheel-overlay .wh-wrap { position: relative; width: min(74vh, 58vw); height: min(74vh, 58vw); flex: 0 0 auto; transition: transform .45s cubic-bezier(.4, 0, .2, 1), opacity .45s; }
+#wheel-overlay .wh-wrap canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+#wheel-overlay .wh-wrap.wh-out { transform: scale(.55) rotate(-40deg); opacity: 0; }
+#wheel-overlay .wh-wrap.wh-in { animation: whIn .5s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes whIn { from { transform: scale(1.35); opacity: 0; } to { transform: none; opacity: 1; } }
+/* стрілка зверху (з «язичком», що відскакує на кожному штифті) */
+#wheel-overlay .wh-pointer { position: absolute; left: 50%; top: -2.5%; width: 9%; height: 12%; transform: translateX(-50%); transform-origin: 50% 20%; z-index: 3; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .55)); }
+#wheel-overlay .wh-pointer i { position: absolute; inset: 0; background: linear-gradient(180deg, #fff3c4, #e8b94a 55%, #9a6b12);
+  clip-path: polygon(50% 100%, 0 18%, 12% 0, 88% 0, 100% 18%); }
+#wheel-overlay .wh-pointer::after { content: ''; position: absolute; left: 50%; top: 14%; width: 26%; height: 22%; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff, #ff4d6a 60%, #8a0f24); }
+#wheel-overlay .wh-pointer.wh-flap { animation: whFlap .12s ease-out; }
+@keyframes whFlap { 40% { transform: translateX(-50%) rotate(-14deg); } }
+/* центральна кнопка */
+#wheel-overlay .wh-hub { position: absolute; left: 50%; top: 50%; width: 80px; height: 80px; transform: translate(-50%, -50%); border-radius: 50%; border: 0; cursor: pointer; z-index: 3;
+  background: transparent; box-shadow: none; pointer-events: auto; transition: transform .15s; }
+#wheel-overlay .wh-hub span { font: 900 1em/1 Unbounded, sans-serif; letter-spacing: .5px; color: #ffd25a; text-shadow: 0 2px 6px rgba(0, 0, 0, .8); }
+#wheel-overlay .wh-hub:hover { transform: translate(-50%, -50%) scale(1.06); }
+#wheel-overlay .wh-hub.busy { pointer-events: none; }
+/* після першого колеса в центрі лишається слово-результат — «Крутить» переїжджає під колесо */
+#wheel-overlay .wh-hub.below { top: auto; bottom: -6px; width: auto !important; height: 46px !important; padding: 0 30px; border-radius: 999px; font-size: 15px !important;
+  transform: translate(-50%, 100%); background: linear-gradient(180deg, #ffe08a, #ffc93d); box-shadow: 0 8px 24px rgba(255, 201, 61, .35); }
+#wheel-overlay .wh-hub.below span { color: #1c1300; text-shadow: none; }
+#wheel-overlay .wh-hub.below:hover { transform: translate(-50%, 100%) scale(1.05); }
+#wheel-overlay .wh-hub.busy span { opacity: .35; }
+#wheel-overlay .wh-hint { font: 700 12px/1 Manrope, sans-serif; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(255, 255, 255, .4); transition: opacity .3s; }
+#wheel-overlay .wh-hint.off { opacity: 0; }
+
+/* історія праворуч */
+#wheel-overlay .wh-hist { position: absolute; right: 16px; top: 120px; bottom: 80px; width: 260px; display: flex; flex-direction: column; border-radius: 16px; z-index: 2;
+  background: rgba(14, 17, 32, .8); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); backdrop-filter: blur(8px); overflow: hidden; }
+#wheel-overlay .wh-hist-h { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; font: 800 11px/1 Manrope, sans-serif; letter-spacing: 1.6px; text-transform: uppercase; color: rgba(255, 255, 255, .55); border-bottom: 1px solid rgba(255, 255, 255, .06); }
+#wheel-overlay .wh-hist-h button { border: 0; background: none; color: rgba(255, 255, 255, .35); font: 700 11px/1 Manrope, sans-serif; cursor: pointer; text-transform: none; letter-spacing: 0; pointer-events: auto; }
+#wheel-overlay .wh-hist-h button:hover { color: #ff8a8a; }
+#wheel-overlay .wh-hist-l { flex: 1; overflow: auto; padding: 6px; }
+#wheel-overlay .wh-h { --cc: #fff; display: grid; grid-template-columns: 8px 1fr auto; gap: 9px; align-items: start; padding: 8px; border-radius: 10px; }
+#wheel-overlay .wh-h:nth-child(odd) { background: rgba(255, 255, 255, .03); }
+#wheel-overlay .wh-h i { width: 8px; height: 8px; margin-top: 4px; border-radius: 3px; background: var(--cc); box-shadow: 0 0 8px var(--cc); }
+#wheel-overlay .wh-h b { display: block; font: 800 13px/1.2 Manrope, sans-serif; }
+#wheel-overlay .wh-h span { display: block; margin-top: 3px; font: 600 11.5px/1.35 Manrope, sans-serif; color: rgba(255, 255, 255, .55); }
+#wheel-overlay .wh-h em { font-style: normal; color: #fff; font-weight: 800; }
+#wheel-overlay .wh-h time { font: 700 10.5px/1 Manrope, sans-serif; color: rgba(255, 255, 255, .35); margin-top: 3px; }
+#wheel-overlay .wh-h-empty { padding: 18px 10px; text-align: center; font: 600 12px/1.4 Manrope, sans-serif; color: rgba(255, 255, 255, .35); }
+
+/* кнопки керування */
+#wheel-overlay .wh-ctrl { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 8px; z-index: 4; }
+#wheel-overlay .wh-btn { height: 40px; padding: 0 16px; border-radius: 12px; border: 0; cursor: pointer; pointer-events: auto; font: 800 13px/1 Manrope, sans-serif; color: #fff;
+  background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); transition: background .15s; }
+#wheel-overlay .wh-btn:hover { background: rgba(255, 255, 255, .13); }
+#wheel-overlay .wh-btn.wh-x { width: 40px; padding: 0; }
+#wheel-overlay .wh-btn.wh-go { color: #1c1300; background: linear-gradient(180deg, #ffe08a, #ffc93d); box-shadow: 0 8px 22px rgba(255, 201, 61, .3); }
+
+/* підсумкова картка */
+#wheel-overlay .wh-final { --cc: #ffd25a; position: absolute; inset: 0; z-index: 6; display: none; align-items: center; justify-content: center; background: rgba(4, 6, 12, .6); backdrop-filter: blur(4px); }
+#wheel-overlay .wh-final.on { display: flex; animation: whFade .3s ease-out; }
+@keyframes whFade { from { opacity: 0; } }
+#wheel-overlay .wh-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#wheel-overlay .wh-card { position: relative; z-index: 1; min-width: min(520px, 90vw); max-width: 90vw; padding: 26px 30px 22px; border-radius: 24px; text-align: center;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cc) 20%, #141832), #0e1124); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cc) 75%, transparent), 0 0 80px color-mix(in srgb, var(--cc) 35%, transparent), 0 30px 60px rgba(0, 0, 0, .5);
+  animation: whCard .6s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes whCard { from { transform: scale(.6) translateY(30px); opacity: 0; } }
+#wheel-overlay .wh-card-k { font: 800 12px/1 Manrope, sans-serif; letter-spacing: 5px; color: rgba(255, 255, 255, .6); }
+#wheel-overlay .wh-card-n { margin-top: 10px; font: 900 clamp(34px, 5vw, 64px)/1.05 Unbounded, sans-serif; color: #fff; text-shadow: 0 0 30px var(--cc); }
+#wheel-overlay .wh-card-l { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 20px; }
+#wheel-overlay .wh-card-l div { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px; border-radius: 14px; background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+#wheel-overlay .wh-card-l span { font: 800 10.5px/1 Manrope, sans-serif; letter-spacing: 1.6px; text-transform: uppercase; color: rgba(255, 255, 255, .55); }
+#wheel-overlay .wh-card-l b { font: 900 22px/1.1 Unbounded, sans-serif; color: #fff; }
+#wheel-overlay .wh-card-b { margin-top: 22px; display: flex; justify-content: center; gap: 10px; }
+
+/* редактор */
+#wheel-overlay .wh-ed { position: absolute; inset: 0; z-index: 8; display: none; align-items: center; justify-content: center; background: rgba(4, 6, 12, .7); backdrop-filter: blur(4px); }
+#wheel-overlay .wh-ed.on { display: flex; }
+#wheel-overlay .wh-ed-card { width: min(980px, 94vw); max-height: 88vh; display: flex; flex-direction: column; border-radius: 20px; background: #10132a; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), 0 30px 70px rgba(0, 0, 0, .55); overflow: hidden; }
+#wheel-overlay .wh-ed-h { padding: 18px 20px 12px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
+#wheel-overlay .wh-ed-h b { font: 800 18px/1 Unbounded, sans-serif; }
+#wheel-overlay .wh-ed-h span { font: 600 12.5px/1.4 Manrope, sans-serif; color: rgba(255, 255, 255, .5); }
+#wheel-overlay .wh-ed-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px 1fr; }
+#wheel-overlay .wh-ed-cats { padding: 12px; display: flex; flex-direction: column; gap: 6px; overflow: auto; border-right: 1px solid rgba(255, 255, 255, .07); }
+#wheel-overlay .wh-ed-cat { --cc: #fff; display: flex; align-items: center; gap: 9px; padding: 10px 12px; border-radius: 10px; border: 0; cursor: pointer; text-align: left; color: #fff;
+  background: rgba(255, 255, 255, .04); font: 700 13.5px/1.1 Manrope, sans-serif; pointer-events: auto; }
+#wheel-overlay .wh-ed-cat i { width: 10px; height: 10px; border-radius: 3px; background: var(--cc); flex: 0 0 auto; }
+#wheel-overlay .wh-ed-cat span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wheel-overlay .wh-ed-cat em { font-style: normal; font-size: 11px; color: rgba(255, 255, 255, .45); }
+#wheel-overlay .wh-ed-cat.on { background: color-mix(in srgb, var(--cc) 22%, transparent); box-shadow: inset 0 0 0 1px var(--cc); }
+#wheel-overlay .wh-ed-add { margin-top: 4px; padding: 10px 12px; border-radius: 10px; border: 1px dashed rgba(255, 255, 255, .2); background: none; color: rgba(255, 255, 255, .65); font: 700 13px/1 Manrope, sans-serif; cursor: pointer; pointer-events: auto; }
+#wheel-overlay .wh-ed-add:hover { color: #fff; border-color: rgba(255, 255, 255, .45); }
+#wheel-overlay .wh-ed-main { padding: 14px 16px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+#wheel-overlay .wh-ed-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+#wheel-overlay .wh-ed-row label { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 6px; font: 700 11px/1 Manrope, sans-serif; letter-spacing: 1px; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+#wheel-overlay .wh-ed-row label.sm { flex: 0 0 90px; min-width: 0; }
+#wheel-overlay .wh-ed input, #wheel-overlay .wh-ed textarea { width: 100%; box-sizing: border-box; padding: 9px 11px; border-radius: 10px; border: 0; color: #fff; background: rgba(255, 255, 255, .06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); font: 600 14px/1.35 Manrope, sans-serif; user-select: text; -webkit-user-select: text; }
+#wheel-overlay .wh-ed input[type=color] { height: 38px; padding: 3px; cursor: pointer; }
+#wheel-overlay .wh-ed textarea { resize: vertical; min-height: 80px; }
+#wheel-overlay .wh-ed-del { height: 38px; padding: 0 14px; border-radius: 10px; border: 0; cursor: pointer; background: rgba(255, 75, 75, .12); color: #ff8a8a; font: 700 13px/1 Manrope, sans-serif; pointer-events: auto; }
+#wheel-overlay .wh-ed-steps { display: flex; flex-direction: column; gap: 10px; }
+#wheel-overlay .wh-ed-step { padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, .03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); display: flex; flex-direction: column; gap: 8px; }
+#wheel-overlay .wh-ed-st-h { display: flex; gap: 6px; align-items: center; }
+#wheel-overlay .wh-ed-st-h em { font-style: normal; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: rgba(255, 210, 90, .15); color: #ffd25a; font: 800 12px/1 Manrope, sans-serif; flex: 0 0 auto; }
+#wheel-overlay .wh-ed-st-h button { width: 34px; height: 36px; border-radius: 9px; border: 0; cursor: pointer; background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .7); font: 800 14px/1 Manrope, sans-serif; flex: 0 0 auto; pointer-events: auto; }
+#wheel-overlay .wh-ed-st-h button:hover { background: rgba(255, 255, 255, .13); color: #fff; }
+#wheel-overlay .wh-ed-none { font: 600 12.5px/1.4 Manrope, sans-serif; color: rgba(255, 255, 255, .45); }
+#wheel-overlay .wh-ed-f { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid rgba(255, 255, 255, .07); }
+#wheel-overlay .wh-ed-f span { flex: 1; }
+
+@media (max-width: 1100px) { #wheel-overlay .wh-hist { display: none; } #wheel-overlay .wh-wrap { width: min(70vh, 86vw); height: min(70vh, 86vw); } }

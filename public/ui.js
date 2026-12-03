@@ -20,6 +20,7 @@
     marbles:  { c: '255,110,200', sub: 'гонка шаров' },
     plinko:   { c: '84,226,140', sub: 'иксы · DOUBLE' },
     dnd:      { c: '255,190,80', sub: 'кейсы · банкир' },
+    wheel:    { c: '255,120,60', sub: 'колесо стрима' },
     race:     { c: '255,214,90', sub: 'гонка' },
   };
   function buildModeTiles() {
@@ -128,4 +129,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   // GAME_MODES може дописати локальний Марблс (IS_LOCAL_DEV) — перебудувати плитки після повного завантаження
   window.addEventListener('load', buildModeTiles);
+  window.kpBuildModeTiles = buildModeTiles;   // режими, що реєструються пізніше (напр. «Колесо стрима» після відповіді сервера)
 })();

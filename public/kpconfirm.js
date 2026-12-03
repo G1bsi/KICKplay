@@ -10,7 +10,7 @@
     'button[onclick*="closeCashhuntOverlay"]', 'button[onclick*="closeRaceOverlay"]', 'button[onclick*="closeRouletteOverlay"]',
     'button[onclick*="closeRoyaleOverlay"]', 'button[onclick*="closeChatgameOverlay"]', 'button[onclick*="closeRevolverOverlay"]',
     'button[onclick*="closeMarblesOverlay"]', 'button[onclick*="closeF1Race"]', 'button[onclick*="closeDndOverlay"]',
-    'button[onclick*="closePlinkoOverlay"]', '#mb2-close', '#mb2-close2'
+    'button[onclick*="closePlinkoOverlay"]', '#mb2-close', '#mb2-close2', '#wheel-close'
   ].join(',');
   let pass = null, box = null, pending = null;
 

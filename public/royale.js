@@ -972,7 +972,8 @@ function royaleShrinkZone() {
       // великі зони (7×7, 5×5) — завжди всередині попередньої; маленькі (3×3, 2×2) можуть трохи «з'їхати»:
       // щонайбільше на 1 лінію за межі старої і лише по одній осі (не по діагоналі) — тож нова зона завжди
       // перекриває стару майже повністю (3×3 — мінімум 2 ряди, 2×2 — мінімум 1 ряд), а не однією клітинкою
-      const drift = (n2 === 3 || n2 === 2) ? 1 : 0, rng = (lo, hi) => lo + secureRandomInt(hi - lo + 1);
+      // 3×3 може з'їхати на 1 лінію; 2×2 (з 3×3) — без зсуву, завжди всередині попередньої
+      const drift = n2 === 3 ? 1 : 0, rng = (lo, hi) => lo + secureRandomInt(hi - lo + 1);
       const loX = x0, hiX = x0 + n - n2, loY = y0, hiY = y0 + n - n2;
       let nx = rng(Math.max(0, loX - drift), Math.min(RL_N - n2, hiX + drift));
       let ny = rng(Math.max(0, loY - drift), Math.min(RL_N - n2, hiY + drift));

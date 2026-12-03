@@ -172,10 +172,14 @@ function sessionTenant(token) {
 function isValidSession(token) { return !!sessionTenant(token); }
 
 // ── Збереження стану (кожен стрімер — свій файл) ────────────
+const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+// поки сховано: без WHEEL_CHANNELS режим не бачить ніхто (локальне превʼю показує завжди)
+function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
 function saveState(T) {
   const state = {
     rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd,
     savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist,
+    wheelConfig: T.wheel || null,
     savedAt: new Date().toISOString()
   };
   try {
@@ -195,6 +199,7 @@ function loadState(T) {
     T.savedWinners = Array.isArray(state.savedWinners) ? state.savedWinners : [];
     T.savedChatgameWinners = Array.isArray(state.savedChatgameWinners) ? state.savedChatgameWinners : [];
     T.blacklist = Array.isArray(state.raffleBlacklist) ? state.raffleBlacklist.map(normNick).filter(Boolean) : [];
+    T.wheel = state.wheelConfig && typeof state.wheelConfig === 'object' ? state.wheelConfig : null;
     console.log(`[STATE ${T.id}] Восстановлено: ${T.players.length} участников, ${T.savedWinners.length} победителей, ${T.savedChatgameWinners.length} в чат-режиме`);
   } catch (e) {
     console.error(`[STATE ${T.id}] Ошибка загрузки:`, e.message);
@@ -622,6 +627,27 @@ const server = http.createServer((req, res) => {
   }
 
   // Блеклист: панель надсилає весь список (після правки або коли сервер перезапустився й список порожній)
+  // «Колесо стріма»: налаштування коліс — окремо для кожного каналу. WHEEL_CHANNELS=канал1,канал2 на Render
+  // вмикає режим лише цим каналам (порожньо — нікому: режим поки схований)
+  if (req.url === '/api/wheel' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ enabled: wheelEnabled(T), config: T.wheel || null }));
+    return;
+  }
+  if (req.url === '/api/wheel' && req.method === 'POST') {
+    let body = '';
+    req.on('data', d => { body += d; if (body.length > 200000) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const { config } = JSON.parse(body);
+        if (!config || typeof config !== 'object' || !Array.isArray(config.categories)) { res.writeHead(400); res.end(); return; }
+        T.wheel = config; saveState(T);
+        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}');
+      } catch { res.writeHead(400); res.end(); }
+    });
+    return;
+  }
+
   if (req.url === '/api/blacklist' && req.method === 'POST') {
     let body = '';
     req.on('data', d => body += d);

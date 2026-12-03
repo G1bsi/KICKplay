@@ -6,6 +6,8 @@
 # розвилка-«ручка» → квадратний фініш зі світними жовтими краями.
 # Розвилки — окремі шляхи (paths) у JSON: ядро mb2-core.js переводить кульку в доріжку навпроти неї.
 # Пише public/marbles2/maps/towers.glb (показ) і towers.json (фізика). Координати в JSON — як у three.js: (x, z, −y).
+# v2 (грудень 2026): візуал зібрано з нуля — рівний жолоб-напівтруба однакової товщини, перламутрова кромка,
+# лакований низ, скляні спіралі, опори в хмари. Маршрут і фізика — як у v1 (JSON ідентичний). v1 — blender/mb2_towers_v1.py
 import bpy, bmesh, math, json, os
 from mathutils import Vector, Matrix
 ROOT = r'D:\KICKplay-main'
@@ -37,14 +39,21 @@ def mat(name, hexc, rough=0.4, metal=0.0, emit=None, estr=0.0, alpha=1.0):
             except Exception: pass
     return m
 M = dict(
-    marble=mat('TW_Marble', '#3f62aa', 0.35, 0.0),
-    under=mat('TW_Under', '#17204a', 0.6, 0.0),
-    glass=mat('TW_Glass', '#cfe8ff', 0.05, 0.0, alpha=0.2),
     red=mat('TW_Red', '#e3172a', 0.3, 0.0, emit='#e3172a', estr=0.6),
     yellow=mat('TW_Yellow', '#ffd21f', 0.3, 0.0, emit='#ffd21f', estr=6.0),
     rim=mat('TW_Rim', '#dff1ff', 0.3, 0.0, emit='#bfe4ff', estr=3.0),
-    tower=mat('TW_Tower', '#2a3a6e', 0.45, 0.1),
     gate=mat('TW_Gate', '#3f62aa', 0.3, 0.1),
+    # v2: матеріали траси — текстури малює гра (mb2.js), тут лише кольори для превʼю в Blender
+    inner=mat('TS_Inner', '#eef4ff', 0.3, 0.0),
+    lip=mat('TS_Lip', '#ffffff', 0.25, 0.0),
+    outer=mat('TS_Outer', '#1d2b63', 0.3, 0.2),
+    glass=mat('TS_Glass', '#dff0ff', 0.05, 0.0, alpha=0.18),
+    glip=mat('TS_GlassLip', '#dff1ff', 0.3, 0.0, emit='#bfe4ff', estr=3.0),
+    gold=mat('TS_Gold', '#e8b94a', 0.25, 1.0),
+    column=mat('TS_Column', '#f2f5fb', 0.35, 0.0),
+    pylon=mat('TS_Pylon', '#e9eef8', 0.35, 0.0),
+    bowl=mat('TS_Bowl', '#f3f7ff', 0.3, 0.0),
+    finish=mat('TS_Finish', '#ffffff', 0.4, 0.0),
 )
 ML = list(M.values()); MI = {m.name: i for i, m in enumerate(ML)}
 def put(name, bm):
@@ -250,101 +259,205 @@ OFF = []; o = 0
 for P in PATHS: OFF.append(o); o += len(P['fr'])
 NTOT = o
 
-# ── меш траси: U-переріз із заокругленнями, верх борту — губа; всередині мармур, зовні й знизу темніше ──
-TH = 0.35; NF = 6; NB = 5
-def ring(f, glass=False):
-    # glass — борти зі скла (вежі): кульок видно крізь витки; кромка зверху світиться
-    W, H, Rf = f['W'], f['H'], f['Rf']; pts = []; g = 'TW_Glass' if glass else 'TW_Marble'; gl = 'TW_Rim' if glass else 'TW_Marble'
-    pts.append((-W - TH, H + 0.06, gl)); pts.append((-W, H + 0.06, g))
-    pts.append((-W, Rf, 'TW_Marble'))
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+# ВІЗУАЛ v2 (з нуля): рівний жолоб-напівтруба однакової товщини, перламутрова кромка, лакований низ,
+# скляні борти на спіралях, опори в хмари, нові вежі, вирва, контейнер і фініш.
+# Фізика (рамки, кілочки, спінери, стовпи, стелі, нітро) — та сама, що й у v1: JSON виходить ідентичним.
+# Текстури малює сама гра (mb2.js, матеріали TS_*), тут — лише геометрія з UV.
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+TH = 0.35          # товщина стінки (та сама, що у фізиці стовпів-носів)
+NF = 7             # сегменти заокруглення дна
+NL = 4             # сегменти напівкруглої кромки
+NO = 6             # сегменти зовнішнього заокруглення
+
+def prof(W, H, Rf, glass=False):
+    """замкнений переріз жолоба: внутрішня поверхня (точно як у фізиці) → кромка → зовнішня оболонка (зсув на TH) → кромка.
+    Повертає точки [(x, y)] і сегменти [(mat, u0, u1)] між сусідніми точками."""
+    inner = [(-W, H), (-W, Rf)]
     for k in range(1, NF):
-        a = math.pi + k / NF * math.pi / 2; pts.append((-(W - Rf) + Rf * math.cos(a), Rf + Rf * math.sin(a), 'TW_Marble'))
-    for k in range(NB + 1):
-        x = -(W - Rf) + 2 * (W - Rf) * k / NB; pts.append((x, 0.0, 'TW_Marble'))
+        a = math.pi + k / NF * math.pi / 2; inner.append((-(W - Rf) + Rf * math.cos(a), Rf + Rf * math.sin(a)))
+    inner.append((-(W - Rf), 0.0)); inner.append((W - Rf, 0.0))
     for k in range(1, NF):
-        a = 1.5 * math.pi + k / NF * math.pi / 2; pts.append(((W - Rf) + Rf * math.cos(a), Rf + Rf * math.sin(a), 'TW_Marble'))
-    pts.append((W, Rf, g)); pts.append((W, H + 0.06, gl))
-    pts.append((W + TH, H + 0.06, g if glass else 'TW_Under')); pts.append((W + TH, 0.3, 'TW_Under')); pts.append((W + TH, -TH, 'TW_Under'))
-    pts.append((-W - TH, -TH, 'TW_Under')); pts.append((-W - TH, 0.3, g if glass else 'TW_Under'))
-    return pts
-names = [m for (_, _, m) in ring(PATHS[0]['fr'][0])]
+        a = 1.5 * math.pi + k / NF * math.pi / 2; inner.append(((W - Rf) + Rf * math.cos(a), Rf + Rf * math.sin(a)))
+    inner.append((W, Rf)); inner.append((W, H))
+    rl = TH / 2
+    lipR = [(W + rl - rl * math.cos(k / NL * math.pi), H + rl * math.sin(k / NL * math.pi)) for k in range(1, NL)]
+    Ro = Rf + TH
+    outer = [(W + TH, H), (W + TH, Rf)]
+    for k in range(1, NO):
+        a = 2 * math.pi - k / NO * math.pi / 2; outer.append(((W - Rf) + Ro * math.cos(a), Rf + Ro * math.sin(a)))
+    outer.append((W - Rf, -TH)); outer.append((-(W - Rf), -TH))
+    for k in range(1, NO):
+        a = 1.5 * math.pi - k / NO * math.pi / 2; outer.append((-(W - Rf) + Ro * math.cos(a), Rf + Ro * math.sin(a)))
+    outer.append((-W - TH, Rf)); outer.append((-W - TH, H))
+    lipL = [(-W - rl - rl * math.cos(k / NL * math.pi), H + rl * math.sin(k / NL * math.pi)) for k in range(1, NL)]
+    pts = inner + lipR + outer + lipL
+    n_in, n_lr, n_out = len(inner), len(lipR), len(outer)
+    # довжини для u
+    def arclen(a): return [0.0] + [sum(math.dist(a[i], a[i + 1]) for i in range(j)) for j in range(1, len(a))]
+    Li = arclen(inner); Lo = arclen(outer)
+    segs = []
+    m = len(pts)
+    for k in range(m):
+        if k < n_in - 1:                                     # внутрішня поверхня
+            y0, y1 = pts[k][1], pts[k + 1][1]
+            wall = min(y0, y1) >= Rf - 1e-6
+            mt = 'TS_Glass' if (glass and wall) else 'TS_Inner'
+            segs.append((mt, Li[k] / Li[-1], Li[k + 1] / Li[-1]))
+        elif k < n_in + n_lr:                                # права кромка (від внутрішньої стінки через верх до зовнішньої)
+            j = k - (n_in - 1); segs.append(('TS_GlassLip' if glass else 'TS_Lip', j / NL, (j + 1) / NL))
+        elif k < n_in + n_lr + n_out - 1:                    # зовнішня оболонка
+            j = k - (n_in + n_lr)
+            y0, y1 = outer[j][1], outer[j + 1][1]
+            wall = min(y0, y1) >= Rf - 1e-6
+            mt = 'TS_Glass' if (glass and wall) else 'TS_Outer'
+            segs.append((mt, Lo[j] / Lo[-1], Lo[j + 1] / Lo[-1]))
+        else:                                                # ліва кромка (до замикання на (-W, H))
+            j = k - (n_in + n_lr + n_out - 1); segs.append(('TS_GlassLip' if glass else 'TS_Lip', j / NL, (j + 1) / NL))
+    return pts, segs
+
+def gprog(P, s):   # глобальний прогрес (м) — UV уздовж траси безперервні через стики шляхів
+    Lavg = P['L'] * P['scale'] * DS / P['ds']
+    return P['s0'] + s / max(1e-6, P['L']) * Lavg
+
+V_TILE = 8.0
+bm = bmesh.new(); uvl = bm.loops.layers.uv.new('UVMap')
 # закруглений початок: центр півкола — на рамці I_ROUND (радіус = півширина жолоба там)
 _f0 = PATHS[0]['fr']
 I_ROUND = min(range(len(_f0)), key=lambda i: abs(_f0[i]['s'] - _f0[0]['W']))
 ROUND_R = _f0[I_ROUND]['s']
-bm = bmesh.new(); uvl = bm.loops.layers.uv.new('UVMap')
-KF = NF + 4   # індекс точки посередині підлоги в кільці
+
+# витки веж (центр і радіус) — скло лише там, а не на всій доріжці від розвилки
+COILS = []
+for hx in HELIX:
+    _p = [p for p, w in hx['b'].pts[hx['i0']:hx['i1']]]
+    _c = sum(_p, Vector()) / len(_p)
+    COILS.append((_c, sum(Vector((p.x - _c.x, p.y - _c.y)).length for p in _p) / len(_p), min(p.z for p in _p) - 1.0, max(p.z for p in _p) + 1.0))
+def on_coil(f):
+    for (c, hr, z0, z1) in COILS:
+        if z0 <= f['p'].z <= z1 and abs(Vector((f['p'].x - c.x, f['p'].y - c.y)).length - hr) < f['W'] + 0.6: return True
+    return False
+RF_JOIN = 1.6   # радіус дна широкого жолоба на стиках
+def rf_vis(P, f):
+    # показ: біля стику вузька доріжка має той самий радіус дна, що й широкий жолоб — без зламу стінки (фізика — як була)
+    if f['Rf'] >= RF_JOIN - 1e-3: return f['Rf']
+    k = 1 - min(smooth(0, 4, f['s']), smooth(0, 4, P['L'] - f['s']))
+    return min(f['W'] - 0.05, f['Rf'] + (RF_JOIN - f['Rf']) * k)
+def add_tube(P, fr_list, glass):
+    rings = []; vlist = []
+    for f in fr_list:
+        pts, segs = prof(f['W'], f['H'], rf_vis(P, f), glass and on_coil(f))
+        rings.append([bm.verts.new(f['p'] + f['R'] * x + f['U'] * y) for (x, y) in pts]); vlist.append((segs, gprog(P, f['s']) / V_TILE))
+    faces = []
+    for i in range(len(rings) - 1):
+        A, B = rings[i], rings[i + 1]; segs, v0 = vlist[i]; _, v1 = vlist[i + 1]; m = len(A)
+        for kk in range(m):
+            k1 = (kk + 1) % m; mt, u0, u1 = segs[kk]
+            face = bm.faces.new((A[kk], A[k1], B[k1], B[kk])); face.material_index = MI[mt]; face.smooth = True; faces.append(face)
+            for lp, uv in zip(face.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))): lp[uvl].uv = uv
+    return rings, faces
+
 for k, P in enumerate(PATHS):
     full = P['fr']
-    # шлях після стику малюємо з того місця, де закінчився попередній (без накладання й поперечних торців усередині траси)
-    # (остання рамка ДО стику: шматки заходять один в одного на ~0.1 м — без шпарини)
     i0 = 0
-    if k == 0: i0 = I_ROUND   # перші метри траси — закруглений початок (окремо, нижче)
+    if k == 0: i0 = I_ROUND
     if any(k in Q['next'] for Q in PATHS):
         while i0 + 1 < len(full) and full[i0 + 1]['s'] <= 0.6 + 1e-3: i0 += 1
-    idx = list(range(i0, len(full), 2))
-    if idx[-1] != len(full) - 1: idx.append(len(full) - 1)
-    fr = [full[i] for i in idx]; rings = []; vinfo = {}; faces_p = []
-    glass = P['stage'] == 'helix'; names = [m for (_, _, m) in ring(fr[0], glass)]
-    for f in fr:
-        rr = []
-        for (x, y, m) in ring(f, glass):
-            v = bm.verts.new(f['p'] + f['R'] * x + f['U'] * y); vinfo[v] = (x, f['s']); rr.append(v)
-        rings.append(rr)
-    for i in range(len(fr) - 1):
-        A, B = rings[i], rings[i + 1]; m = len(A)
-        for kk in range(m):
-            k1 = (kk + 1) % m
-            face = bm.faces.new((A[kk], A[k1], B[k1], B[kk])); face.material_index = MI[names[kk]]; face.smooth = True; faces_p.append(face)
-            for lp in face.loops:
-                x, sv = vinfo[lp.vert]; lp[uvl].uv = (x * 0.0625 + 0.5, sv * 0.0625)
-    # торці — лише на самому початку траси й над фінішем
-    if not P['next']:
-        rr = rings[-1]
-        try: f2 = bm.faces.new(rr); f2.material_index = MI['TW_Under']; faces_p.append(f2)
+    # рамки: кожна друга на прямих, кожна — на віражах і де змінюється ширина/крен (рівні гладкі стінки)
+    idx = [i0]
+    for i in range(i0 + 1, len(full) - 1):
+        a, b = full[idx[-1]], full[i + 1]
+        bend = math.degrees(a['T'].angle(b['T'])) if (a['T'].length and b['T'].length) else 0
+        if i - idx[-1] >= 3 or bend > 6.0 or abs(full[i]['W'] - a['W']) > 0.15 or math.degrees(a['U'].angle(full[i]['U'])) > 5.0:
+            idx.append(i)
+    idx.append(len(full) - 1)
+    fr = [full[i] for i in idx]
+    glass = P['stage'] == 'helix'
+    rings, faces_p = add_tube(P, fr, glass)
+    # торці стінки (переріз матеріалу, а не жолоба) на обох кінцях — крізь відкритий торець біля розвилок проглядала синя оболонка
+    for rr_end in ((rings[0], rings[-1]) if k else (rings[-1],)):
+        try: f2 = bm.faces.new(rr_end); f2.material_index = MI['TS_Lip']; faces_p.append(f2)
         except ValueError: pass
-    # орієнтація: підлога має дивитись «угору» — інакше перевертаємо весь шлях (без перерахунку по всій трасі:
-    # на незамкненій сітці він перевертав шматки стін, і в грі вони зникали)
     bm.normal_update()
+    KF = NF + 1   # сегмент підлоги
     if faces_p[KF].normal.dot(fr[0]['U']) < 0: bmesh.ops.reverse_faces(bm, faces=faces_p)
-# закруглений початок траси: той самий профіль жолоба (підлога, заокруглення, борт, кромка), обернутий півколом
-# навколо вертикалі рамки I_ROUND — суцільно з жолобом; у фізиці — закруглений торець ядра (startRound)
+
+# закруглений початок траси: той самий переріз (права половина), обернутий півколом навколо вертикалі рамки I_ROUND
 fc = _f0[I_ROUND]; Wc, Hc, Rfc = fc['W'], fc['H'], fc['Rf']
-half = [(0.0, 0.0, 'TW_Marble')]
-for kk in range(1, NB + 1): half.append(((Wc - Rfc) * kk / NB, 0.0, 'TW_Marble'))
-for kk in range(1, NF):
-    a_ = 1.5 * math.pi + kk / NF * math.pi / 2; half.append(((Wc - Rfc) + Rfc * math.cos(a_), Rfc + Rfc * math.sin(a_), 'TW_Marble'))
-half += [(Wc, Rfc, 'TW_Marble'), (Wc, Hc + 0.06, 'TW_Marble'), (Wc + TH, Hc + 0.06, 'TW_Under'), (Wc + TH, 0.3, 'TW_Under'), (Wc + TH, -TH, 'TW_Under'), (0.0, -TH, 'TW_Under')]
-NSR = 28; rr_ = []
+pts_c, segs_c = prof(Wc, Hc, Rfc, False)
+# права половина: від центру підлоги вправо … кромка … зовнішня права стінка … низ до центру
+n_in = 2 + (NF - 1) + 2 + (NF - 1) + 2
+mid_floor = (0.0, 0.0); mid_bot = (0.0, -TH)
+iR0 = 2 + (NF - 1) + 1                     # точка (W - Rf, 0)
+iOutBotR = n_in + (NL - 1) + 2 + (NO - 1)    # точка (W - Rf, -TH) на зовнішній оболонці
+half = [mid_floor] + pts_c[iR0:iOutBotR + 1] + [mid_bot]
+half_m = [('TS_Inner', 0.5, segs_c[iR0][1])] + [segs_c[j] for j in range(iR0, iOutBotR)] + [('TS_Outer', segs_c[iOutBotR - 1][2], 0.5)]
+NSR = 32; rr_ = []
 for q in range(NSR + 1):
     th_ = -math.pi / 2 + math.pi * q / NSR
     dirv = (-fc['T'] * math.cos(th_) + fc['R'] * math.sin(th_)).normalized()
-    rr_.append([bm.verts.new(fc['p'] + dirv * x + fc['U'] * y) for (x, y, m) in half])
+    rr_.append([bm.verts.new(fc['p'] + dirv * x + fc['U'] * y) for (x, y) in half])
 fr_round = []
+v_c = gprog(PATHS[0], fc['s']) / V_TILE
 for q in range(NSR):
     A_, B_ = rr_[q], rr_[q + 1]
     for kk in range(len(half) - 1):
+        mt, u0, u1 = half_m[kk]
         try:
-            f_ = bm.faces.new((A_[kk], A_[kk + 1], B_[kk + 1], B_[kk])); f_.material_index = MI[half[kk][2]]; f_.smooth = True; fr_round.append(f_)
+            f_ = bm.faces.new((A_[kk], A_[kk + 1], B_[kk + 1], B_[kk])); f_.material_index = MI[mt]; f_.smooth = True; fr_round.append(f_)
+            vq0 = v_c - (ROUND_R * math.pi * (1 - q / NSR)) / V_TILE * 0.3; vq1 = v_c - (ROUND_R * math.pi * (1 - (q + 1) / NSR)) / V_TILE * 0.3
+            for lp, uv in zip(f_.loops, ((u0, vq0), (u1, vq0), (u1, vq1), (u0, vq1))): lp[uvl].uv = uv
         except ValueError: pass
 bm.normal_update()
-_fl = [f_ for f_ in fr_round if f_.material_index == MI['TW_Marble']][2]
+_fl = [f_ for f_ in fr_round if f_.material_index == MI['TS_Inner']][0]
 if _fl.normal.dot(fc['U']) < 0: bmesh.ops.reverse_faces(bm, faces=fr_round)
-# носи й хвости перегородок: вертикальні півциліндри, щоб стінки доріжок не обривались зрізом
+
+# носи й хвости перегородок: напівциліндри з напівкруглою перламутровою кромкою зверху (як у бортів)
 for nz in NOSES:
-    d = Vector((nz['d'].x, nz['d'].y, 0)).normalized(); sd = Vector((-d.y, d.x, 0)); r = DIV + TH; NS = 12
-    bot, top = [], []
-    for q in range(NS + 1):
-        a = -math.pi / 2 + math.pi * q / NS; dirv = d * math.cos(a) + sd * math.sin(a)
-        bot.append(bm.verts.new(nz['p'] + dirv * r + Vector((0, 0, -TH))))
-        top.append(bm.verts.new(nz['p'] + dirv * r + Vector((0, 0, nz['H'] + 0.06))))
-    cb = bm.verts.new(nz['p'] + Vector((0, 0, -TH))); ct = bm.verts.new(nz['p'] + Vector((0, 0, nz['H'] + 0.06)))
+    d = Vector((nz['d'].x, nz['d'].y, 0)).normalized(); sd = Vector((-d.y, d.x, 0))
+    R0 = DIV + TH          # радіус носа (= стовп у фізиці)
+    LT = 2.6               # довжина звуження в перегородку
+    ztop = nz['H'] + TH / 2 + 0.04; zb = -TH - 0.3   # трохи вище за кромки стінок — без «горбиків» зверху
+    # контур у плані: півколо носа (у бік d) → дотичні, що звужуються до ширини перегородки DIV назад від носа
+    out = []
+    NSa = 18
+    for qq in range(NSa + 1):
+        a = -math.pi / 2 + math.pi * qq / NSa
+        out.append(d * (R0 * math.cos(a)) + sd * (R0 * math.sin(a)))
+    NT = 10
+    for qq in range(1, NT + 1):
+        tt = qq / NT; w = R0 + (DIV - R0) * (tt * tt * (3 - 2 * tt))
+        out.append(-d * (LT * tt) + sd * w)
+    # замкнений контур: правий бік (sd>0) уже йде від носа назад; додаємо лівий бік назад→ніс дзеркально
+    right_tail = [-d * (LT * (qq / NT)) - sd * (R0 + (DIV - R0) * ((qq / NT) ** 2 * (3 - 2 * (qq / NT)))) for qq in range(NT, 0, -1)]
+    loop = right_tail + out   # від хвоста лівого боку → ніс → хвіст правого боку
+    # вертикальний профіль: низ → стінка → заокруглена кромка → верхня площина
+    RL = 0.14
+    vprof = [(0.0, zb), (0.0, ztop - RL)] + [(-RL + RL * math.cos(k / 5 * math.pi / 2), ztop - RL + RL * math.sin(k / 5 * math.pi / 2)) for k in range(1, 6)]
+    # кожна точка контуру зсувається всередину на «-RL» уздовж своєї нормалі для кромки
+    def nrm(k):
+        a = loop[max(0, k - 1)]; b = loop[min(len(loop) - 1, k + 1)]
+        tg = (b - a); tg.z = 0; tg.normalize(); return Vector((tg.y, -tg.x, 0))
+    cols = []
+    for k, o in enumerate(loop):
+        n_ = nrm(k)
+        lat = o - d * o.dot(d); ref = lat if lat.length > 0.05 else o   # «назовні» — від осі обтічника
+        if n_.dot(ref) < 0: n_ = -n_
+        cols.append([bm.verts.new(nz['p'] + o + n_ * dx + Vector((0, 0, zz))) for (dx, zz) in vprof])
     fs = []
-    for q in range(NS):
-        fs.append(bm.faces.new((bot[q], bot[q + 1], top[q + 1], top[q]))); fs.append(bm.faces.new((ct, top[q], top[q + 1]))); fs.append(bm.faces.new((cb, bot[q + 1], bot[q])))
-    for f_ in fs: f_.material_index = MI['TW_Marble']; f_.smooth = True
+    for k in range(len(cols) - 1):
+        A_, B_ = cols[k], cols[k + 1]
+        for jj in range(len(vprof) - 1):
+            try:
+                f_ = bm.faces.new((A_[jj], A_[jj + 1], B_[jj + 1], B_[jj])); f_.material_index = MI['TS_Inner' if jj == 0 else 'TS_Lip']; f_.smooth = True; fs.append(f_)
+                for lp in f_.loops: lp[uvl].uv = (0.12, 0.0)   # колір стінки жолоба
+            except ValueError: pass
+    # верхня площина
+    try:
+        topf = bm.faces.new([c[-1] for c in cols]); topf.material_index = MI['TS_Lip']; fs.append(topf)
+    except ValueError: pass
     bm.normal_update()
-    if fs[0].normal.dot((bot[NS // 2].co - nz['p']).normalized()) < 0: bmesh.ops.reverse_faces(bm, faces=fs)
+    if fs and fs[0].normal.dot((cols[len(cols) // 2][0].co - nz['p']).normalized()) < 0: bmesh.ops.reverse_faces(bm, faces=fs)
 put('TW_Track', bm)
 
 # ── перевірка перетинів між далекими ділянками (різні шляхи або далеко за індексом) ──
@@ -367,56 +480,95 @@ def track_report():
     print('TRACK CHECK overlaps', len(bad), bad[:10])
 track_report()
 
-# ── тіла обертання ──
-def lathe(name, c, prof, matn, N=96):
+# ── тіла обертання з UV (u — по колу, v — по профілю) ──
+def lathe(name, c, prof_, matn, N=96, uvk=(1.0, 1.0)):
+    bm = bmesh.new(); uv_ = bm.loops.layers.uv.new('UVMap'); rs = []
+    acc = [0.0]
+    for j in range(1, len(prof_)): acc.append(acc[-1] + math.dist(prof_[j - 1], prof_[j]))
+    for i in range(N + 1):
+        a = i / N * 2 * math.pi; ca, sa = math.cos(a), math.sin(a)
+        rs.append([bm.verts.new((c.x + r * ca, c.y + r * sa, c.z + z)) for (r, z) in prof_] if i < N else rs[0])
+    for i in range(N):
+        A, B = rs[i], rs[i + 1]
+        for j in range(len(prof_) - 1):
+            try: f = bm.faces.new((A[j], A[j + 1], B[j + 1], B[j]))
+            except ValueError: continue
+            f.material_index = MI[matn if isinstance(matn, str) else matn[j]]; f.smooth = True
+            for lp, (ii, jj) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))):
+                lp[uv_].uv = (ii / N * uvk[0], acc[jj] / max(1e-6, acc[-1]) * uvk[1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return put(name, bm)
+def ring_tube(name, c, R, r, matn, z=0.0, N=96, M_=12):
+    """тор (кільце-обідок)"""
     bm = bmesh.new(); rs = []
     for i in range(N):
         a = i / N * 2 * math.pi; ca, sa = math.cos(a), math.sin(a)
-        rs.append([bm.verts.new((c.x + r * ca, c.y + r * sa, c.z + z)) for (r, z) in prof])
+        rs.append([bm.verts.new((c.x + (R + r * math.cos(b)) * ca, c.y + (R + r * math.cos(b)) * sa, c.z + z + r * math.sin(b)))
+                   for b in [k / M_ * 2 * math.pi for k in range(M_)]])
     for i in range(N):
         A, B = rs[i], rs[(i + 1) % N]
-        for j in range(len(prof) - 1):
-            f = bm.faces.new((A[j], A[j + 1], B[j + 1], B[j])); f.material_index = MI[matn if isinstance(matn, str) else matn[j]]; f.smooth = True
+        for j in range(M_):
+            f = bm.faces.new((A[j], A[(j + 1) % M_], B[(j + 1) % M_], B[j])); f.material_index = MI[matn]; f.smooth = True
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return put(name, bm)
-# вирва: мармурова чаша + скляний бортик (фізика — увесь профіль), низ — темна горловина
+
+# вирва: перламутрова чаша (фізика — увесь профіль), скляний бортик, золотий обідок, темна горловина знизу
 fun_vis = FUN[:-1] + [(22.0, 19.95), (22.4, 19.95), (22.4, 17.0), (3.4, 7.6), (3.4, 0.0)]
-mats = ['TW_Under'] + ['TW_Marble'] * (len(FUN) - 2) + ['TW_Rim', 'TW_Under', 'TW_Under', 'TW_Under', 'TW_Under']
-lathe('TW_Funnel', FC, fun_vis, mats)
-lathe('TW_FunnelGlass', FC, [(22.0, 19.9), (22.0, 23.0)], 'TW_Glass')
-lathe('TW_FunnelRim', FC, [(21.9, 22.95), (22.25, 22.95), (22.25, 23.1), (21.9, 23.1)], 'TW_Rim')
-# фінішна чаша під кінцем останнього шляху (фізика — кругла, показ — квадратний лоток із жовтими краями)
+mats = ['TS_Outer'] + ['TS_Bowl'] * (len(FUN) - 2) + ['TS_Lip', 'TS_Outer', 'TS_Outer', 'TS_Outer', 'TS_Outer']
+lathe('TW_Funnel', FC, fun_vis, mats, uvk=(24.0, 1.0))
+lathe('TW_FunnelGlass', FC, [(22.0, 19.9), (22.0, 23.0)], 'TS_Glass')
+ring_tube('TW_FunnelRim', FC, 22.12, 0.2, 'TS_Gold', z=23.05)
+ring_tube('TW_FunnelRim2', FC, 22.12, 0.16, 'TS_Gold', z=19.95)
+ring_tube('TW_NeckRim', FC, 3.25, 0.18, 'TS_Gold', z=0.05)
+
+# фінішна чаша під кінцем останнього шляху (фізика — кругла, показ — квадратний лоток із картатою підлогою)
 fe = toFin['fr'][-1]; th = Vector((fe['T'].x, fe['T'].y, 0)).normalized(); side = Vector((-th.y, th.x, 0))
 BR = 8.0; BH = 1.6
 BC = Vector((fe['p'].x, fe['p'].y, fe['p'].z - 0.7 - BH)) + th * (BR - 0.6)
 BOWL = [(0.0, 0.0), (6.4, 0.12), (7.6, 0.45), (BR, BH)]
 def box(name, c, half, matn, rotz=0.0):
-    b = bmesh.new(); bmesh.ops.create_cube(b, size=2.0)
+    b = bmesh.new(); uv_ = b.loops.layers.uv.new('UVMap'); bmesh.ops.create_cube(b, size=2.0)
     b.transform(Matrix.Translation(c) @ Matrix.Rotation(rotz, 4, 'Z') @ Matrix.Diagonal(Vector((half[0], half[1], half[2], 1))))
-    for f in b.faces: f.material_index = MI[matn]
+    for f in b.faces:
+        f.material_index = MI[matn]
+        n = f.normal; ax = max(range(3), key=lambda q: abs(n[q])); o = [q for q in range(3) if q != ax]
+        for lp in f.loops: lp[uv_].uv = (lp.vert.co[o[0]] / 2.0, lp.vert.co[o[1]] / 2.0)
     return put(name, b)
 ang = math.atan2(th.y, th.x)
-box('TW_FinishFloor', BC + Vector((0, 0, -0.15)), (BR, BR, 0.15), 'TW_Marble', ang)
+# підлога лотка: картатий фініш (UV 0..1 → текстура сама малює клітинки)
+bmf = bmesh.new(); uvf = bmf.loops.layers.uv.new('UVMap')
+corners = [BC + th * (sx * BR) + side * (sy * BR) + Vector((0, 0, 0.0)) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+vs = [bmf.verts.new(c) for c in corners]; ff = bmf.faces.new(vs); ff.material_index = MI['TS_Finish']
+for lp, uv in zip(ff.loops, ((0, 0), (1, 0), (1, 1), (0, 1))): lp[uvf].uv = uv
+bmf.normal_update()
+if ff.normal.z < 0: bmesh.ops.reverse_faces(bmf, faces=[ff])
+put('TW_FinishTop', bmf)
+box('TW_FinishFloor', BC + Vector((0, 0, -0.17)), (BR, BR, 0.15), 'TS_Outer', ang)
 for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-    if sx == -1: continue   # з боку траси — відкрито (кульки скочуються з жолоба)
+    if sx == -1: continue
     c = BC + th * (sx * (BR + 0.25)) + side * (sy * (BR + 0.25)) + Vector((0, 0, BH / 2))
     half = (0.25, BR + 0.5, BH / 2) if sx else (BR + 0.5, 0.25, BH / 2)
-    box('TW_FinishWall', c, half, 'TW_Marble', ang)
+    box('TW_FinishWall', c, half, 'TS_Outer', ang)
     box('TW_FinishGlow', c + Vector((0, 0, BH / 2 + 0.06)), (half[0] + 0.05, half[1] + 0.05, 0.08), 'TW_Yellow', ang)
-for sy in (1, -1):   # світні жовті краї й з боку траси
+for sy in (1, -1):
     box('TW_FinishGlow', BC - th * (BR + 0.25) + side * (sy * (BR - 2.2)) + Vector((0, 0, BH + 0.06)), (0.3, 2.4, 0.08), 'TW_Yellow', ang)
 box('TW_FinishLine', fe['p'] - th * 3.0 + Vector((0, 0, 0.03)), (0.35, fe['W'] + 0.3, 0.04), 'TW_Yellow', ang)
-# ── контейнер на старті: скло + світла рамка, дно-ворота (TW_GATE ховається на старті) ──
+
+# ── контейнер на старті: скло, перламутрові стійки з золотими торцями, дно-ворота (TW_GATE ховається на старті) ──
 CZ = FC.z + 23.0 + 2.0; CH = 11.5; CWH = 6.5
 box('TW_GATE', Vector((FC.x, FC.y, CZ - 0.2)), (CH + 0.3, CH + 0.3, 0.2), 'TW_Gate')
 for nm, c, h in (('N', (0, CH + 0.15, CWH / 2), (CH + 0.3, 0.15, CWH / 2)), ('S', (0, -CH - 0.15, CWH / 2), (CH + 0.3, 0.15, CWH / 2)),
                  ('E', (CH + 0.15, 0, CWH / 2), (0.15, CH, CWH / 2)), ('W', (-CH - 0.15, 0, CWH / 2), (0.15, CH, CWH / 2))):
-    box('TW_Box' + nm, Vector((FC.x + c[0], FC.y + c[1], CZ + c[2])), h, 'TW_Glass')
+    box('TW_Box' + nm, Vector((FC.x + c[0], FC.y + c[1], CZ + c[2])), h, 'TS_Glass')
 for sx in (-1, 1):
     for sy in (-1, 1):
-        box('TW_BoxPost', Vector((FC.x + sx * (CH + 0.3), FC.y + sy * (CH + 0.3), CZ + CWH / 2)), (0.18, 0.18, CWH / 2 + 0.1), 'TW_Rim')
-    box('TW_BoxTopX', Vector((FC.x, FC.y + sx * (CH + 0.3), CZ + CWH)), (CH + 0.3, 0.12, 0.12), 'TW_Rim')
-    box('TW_BoxTopY', Vector((FC.x + sx * (CH + 0.3), FC.y, CZ + CWH)), (0.12, CH + 0.3, 0.12), 'TW_Rim')
+        box('TW_BoxPost', Vector((FC.x + sx * (CH + 0.3), FC.y + sy * (CH + 0.3), CZ + CWH / 2)), (0.22, 0.22, CWH / 2 + 0.1), 'TS_Lip')
+        box('TW_BoxCapT', Vector((FC.x + sx * (CH + 0.3), FC.y + sy * (CH + 0.3), CZ + CWH + 0.25)), (0.3, 0.3, 0.12), 'TS_Gold')
+        box('TW_BoxCapB', Vector((FC.x + sx * (CH + 0.3), FC.y + sy * (CH + 0.3), CZ - 0.3)), (0.3, 0.3, 0.12), 'TS_Gold')
+    box('TW_BoxTopX', Vector((FC.x, FC.y + sx * (CH + 0.3), CZ + CWH)), (CH + 0.3, 0.14, 0.14), 'TS_Lip')
+    box('TW_BoxTopY', Vector((FC.x + sx * (CH + 0.3), FC.y, CZ + CWH)), (0.14, CH + 0.3, 0.14), 'TS_Lip')
+    box('TW_BoxGlowX', Vector((FC.x, FC.y + sx * (CH + 0.3), CZ + CWH + 0.17)), (CH + 0.3, 0.06, 0.04), 'TW_Rim')
+    box('TW_BoxGlowY', Vector((FC.x + sx * (CH + 0.3), FC.y, CZ + CWH + 0.17)), (0.06, CH + 0.3, 0.04), 'TW_Rim')
 
 # ── кілочки на полях і діагональні червоні планки (циліндри в ядрі; кілочки нерухомі) ──
 pegs = []; SPIN = []
@@ -452,23 +604,26 @@ for pg in pegs:
         nf = bm.faces.new([vm[v] for v in f.verts]); nf.material_index = MI['TW_Red']; nf.smooth = True
     b2.free()
 put('TW_Pegs', bm)
-# ── вежі: колона в центрі кожної спіралі з кільцями ──
+# ── вежі: перламутрова колона з канелюрами, золоті кільця, купол зі світним обідком (дані для фізики/камери — як у v1) ──
 towers = []
 for hx in HELIX:
     pts = [p for p, w in hx['b'].pts[hx['i0']:hx['i1']]]
     c = sum(pts, Vector()) / len(pts); z0 = max(p.z for p in pts); z1 = min(p.z for p in pts)
     r = sum(Vector((p.x - c.x, p.y - c.y)).length for p in pts) / len(pts)
-    b2 = bmesh.new(); h = z0 - z1 + 14
-    bmesh.ops.create_cone(b2, cap_ends=True, segments=32, radius1=3.0, radius2=2.4, depth=h)
-    b2.transform(Matrix.Translation(Vector((c.x, c.y, z1 - 6 + h / 2))))
-    for f in b2.faces: f.material_index = MI['TW_Tower']
-    put('TW_Tower', b2)
+    h = z0 - z1 + 14; zb = z1 - 6
+    col_prof = [(3.15, 0.0), (3.15, 0.5), (2.95, 0.7), (2.75, h - 1.2), (2.95, h - 0.9), (2.95, h - 0.5)]
+    lathe('TW_TowerCol', Vector((c.x, c.y, zb)), col_prof, ['TS_Gold', 'TS_Gold', 'TS_Column', 'TS_Gold', 'TS_Gold'], N=64, uvk=(1.0, 1.0))
+    # купол
+    dome = [(2.95, 0.0)] + [(2.95 * math.cos(k / 10 * math.pi / 2), 2.2 * math.sin(k / 10 * math.pi / 2)) for k in range(1, 11)]
+    lathe('TW_TowerDome', Vector((c.x, c.y, zb + h - 0.5)), dome, 'TS_Lip', N=64)
+    ring_tube('TW_TowerHalo', Vector((c.x, c.y, zb + h - 0.5)), 3.05, 0.09, 'TW_Rim', N=64, M_=8)
     for kk in range(4):
-        b2 = bmesh.new(); bmesh.ops.create_cone(b2, cap_ends=False, segments=48, radius1=3.1, radius2=3.1, depth=0.3)
-        b2.transform(Matrix.Translation(Vector((c.x, c.y, z1 + kk * (z0 - z1 + 4) / 3))))
-        for f in b2.faces: f.material_index = MI['TW_Rim']
-        put('TW_TowerRing', b2)
+        ring_tube('TW_TowerRing', Vector((c.x, c.y, z1 + kk * (z0 - z1 + 4) / 3)), 2.95, 0.16, 'TS_Gold', N=64, M_=10)
     towers.append(dict(c=C(Vector((c.x, c.y, z1))), r=3.0, hr=round(r, 3), z0=round(z0 - FC.z * 0, 3), z1=round(z1, 3)))
+
+# опор немає: тонкі стовпи на сотні метрів униз виглядали як нитки — траса просто ширяє в небі
+
+
 # ── стеля швидкості: вежі (вхід — 9 м/с, витки — 12) і «ручка» (12) ──
 cap = []
 boost = []

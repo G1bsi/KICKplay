@@ -557,6 +557,7 @@ function setGameMode(mode) {
   if (typeof closeMarbles2Overlay === 'function') closeMarbles2Overlay();
   if (typeof closePlinkoOverlay === 'function') closePlinkoOverlay(true);
   if (typeof closeDndOverlay === 'function') closeDndOverlay(true);
+  if (typeof closeWheelOverlay === 'function') closeWheelOverlay();
   phase = 'idle';
 
   gameMode = mode;
@@ -618,6 +619,7 @@ async function startGame() {
   if (gameMode === 'marbles') return (typeof startMarbles2Game === 'function') ? startMarbles2Game() : startMarblesGame();
   if (gameMode === 'plinko' && typeof startPlinko === 'function') return startPlinko();
   if (gameMode === 'dnd' && typeof startDnd === 'function') return startDnd();
+  if (gameMode === 'wheel' && typeof startWheel === 'function') return startWheel();
 
   const n = 1;   // Cash Hunt: завжди один переможець
   const res = await fetch('/api/raffle/start', {

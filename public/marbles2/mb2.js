@@ -15,7 +15,7 @@
     zeus: { name: 'Гнев Зевса', v: '20261123z4', theme: 'zeus', hidden: true,   // прихована: власнику не сподобалась (файли лишаються)
             look: ['#27315f', '#f0c27a', '#ffffff'] },
     // авторська карта стрімера (blender/mb2_towers.py): розвилки, три доріжки, дві вежі-спіралі
-    towers: { name: 'Спиральные башни', v: '20261130j', theme: 'sky', look: ['#bfd6f2', '#3f62aa', '#e3172a'] },
+    towers: { name: 'Спиральные башни', v: '20261202d', theme: 'sky', look: ['#bfd6f2', '#3f62aa', '#e3172a'] },
   };
   const PP_BASE = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
   const PP_FILES = ['shaders/CopyShader.js', 'shaders/LuminosityHighPassShader.js',
@@ -50,7 +50,7 @@
       <div class="mb2-load" id="mb2-load"><div class="mb2-spin"></div><span id="mb2-load-t">Загрузка…</span></div>
       <div class="mb2-cam">
         <button class="mb2-btn" id="mb2-free" title="Свободная камера (мышь)">Свободная</button>
-        <button class="mb2-btn on" id="mb2-auto" title="Режиссёр камеры">Режиссёр</button>
+        <button class="mb2-btn on" id="mb2-auto" title="Камера за лидером (1–9 — другое место)">За лидером</button>
         <button class="mb2-btn mb2-x" id="mb2-close" title="Закрыть">✕</button>
       </div>
       <div class="mb2-hint" id="mb2-hint">WASD — движение · мышь — обзор · Space/E — вверх · C/Q — вниз · Shift — быстрее · колесо — скорость · Esc — отпустить мышь</div>
@@ -69,7 +69,7 @@
     $('mb2-close').onclick = $('mb2-close2').onclick = () => closeMarbles2Overlay();
     $('mb2-again').onclick = () => restart();
     dom.free.onclick = () => setFree(!fly.on);
-    dom.auto.onclick = () => setFree(false);
+    dom.auto.onclick = () => setOrbit(1);
     // ніки всіх кульок — один канвас під мітками топ-10 (DOM-мітка на кожну з 1000 кульок важка)
     dom.namecv = document.createElement('canvas'); dom.namecv.className = 'mb2-namecv'; dom.labels.appendChild(dom.namecv); dom.namectx = dom.namecv.getContext('2d');
     for (let k = 0; k < LABELS; k++) { const d = document.createElement('div'); d.className = 'mb2-lab'; dom.labels.appendChild(d); dom.lab.push({ el: d, txt: '' }); }
@@ -166,6 +166,63 @@
     g.putImageData(im, 0, 0);
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); t.anisotropy = 8; return t;
   }
+  // ── «Спиральные башни» v2: текстури малюємо тут (у GLB лише геометрія з UV) ──
+  // u — поперек жолоба (0 — ліва кромка … 1 — права), v — уздовж траси, одна плитка = 8 м
+  // всередині жолоба: світла перламутрова емаль, блакитні тонкі лінії на переході дно→борт, ледь помітні шеврони по центру
+  function tsEnamelTexture() {
+    const W = 512, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, W, 0);
+    gr.addColorStop(0, '#9fbde6'); gr.addColorStop(0.17, '#b3cbec'); gr.addColorStop(0.24, '#c9daf2'); gr.addColorStop(0.5, '#d6e3f5');
+    gr.addColorStop(0.76, '#c9daf2'); gr.addColorStop(0.83, '#b3cbec'); gr.addColorStop(1, '#9fbde6');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    // перламутрові переливи — мʼякі плями (з дублем по v, щоб плитка була безшовною)
+    let seed = 21; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 60; k++) {
+      const x = r() * W, y = r() * H, rr = 30 + r() * 90, a = r() < 0.5 ? 'rgba(235,243,255,.16)' : 'rgba(150,180,230,.16)';
+      for (const dy of [0, y < H / 2 ? H : -H]) {
+        const gg = g.createRadialGradient(x, y + dy, 0, x, y + dy, rr);
+        gg.addColorStop(0, a); gg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gg; g.fillRect(x - rr, y + dy - rr, 2 * rr, 2 * rr);
+      }
+    }
+    // тонкі лінії на переході дно→борт (обидва боки)
+    g.fillStyle = 'rgba(52,96,178,.6)'; g.fillRect(W * 0.205, 0, 3, H); g.fillRect(W * 0.795 - 3, 0, 3, H);
+    g.fillStyle = 'rgba(52,96,178,.3)'; g.fillRect(W * 0.225, 0, 1.5, H); g.fillRect(W * 0.775 - 1.5, 0, 1.5, H);
+    // шеврони вниз за течією (два на плитку) — відчуття напрямку й швидкості
+    g.strokeStyle = 'rgba(70,115,200,.14)'; g.lineWidth = 10; g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const y0 of [H * 0.25, H * 0.75]) { g.beginPath(); g.moveTo(W * 0.36, y0 - 34); g.lineTo(W * 0.5, y0 + 14); g.lineTo(W * 0.64, y0 - 34); g.stroke(); }
+    // поперечна смужка раз на 8 м
+    g.fillStyle = 'rgba(60,105,190,.2)'; g.fillRect(W * 0.21, 0, W * 0.58, 3);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+  }
+  // зовні й знизу: глибокий синій лак, тонка золота лінія під кромкою, шви панелей кожні 4 м
+  function tsLacquerTexture() {
+    const W = 256, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, W, 0);
+    gr.addColorStop(0, '#2b4592'); gr.addColorStop(0.3, '#1d2d68'); gr.addColorStop(0.5, '#141e4a'); gr.addColorStop(0.7, '#1d2d68'); gr.addColorStop(1, '#2b4592');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#e8b94a'; g.fillRect(W * 0.035, 0, 2.5, H); g.fillRect(W * 0.965 - 2.5, 0, 2.5, H);
+    for (const y of [0, H / 2]) { g.fillStyle = 'rgba(5,10,30,.45)'; g.fillRect(0, y, W, 2); g.fillStyle = 'rgba(140,170,255,.12)'; g.fillRect(0, y + 2, W, 1); }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+  }
+  // колони веж: перламутр із канелюрами (24 по колу)
+  function tsColumnTexture() {
+    const W = 512, H = 16, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    const n = 24, w = W / n;
+    for (let k = 0; k < n; k++) {
+      const gr = g.createLinearGradient(k * w, 0, (k + 1) * w, 0);
+      gr.addColorStop(0, '#f6f8fd'); gr.addColorStop(0.18, '#dfe7f5'); gr.addColorStop(0.5, '#c9d6ee'); gr.addColorStop(0.82, '#dfe7f5'); gr.addColorStop(1, '#f6f8fd');
+      g.fillStyle = gr; g.fillRect(k * w, 0, w, H);
+    }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+  }
+  // фініш: картата підлога з золотою рамкою
+  function tsFinishTexture() {
+    const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
+    const k = 8, s2 = N / k;
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) { g.fillStyle = (i + j) % 2 ? '#141a33' : '#f4f6fb'; g.fillRect(i * s2, j * s2, s2, s2); }
+    g.strokeStyle = '#e8b94a'; g.lineWidth = 14; g.strokeRect(7, 7, N - 14, N - 14);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
+  }
   // синій «граніт» траси: синя база, світлі хмарні плями, білий і темний крап (як у ескізі стрімера)
   function graniteTexture() {
     const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
@@ -258,7 +315,7 @@
       G.stars.visible = false;
       G.envTex = G.envZeus; G.ballMat.envMap = G.envTex; G.ballMat.needsUpdate = true;
       G.renderer.toneMappingExposure = 0.95;
-      if (G.bloom) { G.bloom.strength = 0.5; G.bloom.radius = 0.4; G.bloom.threshold = 0.92; }
+      if (G.bloom) { G.bloom.strength = 0.38; G.bloom.radius = 0.35; G.bloom.threshold = 0.985; }   // світиться лише неон, не світла траса
       return;
     }
     const z = theme === 'zeus';
@@ -335,7 +392,29 @@
     const twRed = new THREE.MeshStandardMaterial({ color: lin(0xe3172a), roughness: 0.3, metalness: 0.1, emissive: lin(0x8a0612), emissiveIntensity: 0.6, envMap: G.envTex, envMapIntensity: 0.7 });
     const twTower = new THREE.MeshStandardMaterial({ color: lin(0x2f4282), roughness: 0.45, metalness: 0.1, envMap: G.envTex, envMapIntensity: 0.5 });
     const twGate = new THREE.MeshStandardMaterial({ color: lin(0x3f62aa), roughness: 0.3, metalness: 0.1, envMap: G.envTex, transparent: true, opacity: 1 });
+    // «Спиральные башни» v2: емаль усередині, синій лак зовні, перламутрова кромка, золото, скло
+    const tex2 = G.tsTex || (G.tsTex = { enamel: tsEnamelTexture(), lacquer: tsLacquerTexture(), column: tsColumnTexture(), finish: tsFinishTexture() });
+    // колір-множник приглушує емаль: на сонці світла підлога ставала яскравішою за поріг світіння й «горіла» білим
+    const tsInner = new THREE.MeshStandardMaterial({ color: lin(0xc4cddd), map: tex2.enamel, roughness: 0.5, metalness: 0.0, envMap: G.envTex, envMapIntensity: 0.3 });
+    const tsOuter = new THREE.MeshStandardMaterial({ color: 0xffffff, map: tex2.lacquer, roughness: 0.24, metalness: 0.35, envMap: G.envTex, envMapIntensity: 1.0 });
+    const tsLip = new THREE.MeshStandardMaterial({ color: lin(0xd9e2f0), roughness: 0.3, metalness: 0.1, envMap: G.envTex, envMapIntensity: 0.6 });
+    const tsGlass = new THREE.MeshStandardMaterial({ color: lin(0xe4f3ff), roughness: 0.04, metalness: 0, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide, envMap: G.envTex, envMapIntensity: 1.0 });
+    const tsGold = new THREE.MeshStandardMaterial({ color: lin(0xffcf5a), roughness: 0.22, metalness: 1, envMap: G.envTex, envMapIntensity: 1.3, emissive: lin(0x3a2600), emissiveIntensity: 0.22 });
+    const tsColumn = new THREE.MeshStandardMaterial({ color: lin(0xcdd6e6), map: tex2.column, roughness: 0.4, metalness: 0.05, envMap: G.envTex, envMapIntensity: 0.4 });
+    const tsPylon = new THREE.MeshStandardMaterial({ color: lin(0xd9e2f0), roughness: 0.4, metalness: 0.05, envMap: G.envTex, envMapIntensity: 0.4 });
+    const tsBowl = new THREE.MeshStandardMaterial({ color: lin(0xa9bedf), roughness: 0.45, metalness: 0.0, envMap: G.envTex, envMapIntensity: 0.3 });
+    const tsFinish = new THREE.MeshStandardMaterial({ color: 0xffffff, map: tex2.finish, roughness: 0.35, metalness: 0.05, envMap: G.envTex, envMapIntensity: 0.5 });
     const pick = (name, old) => {
+      if (/^TS_Inner/.test(name)) return tsInner;
+      if (/^TS_Outer/.test(name)) return tsOuter;
+      if (/^TS_GlassLip/.test(name)) return neon(0xcfe9ff);
+      if (/^TS_Lip/.test(name)) return tsLip;
+      if (/^TS_Glass/.test(name)) return tsGlass;
+      if (/^TS_Gold/.test(name)) return tsGold;
+      if (/^TS_Column/.test(name)) return tsColumn;
+      if (/^TS_Pylon/.test(name)) return tsPylon;
+      if (/^TS_Bowl/.test(name)) return tsBowl;
+      if (/^TS_Finish/.test(name)) return tsFinish;
       if (/^TW_Marble/.test(name)) return twMarble;
       if (/^TW_Under/.test(name)) return twUnder;
       if (/^TW_Glass/.test(name)) return twGlass;
@@ -369,7 +448,7 @@
       if (!o.geometry.attributes.uv) { const a = (Array.isArray(o.material) ? o.material : [o.material]).map(m => m === floor ? floorPlain : m === zMarble ? zMarblePlain : m === twMarble ? twMarblePlain : m); o.material = a.length === 1 ? a[0] : a; }
       if (/Pegs/.test(o.name)) { const a = (Array.isArray(o.material) ? o.material : [o.material]).map(m => m === tower ? chrome : m); o.material = a.length === 1 ? a[0] : a; }
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      const isGlass = mats.every(m => m === glass || m === zGlass), isNeon = mats.every(m => m.isMeshBasicMaterial);
+      const isGlass = mats.every(m => m === glass || m === zGlass || m === twGlass || m === tsGlass), isNeon = mats.every(m => m.isMeshBasicMaterial);
       if (mats.every(m => m === zCloud)) { o.castShadow = false; o.receiveShadow = false; return; }
       o.castShadow = !isGlass && !isNeon; o.receiveShadow = !isNeon;
       if (isGlass) o.renderOrder = 5;
@@ -970,8 +1049,9 @@
       fly.on = false; fly.drag = false; fly.k = {};
       if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) { /* не наш lock */ } }
       hint(false);
-      // режисер підхоплює з поточного кадру — без ривка
       C.cut = true;
+      // режисера немає — після вільної камери знову за лідером (або за тим місцем, що було обране)
+      orb.on = true; orb.rank = orb.rank || 1; orb.init = false; orb.drag = false;
     }
     C.free = fly.on;
     dom.free.classList.toggle('on', fly.on); dom.auto.classList.toggle('on', !fly.on);
@@ -1007,18 +1087,14 @@
     }, { passive: false });
     dom.canvas.addEventListener('contextmenu', e => { if (orb.on) e.preventDefault(); });
   }
-  function setOrbit(n) {
+  function setOrbit(n, silent) {
     const C = G && G.cam; if (!C || !dom) return;
-    if (n > 0) {
-      if (fly.on) setFree(false);
-      if (!orb.on) { orb.init = false; orb.pitch = 0.42; }
-      orb.on = true; orb.rank = n; orb.glide = 0;
-      dom.hint.textContent = n + ' место · тяни мышью — вращать · колесо — ближе/дальше · 1–9 — другое место · 0 — режиссёр';
-      hint(true);
-    } else if (orb.on) {
-      orb.on = false; orb.drag = false; C.cut = true; hint(false);
-    }
-    dom.free.classList.toggle('on', fly.on); dom.auto.classList.toggle('on', !fly.on && !orb.on);
+    if (n <= 0) n = 1;   // 0 — назад до лідера (режисера більше немає)
+    if (fly.on) setFree(false);
+    if (!orb.on || silent) { orb.init = false; orb.pitch = 0.42; }
+    orb.on = true; orb.rank = n; orb.glide = 0;
+    hint(false);   // без підказки-плашки внизу (стрімер попросив прибрати)
+    dom.free.classList.toggle('on', fly.on); dom.auto.classList.toggle('on', !fly.on && orb.on);
   }
   function orbitUpdate(dt) {
     const rk = ST.ranking || [], racing = ST.racing || [];
@@ -1203,6 +1279,7 @@
     loading(null);
     newRace(order, M);
     setFree(false);
+    setOrbit(1, true);   // камера одразу за лідером — без режисера
     if (!raf) { lastTs = performance.now(); acc = 0; raf = requestAnimationFrame(loop); }
   }
   async function restart() {
