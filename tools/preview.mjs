@@ -140,7 +140,7 @@ const server = http.createServer((req, res) => {
       req.on('end', () => {
         try {
           const { code, nick } = JSON.parse(body);
-          const ok = playRelay.chatCode(String(nick || '').trim(), String(code || ''));
+          const ok = playRelay.chatCode('main', String(nick || '').trim(), String(code || ''));
           res.end(JSON.stringify({ ok }));
         } catch { res.end('{"ok":false}'); }
       });
@@ -338,7 +338,7 @@ const server = http.createServer((req, res) => {
 });
 
 // Те саме реле /ws/play, що в bot.js; у моці хост приймається БЕЗ куки
-const playRelay = createPlayRelay({ server, isHostReq: () => true });
+const playRelay = createPlayRelay({ server, hostRoom: () => 'main', playerRoom: () => 'main' });
 
 server.listen(PORT, () => {
   console.log('');

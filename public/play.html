@@ -1,72 +1,79 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="ru">
 <head>
 <meta charset="UTF-8">
-<!-- user-scalable=no: подвійний тап на мобілці не має зумити ігровий канвас -->
+<!-- user-scalable=no: подвійний тап на мобілці не має зумити гру -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>KICKPLAY — гра</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ffd93d'/%3E%3Cpath d='M36 8 16 38h12l-4 18 24-32H34l6-16z' fill='%230a0a0c'/%3E%3C/svg%3E">
+<title>KICKPLAY — финал</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2353fc18'/%3E%3Cpath d='M36 8 16 38h12l-4 18 24-32H34l6-16z' fill='%230a0a0c'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@500;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="/assets/tokens.css">
-<link rel="stylesheet" href="/assets/play.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Unbounded:wght@600;800;900&display=swap">
+<link rel="stylesheet" href="/assets/play.css?v=20261204c">
 </head>
 <body>
 
-<!-- ── Шапка: бренд + бейдж реконекту ───────────────────────── -->
 <header class="p-top">
-  <div class="p-brand">
-    <span class="p-brand-badge">⚡</span>
-    <span class="p-brand-name">KICK<em>PLAY</em></span>
-  </div>
-  <div id="p-reconnect" class="p-reconnect hidden">
-    <span class="p-spin"></span> зʼєднання…
-  </div>
+  <div class="p-brand"><span class="p-brand-badge">⚡</span><span class="p-brand-name">KICK<em>PLAY</em></span><span class="p-brand-sub">финал</span></div>
+  <div id="p-reconnect" class="p-reconnect hidden"><span class="p-spin"></span> соединение…</div>
 </header>
 
-<!-- ── Екран КОД: чекаємо повідомлення в чаті ───────────────── -->
+<!-- ── 1. Код: гравець пише його в чат Kick зі свого акаунта ── -->
 <main id="scr-code" class="p-screen">
   <div class="p-card">
-    <div class="p-label">Напиши в чат Kick цей код</div>
+    <div class="p-label">Напиши в чат Kick этот код</div>
     <div id="p-code" class="p-code">····</div>
-    <div class="p-hint">
-      Повідомлення з кодом зі <b>свого</b> акаунта — і ти в грі.
-      Код живе 10 хвилин.
-    </div>
-    <div class="p-wait"><span class="p-spin"></span> чекаємо на твоє повідомлення…</div>
+    <div class="p-hint">Код нужно отправить <b>со своего аккаунта</b> — так мы знаем, что ты финалист. Только финалисты могут войти.</div>
+    <div id="p-denied" class="p-denied hidden"></div>
+    <div id="p-finals" class="p-finals"></div>
+    <div class="p-wait"><span class="p-spin"></span> ждём сообщение в чате…</div>
   </div>
 </main>
 
-<!-- ── Екран ПРИВʼЯЗАНО: чекаємо на фінал ───────────────────── -->
-<main id="scr-lobby" class="p-screen hidden">
+<!-- ── 2. Привʼязано: чекаємо, поки стрімер натисне «СТАРТ» ── -->
+<main id="scr-wait" class="p-screen hidden">
   <div class="p-card">
-    <div class="p-label">Ти в грі як</div>
+    <div class="p-label">Ты в финале как</div>
     <div id="p-nick" class="p-nick">—</div>
-    <div id="p-lobby-status" class="p-wait"><span class="p-spin"></span> чекаємо на фінал…</div>
-    <button id="p-rejoin" class="p-btn hidden">Грати тут</button>
+    <div id="p-wait-st" class="p-wait"><span class="p-spin"></span> ждём, пока стример нажмёт «СТАРТ»…</div>
+    <div id="p-load" class="p-load"><i id="p-load-bar"></i><span id="p-load-t">загружаем остров…</span></div>
+    <div class="p-keys">
+      <div><b>WASD</b> — бег</div><div><b>Мышь</b> — обзор</div><div><b>ЛКМ</b> — огонь</div><div><b>ПКМ / G</b> — граната</div>
+      <div class="p-keys-m">Вид от первого лица. Колесо мыши — чувствительность. На телефоне: левый стик — бег, тяни справа — обзор, кнопка — огонь</div>
+    </div>
   </div>
 </main>
 
-<!-- ── Екран БІЙ: канвас + HUD ──────────────────────────────── -->
+<!-- ── 3. Бій ── -->
 <div id="scr-game" class="p-game hidden">
   <canvas id="p-cv"></canvas>
-
-  <!-- тач-шар: ліва половина — джойстик, права — приціл+вогонь -->
+  <div class="p-hud-top"><div class="p-alive"><b id="p-alive">0</b><span>в живых</span></div><div class="p-kills"><b id="p-kills">0</b><span>киллы</span></div></div>
+  <div id="p-count" class="p-count"></div>
+  <div id="p-hud" class="p-hud"><div class="p-hpbar"><i id="p-hpfill"></i></div><span id="p-hptext">100</span></div>
+  <div id="p-spec" class="p-spec hidden">Тебя выбили — смотришь бой</div>
+  <div class="p-cross" id="p-cross"><i></i><i></i><i></i><i></i></div>
+  <div class="p-hitm" id="p-hitm"><i></i><i></i><i></i><i></i></div>
+  <div class="p-dmg" id="p-dmg"></div>
+  <div class="p-sens" id="p-sens"></div>
+  <button type="button" class="p-lock" id="p-lock"><b>Кликни, чтобы играть</b><span>мышь — обзор · Esc — отпустить курсор</span></button>
   <div id="p-touch" class="p-touch">
-    <div id="p-stick" class="p-stick hidden"><div id="p-knob" class="p-knob"></div></div>
+    <div class="p-stick" id="p-stick-l"><i></i></div>
+    <button type="button" class="p-fire" id="p-fire">ОГОНЬ</button>
+    <button type="button" class="p-nade" id="p-nade">💣</button>
   </div>
-
-  <!-- своє HP — велике внизу -->
-  <div id="p-hud" class="p-hud hidden">
-    <div class="p-hpbar"><div id="p-hpfill" class="p-hpfill"></div></div>
-    <div id="p-hptext" class="p-hptext">100</div>
-  </div>
-
-  <!-- режим спостерігача -->
-  <div id="p-spec" class="p-spec hidden">👀 дивись стрім</div>
+  <div id="p-end" class="p-end hidden"></div>
 </div>
 
-<script src="/assets/play.js"></script>
+<!-- ── Фіналу немає / закінчився ── -->
+<main id="scr-off" class="p-screen hidden">
+  <div class="p-card"><div class="p-label">Финал сейчас не идёт</div><div id="p-off-t" class="p-hint">Ссылка появится в чате, когда начнётся финал Батл Рояля.</div></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="/assets/vendor/GLTFLoader.js"></script>
+<script src="/assets/vendor/SkeletonUtils.js"></script>
+<script src="/assets/kpsfx.js"></script>
+<script src="/assets/br/brcore.js?v=20261204a"></script>
+<script src="/assets/play.js?v=20261204d"></script>
 </body>
 </html>

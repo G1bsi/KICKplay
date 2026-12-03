@@ -6,7 +6,7 @@ import http from 'http';
 import crypto from 'crypto';
 import zlib from 'zlib';
 import { createPlayRelay } from './ws-play.js';
-const MP_ENABLED = process.env.MP === '1';   // мультиплеєр законсервовано до кращих часів
+const MP_ENABLED = process.env.MP !== '0';   // мультиплеєр фіналу Батл Рояля (фіналісти грають самі); MP=0 — вимкнути
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -411,7 +411,7 @@ const server = http.createServer((req, res) => {
 
   // Сторінка гравця — публічна, БЕЗ сесійного гейта: глядачі заходять
   // з телефонів без пароля; привʼязка до ніка йде через код у чаті
-  if (MP_ENABLED && (req.url === '/play' || req.url === '/play/')) {
+  if (MP_ENABLED && (req.url === '/play' || req.url === '/play/' || req.url.startsWith('/play?'))) {
     sendAsset(req, res, 'play.html', 'no-cache');
     return;
   }
@@ -643,6 +643,21 @@ const server = http.createServer((req, res) => {
         if (!config || typeof config !== 'object' || !Array.isArray(config.categories)) { res.writeHead(400); res.end(); return; }
         T.wheel = config; saveState(T);
         res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}');
+      } catch { res.writeHead(400); res.end(); }
+    });
+    return;
+  }
+
+  // фінал Батл Рояля з живими гравцями: бот кидає в чат посилання для фіналістів (якщо в стрімера є токен бота)
+  if (req.url === '/api/royale/announce' && req.method === 'POST') {
+    let body = '';
+    req.on('data', d => { body += d; if (body.length > 2000) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const { text } = JSON.parse(body);
+        const msg = String(text || '').slice(0, 450);
+        if (msg) sendChatAnnounce(T, msg);
+        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, bot: !!T.botToken, room: T.id }));
       } catch { res.writeHead(400); res.end(); }
     });
     return;
@@ -902,7 +917,9 @@ const server = http.createServer((req, res) => {
    щоб виклики з обробника чату не падали */
 const playRelay = MP_ENABLED ? createPlayRelay({
   server,
-  isHostReq: (req) => isValidSession(getCookie(req, 'session')),
+  // кімната = канал стрімера: хост — за сесією, гравець — за ?c= у посиланні з чату
+  hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T ? T.id : null; },
+  playerRoom: (req) => { try { return new URL(req.url, 'http://x').searchParams.get('c') || TENANTS[0].id; } catch { return TENANTS[0].id; } },
 }) : { chatCode: () => false };
 
 // ── Справжня випадковість: random.org (з фолбеком на crypto) ──
@@ -1225,7 +1242,7 @@ async function connect(T) {
 
     // Привʼязка гравця перестрілки: у повідомленні є 4-значний код зі
     // сторінки гравця → реле привʼязує його сокет до цього ніка
-    try { playRelay.chatCode(username, content); } catch (e) { /* реле не валить чат */ }
+    try { playRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
 
     const lower = content.toLowerCase();
 

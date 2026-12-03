@@ -63,6 +63,7 @@ function ensureDom() {
       '<button class="sf-b sf-bl" id="so-speed-btn" type="button" title="Скорость">SPEED<span id="sf-speed-v">×1</span></button>' +
     '</div>' +
     '<div class="sf-count" id="so-countdown"></div>' +
+    '<div class="sf-mp" id="sf-mp"></div>' +   // мультиплеєр: посилання для фіналістів, хто зайшов, «СТАРТ»
     '<div class="sf-load" id="so-load"><div class="sf-load-ring"></div><span>Готовим финал…</span></div>' +
     '<div class="sf-win" id="so-winner">' +
       '<div class="sf-win-av" id="sf-win-av"></div>' +
@@ -338,6 +339,7 @@ function start(finalists, opts) {
     resize();
     setup(finalists, opts);
     $('so-load').classList.remove('show');
+    mpOpenLobby();   // фіналісти можуть зайти й грати самі; «СТАРТ» — стрімер
     lastT = performance.now();
     if (!raf) raf = requestAnimationFrame(loop);
   });
@@ -434,6 +436,7 @@ function step(dt, rdt) {
   W.fx.step(dt, W.camera); W.planks.step(dt);
   camera(rdt, dt);
   hud();
+  mpState(rdt);
 }
 
 const _rm = new THREE.Matrix4(), _rv = new THREE.Vector3(), _rq = new THREE.Quaternion(), _rSc = new THREE.Vector3();
@@ -497,9 +500,9 @@ function fight(dt) {
   G.fightT += dt;
   zoneTick(dt);
   const al = alive();
-  for (const f of al) brain(f, dt, al);
+  for (const f of al) { if (f.human) { f.fireCd -= dt; f.nadeCd -= dt; f.heat = Math.max(0, f.heat - dt * 0.6); f.path = null; } else brain(f, dt, al); }
   for (const f of al) move(f, dt, al);
-  for (const f of al) shoot(f, dt);
+  for (const f of al) { if (f.human) humanShoot(f, al); else shoot(f, dt); }
   // зона шкодить
   if (G.zone) for (const f of alive()) {
     if (alive().length <= 1) break;
@@ -593,7 +596,9 @@ function findCover(f, e) {
 const _sep = { x: 0, z: 0 };
 function move(f, dt, al) {
   let mvx = 0, mvz = 0;
-  if (f.path && f.pi < f.path.length) {
+  const inp = f.human ? mpInput(f) : null;
+  if (inp) { mvx = inp.mx; mvz = inp.mz; }
+  else if (f.path && f.pi < f.path.length) {
     const p = f.path[f.pi], dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz);
     if (d < 0.35) f.pi++;
     else { mvx = dx / d; mvz = dz / d; }
@@ -601,7 +606,7 @@ function move(f, dt, al) {
   // розштовхування
   for (const o of al) { if (o === f) continue; const dx = f.x - o.x, dz = f.z - o.z, d = Math.hypot(dx, dz); if (d < 0.9 && d > 1e-4) { mvx += dx / d * 0.8; mvz += dz / d * 0.8; } }
   const moving = Math.hypot(mvx, mvz) > 0.1;
-  const sp = f.crouch ? 1.6 : (f.visible ? 3.6 : 5.8);
+  const sp = f.human ? 5.2 : f.crouch ? 1.6 : (f.visible ? 3.6 : 5.8);
   if (moving) { const L = Math.hypot(mvx, mvz); mvx /= L; mvz /= L; if (f.crouch && f.path) f.crouch = false; }
   f.vx += ((moving ? mvx * sp : 0) - f.vx) * Math.min(1, dt * 10); f.vz += ((moving ? mvz * sp : 0) - f.vz) * Math.min(1, dt * 10);
   const px = f.x, pz = f.z;
@@ -622,7 +627,9 @@ function move(f, dt, al) {
   const T = f.target;
   const runDir = Math.atan2(f.vx, f.vz), toT = T && T.alive ? Math.atan2(T.x - f.x, T.z - f.z) : 0;
   f.turnRun = !!(T && T.alive && spd > 2.6 && Math.abs(angD(runDir, toT)) > 1.2);
-  if (T && T.alive && !f.turnRun) {
+  if (inp) {   // живий гравець: корпус — туди, куди цілиться мишкою/стіком
+    f.turnRun = false; f.yaw += angD(inp.aim, f.yaw) * Math.min(1, dt * 18); f.aim = 1; f.pitch = 0;
+  } else if (T && T.alive && !f.turnRun) {
     const want = toT; f.yaw += angD(want, f.yaw) * Math.min(1, dt * 9);
     f.aim = Math.min(1, f.aim + dt * 4);
     f.pitch = Math.atan2(chestY(T) - eyeY(f), Math.hypot(T.x - f.x, T.z - f.z)) * 0.8;
@@ -667,13 +674,13 @@ function shoot(f, dt) {
   { let under = 0; for (let k = 1; k < 10; k++) { const u = k / 10, px = _mz.x + (tx - _mz.x) * u, py = _mz.y + (ty - _mz.y) * u, pz = _mz.z + (tz - _mz.z) * u; if (py < ground(px, pz) - 0.05) { under = 1; break; } } SX.thruGround += under; }
   if (blk && blk.b !== T && !(barrel && blk.b === barrel)) { SX.blocked[blk.b.t] = (SX.blocked[blk.b.t] || 0) + 1; if (blk.t * d < 2.5) SX.blockedNear++; }
   if (barrel && (!blk || blk.b === barrel)) {
-    _to.set(barrel.x, ty, barrel.z); W.fx.tracer(_mz, _to); W.fx.hit(_to, null);
+    _to.set(barrel.x, ty, barrel.z); W.fx.tracer(_mz, _to); W.fx.hit(_to, null); mpShot(f, _to, 0);
     barrel.hp -= 9; if (barrel.hp <= 0) explodeBarrel(barrel, f);
     return;
   }
   if (blk && blk.b !== T) {
     _to.set(_mz.x + (tx - _mz.x) * blk.t, _mz.y + (ty - _mz.y) * blk.t, _mz.z + (tz - _mz.z) * blk.t);
-    W.fx.tracer(_mz, _to); W.fx.hit(_to, null);
+    W.fx.tracer(_mz, _to); W.fx.hit(_to, null); mpShot(f, _to, 0);
     if (rnd() < 0.15) BR3.snd('br-hit', 0.2, 0.9 + rnd() * 0.4, 120);
     if (blk.b.t === 'crate') { blk.b.hp -= 10; if (blk.b.hp <= 0) breakCrate(blk.b, _dir); }
     else if (blk.b.t === 'barrel') { blk.b.hp -= 9; if (blk.b.hp <= 0) explodeBarrel(blk.b, f); }
@@ -686,14 +693,14 @@ function shoot(f, dt) {
   if (rnd() < p) {
     const head = rnd() < 0.1;
     _to.set(T.x + (rnd() - 0.5) * 0.3, head ? T.y + 1.8 : chestY(T) + (rnd() - 0.5) * 0.3, T.z + (rnd() - 0.5) * 0.3);
-    W.fx.tracer(_mz, _to); W.fx.star(_to);
+    W.fx.tracer(_mz, _to); W.fx.star(_to); mpShot(f, _to, 1);
     damage(T, (7 + rnd() * 6) * (head ? 2 : 1), f, head ? 'head' : 'rifle', _dir.clone());
     f.heat += 1; G.stats.hit++;
   } else {
     G.stats.miss++;
     const miss = new THREE.Vector3((rnd() - 0.5) * 2.6, (rnd() - 0.5) * 1.4, (rnd() - 0.5) * 2.6);
     _to.set(tx, ty, tz).add(miss); const ext = _to.clone().sub(_mz).normalize().multiplyScalar(6); _to.add(ext); const gy = ground(_to.x, _to.z); _to.y = Math.max(gy + 0.02, _to.y);
-    W.fx.tracer(_mz, _to); if (_to.y < gy + 0.1) W.fx.hit(_to, new THREE.Vector3(0, 1, 0));
+    W.fx.tracer(_mz, _to); mpShot(f, _to, 0); if (_to.y < gy + 0.1) W.fx.hit(_to, new THREE.Vector3(0, 1, 0));
   }
 }
 // влучання видно: над ціллю спливає червоне число урону, сама ціль смикається й на мить червоніє
@@ -755,6 +762,7 @@ function stepNades(dt) {
   }
 }
 function explode(at, power, by) {
+  mpEvent(['x', +at.x.toFixed(2), +at.y.toFixed(2), +at.z.toFixed(2), power]);
   W.fx.boom(at, power); BR3.snd('br-boom', 0.8, 0.9 + rnd() * 0.2, 50);
   const R = 5.4 * power;
   // хто в радіусі — шкода (стіни глушать)
@@ -816,6 +824,7 @@ function finishFight() {
   const w = al[0] || G.lastDead || null;
   G.winner = w;
   G.phase = 'outro'; G.outroT = 0;
+  mpSend({ t: 'end', w: w ? G.fighters.indexOf(w) : -1, nick: w ? w.nick : null }); mpRoster();
   if (!G.killcam && !G.freezeCam) { G.slow = 1; }   // уповільнення останнього кіла доживає своє (камера стоїть)
 }
 function outro(dt) {
@@ -854,7 +863,7 @@ function camera(rdt, dt) {
   let pos = _cp, look = _cl, low = false;
   if (G.freezeCam && G.slowT > 0) {
     pos.copy(C.pos); look.copy(C.look);   // камера стоїть, поки триває уповільнення
-  } else if (G.phase === 'intro' || G.phase === 'count') {
+  } else if (G.phase === 'lobby' || G.phase === 'intro' || G.phase === 'count') {
     // охоплюємо всіх бійців (а не центр клітинки, де їх може й не бути)
     let sx = 0, sz = 0; for (const f of G.fighters) { sx += f.x; sz += f.z; }
     const n = G.fighters.length || 1, mx = sx / n, mz = sz / n;
@@ -1079,6 +1088,7 @@ function toggleOverview() { if (!G) return; G.cam.mode = G.cam.mode === 'overvie
 function toggleFly() { if (!G) return; G.cam.manual = false; G.cam.mode = 'follow'; G.cam.sw = 0; }
 
 function stop() {
+  mpSend({ t: 'roster', phase: 'off', finalists: [] });
   const root = $('royale-shootout');
   if (root) root.classList.remove('visible', 'sf-island');
   const lobby = document.getElementById('royale-overlay'); if (lobby) lobby.classList.remove('rl-final-on');
@@ -1097,6 +1107,149 @@ function stop() {
   if (w && typeof RV !== 'undefined' && RV.vis) { const v = RV.vis.get(w.nick); if (v) { v.x = v.tx = w.x; v.z = v.tz = w.z; v.y = rlStand(w.x, w.z); } }
   if (G && G.onWinner && !G.winner) { const cb = G.onWinner; G.onWinner = null; G = null; try { cb(null); } catch (e) {} return; }
   G = null;
+}
+
+// ══ МУЛЬТИПЛЕЄР ФІНАЛУ: фіналісти грають самі зі своїх сторінок (/play?c=<канал>) ══
+// Перед боєм — екран очікування з посиланням і списком фіналістів; стрімер тисне «СТАРТ».
+// Хто привʼязався кодом у чаті — керує своїм бійцем (input через реле /ws/play), решта — боти.
+// Бій рахує ЦЯ панель; гравцям летить state ~15 разів/с.
+const MP = { ws: null, room: null, joined: new Set(), inputs: new Map(), retry: 0, sendT: 0, shots: [], events: [] };
+function mpUrl() { return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/play'; }
+function mpLink() { return location.origin + '/play?c=' + encodeURIComponent(MP.room || 'main'); }
+function mpSend(o) { if (MP.ws && MP.ws.readyState === 1) { try { MP.ws.send(JSON.stringify(o)); } catch (e) { /* ок */ } } }
+function mpConnect() {
+  if (MP.ws && MP.ws.readyState <= 1) return;
+  let ws; try { ws = new WebSocket(mpUrl()); } catch (e) { return; }
+  MP.ws = ws;
+  ws.onopen = () => { MP.retry = 0; mpSend({ t: 'hello', role: 'host' }); };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.t === 'hosted') { MP.room = m.room; MP.joined = new Set((m.list || []).map(n => String(n).toLowerCase())); if (G) { mpRoster(); mpLobbyRender(); } }
+    else if (m.t === 'joined' || m.t === 'left') {
+      MP.joined = new Set((m.list || []).map(n => String(n).toLowerCase()));
+      if (m.t === 'left') MP.inputs.delete(String(m.nick).toLowerCase());
+      if (G) {
+        const f = G.fighters.find(x => x.nick.toLowerCase() === String(m.nick).toLowerCase());
+        if (f && G.phase !== 'lobby') { f.human = m.t === 'joined' && f.alive; if (!f.human) { f.path = null; f.think = 0; } }
+        if (m.t === 'joined' && G.phase !== 'lobby' && G.mapMsg) mpSend(G.mapMsg);
+        mpLobbyRender();
+      }
+    } else if (m.t === 'input') MP.inputs.set(String(m.nick).toLowerCase(), Object.assign(m, { at: performance.now() }));
+  };
+  ws.onclose = () => { MP.ws = null; if (G) setTimeout(mpConnect, Math.min(5000, 600 * (++MP.retry))); };
+}
+function mpFighterList() { return G.fighters.map((f, i) => ({ nick: f.nick, idx: i, col: '#' + f.col.getHexString(), hp: Math.round(f.hp) })); }
+function mpRoster() { if (G) mpSend({ t: 'roster', phase: G.phase === 'lobby' ? 'wait' : G.phase === 'outro' ? 'end' : 'fight', finalists: mpFighterList() }); }
+function mpMap() {
+  G.mapMsg = { t: 'map', cx: CX, cz: CZ, ar: AR, crates: G.crates.map(c => [+c.x.toFixed(2), +c.y.toFixed(2), +c.z.toFixed(2), +c.rot.toFixed(3), c.s]), finalists: mpFighterList() };
+  mpSend(G.mapMsg);
+}
+// постріл / подія — у найближчий state (гравці малюють трасери й вибухи в себе)
+function mpShot(f, to, hit) { if (G && G.fighters) MP.shots.push([G.fighters.indexOf(f), +to.x.toFixed(2), +to.y.toFixed(2), +to.z.toFixed(2), hit ? 1 : 0]); }
+function mpEvent(e) { MP.events.push(e); }
+const ANIM_CODE = { Idle: 0, Run_Gun: 1, Idle_Shoot: 2, Run_Shoot: 3, Death: 4, Wave: 5, HitReact: 6 };
+function mpState(rdt) {
+  if (!MP.ws || MP.ws.readyState !== 1 || !MP.joined.size) { MP.shots.length = 0; MP.events.length = 0; return; }
+  MP.sendT -= rdt; if (MP.sendT > 0) return; MP.sendT = 1 / 15;
+  const r2 = v => Math.round(v * 100) / 100;
+  const Z = G.zone;
+  mpSend({ t: 'state', ph: G.phase, cd: G.phase === 'count' ? G.countN : 0, ft: r2(G.fightT || 0),
+    f: G.fighters.map(f => [r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), Math.max(0, Math.round(f.hp)), f.alive ? 1 : 0, ANIM_CODE[f.actName] || 0, f.human ? 1 : 0, f.kills]),
+    z: Z ? [r2(Z.x), r2(Z.z), r2(Z.r)] : null,
+    n: G.nades.map(n => [r2(n.p.x), r2(n.p.y), r2(n.p.z)]),
+    cr: G.boxes ? G.boxes.filter(b => b.t === 'crate' && b.dead).map(b => b.id) : [],
+    s: MP.shots.splice(0), e: MP.events.splice(0),
+    w: G.winner ? G.fighters.indexOf(G.winner) : -1 });
+}
+// ── екран очікування на стрімі: посилання, хто зайшов, «СТАРТ» ──
+function mpLobbyRender() {
+  const el = $('sf-mp'); if (!el || !G) return;
+  if (G.phase !== 'lobby') { el.classList.remove('on'); return; }
+  el.classList.add('on');
+  const link = mpLink().replace(/^https?:\/\//, '');
+  const rows = G.fighters.map(f => { const on = MP.joined.has(f.nick.toLowerCase());
+    return '<div class="sf-mp-p' + (on ? ' on' : '') + '" style="--pc:#' + f.col.getHexString() + '"><i></i><span>' + esc(f.nick) + '</span><b>' + (on ? 'в игре' : 'бот') + '</b></div>'; }).join('');
+  const n = G.fighters.filter(f => MP.joined.has(f.nick.toLowerCase())).length;
+  el.innerHTML = '<div class="sf-mp-card"><div class="sf-mp-k">ФИНАЛ · ИГРАЙ САМ</div>' +
+    '<div class="sf-mp-t">Финалисты, заходите:</div><div class="sf-mp-link">' + esc(link) + '</div>' +
+    '<div class="sf-mp-h">Открой ссылку и напиши в чат код, который она покажет. Кто не зашёл — за того играет бот.</div>' +
+    '<div class="sf-mp-list">' + rows + '</div>' +
+    '<button type="button" class="sf-mp-go" id="sf-mp-go">СТАРТ' + (n ? ' · игроков ' + n : ' · все боты') + '</button></div>';
+  $('sf-mp-go').onclick = () => mpStartFight();
+}
+function mpOpenLobby() {
+  mpConnect();
+  G.phase = 'lobby';
+  mpRoster(); mpLobbyRender();
+  // бот кидає посилання в чат (якщо в стрімера є токен бота); на екрані стріму посилання видно завжди
+  const nicks = G.fighters.map(f => '@' + f.nick).join(' ');
+  const send = () => fetch('/api/royale/announce', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: '🎯 ФИНАЛ! ' + nicks + ' — играйте сами: ' + mpLink() + ' (откройте ссылку и напишите код в чат)' }) }).catch(() => {});
+  if (MP.room) send(); else setTimeout(send, 1200);
+}
+function mpStartFight() {
+  if (!G || G.phase !== 'lobby') return;
+  for (const f of G.fighters) f.human = MP.joined.has(f.nick.toLowerCase());
+  G.phase = 'intro'; G.t = 0;
+  $('sf-mp').classList.remove('on');
+  mpRoster(); mpMap();
+}
+// керування живим гравцем: рух, приціл, вогонь, граната
+function mpInput(f) { const m = MP.inputs.get(f.nick.toLowerCase()); return m && performance.now() - m.at < 1500 ? m : null; }
+function humanShoot(f, al) {
+  const inp = mpInput(f);
+  f.target = null;
+  // ціль — найближчий ворог у конусі прицілу (ширина конуса ≈ силует бійця на цій відстані) і в зоні видимості
+  let best = null, bd = 1e9;
+  for (const e of al) {
+    if (e === f) continue;
+    const d = Math.hypot(e.x - f.x, e.z - f.z); if (d > 40) continue;
+    const da = Math.abs(angD(Math.atan2(e.x - f.x, e.z - f.z), f.yaw));
+    if (da > Math.max(0.07, Math.atan(0.75 / d))) continue;
+    if (d < bd && losTo(f, e)) { bd = d; best = e; }
+  }
+  // FPS: гравець бачить у себе ціль під прицілом — віримо його екрану (компенсація затримки), якщо ціль справді видно й кут розумний
+  if (inp && inp.tg >= 0) {
+    const e = G.fighters[inp.tg];
+    if (e && e.alive && e !== f) {
+      const d = Math.hypot(e.x - f.x, e.z - f.z), da = Math.abs(angD(Math.atan2(e.x - f.x, e.z - f.z), f.yaw));
+      if (d < 60 && da < 0.5 + Math.atan(1.2 / Math.max(1, d)) && losTo(f, e)) { best = e; bd = d; f.fpsAim = true; }
+    }
+  } else f.fpsAim = false;
+  f.target = best;
+  if (!inp) return;
+  if (inp.nade && f.nadeCd <= 0) { throwNade(f, f.x + Math.sin(f.yaw) * 13, f.z + Math.cos(f.yaw) * 13); f.nadeCd = 9; }
+  if (!inp.fire || f.fireCd > 0) return;
+  f.fireCd = 0.13 + rnd() * 0.03;
+  muzzle(f, _mz);
+  const d = best ? bd : 30;
+  let tx = f.x + Math.sin(f.yaw) * d, tz = f.z + Math.cos(f.yaw) * d, ty = best ? chestY(best) : f.y + 1.2;
+  if (best) { tx = best.x; tz = best.z; }
+  _dir.set(tx - _mz.x, ty - _mz.y, tz - _mz.z).normalize();
+  W.fx.muzzle(_mz, _dir);
+  BR3.snd('br-shot', 0.4, 0.92 + rnd() * 0.16, 35);
+  const blk = rayHit(_mz.x, _mz.y, _mz.z, tx, ty, tz);
+  if (blk && blk.b !== best) {
+    _to.set(_mz.x + (tx - _mz.x) * blk.t, _mz.y + (ty - _mz.y) * blk.t, _mz.z + (tz - _mz.z) * blk.t);
+    W.fx.tracer(_mz, _to); W.fx.hit(_to, null); mpShot(f, _to, 0);
+    if (blk.b.t === 'crate') { blk.b.hp -= 10; if (blk.b.hp <= 0) breakCrate(blk.b, _dir); }
+    return;
+  }
+  if (best) {
+    // влучність гравця: висока, якщо приціл на ворогові; падає з відстанню й на бігу
+    let p = 0.82 * Math.max(0.35, 1 - d / 55); if (f.moving) p *= 0.85; if (best.crouch) p *= 0.8;
+    if (f.fpsAim) p = Math.max(p, 0.9 * Math.max(0.5, 1 - d / 80));   // приціл гравця на цілі (FPS) — майже завжди влучає
+    if (rnd() < p) {
+      const head = f.fpsAim ? !!inp.head : rnd() < 0.12;
+      _to.set(best.x + (rnd() - 0.5) * 0.3, head ? best.y + 1.8 : chestY(best) + (rnd() - 0.5) * 0.3, best.z + (rnd() - 0.5) * 0.3);
+      W.fx.tracer(_mz, _to); W.fx.star(_to); mpShot(f, _to, 1);
+      damage(best, (7 + rnd() * 6) * (head ? 2 : 1), f, head ? 'head' : 'rifle', _dir.clone());
+      return;
+    }
+  }
+  const miss = new THREE.Vector3((rnd() - 0.5) * 2.2, (rnd() - 0.5) * 1.2, (rnd() - 0.5) * 2.2);
+  _to.set(tx, ty, tz).add(miss); const ext = _to.clone().sub(_mz).normalize().multiplyScalar(4); _to.add(ext); _to.y = Math.max(ground(_to.x, _to.z) + 0.02, _to.y);
+  W.fx.tracer(_mz, _to); mpShot(f, _to, 0);
 }
 
 window.RSO = { start, stop, focusNext, toggleOverview, toggleFly, stats: () => G && G.stats };

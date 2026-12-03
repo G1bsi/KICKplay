@@ -1,214 +1,98 @@
-/* ══════════════════════════════════════════════════════════════
-   play.css — публічна сторінка гравця (мобільна перш за все).
-   Палітра/розміри — з tokens.css, як на панелі стрімера.
-   ══════════════════════════════════════════════════════════════ */
-
-* { margin: 0; padding: 0; box-sizing: border-box; }
-
-html, body {
-  height: 100%;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-ui);
-  /* сторінка не скролиться: тач-жести належать грі, не браузеру */
-  overflow: hidden;
-  overscroll-behavior: none;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
+/* play.css — сторінка фіналіста Батл Рояля (/play) */
+:root { --bg: #070a12; --card: rgba(14, 19, 34, .92); --line: rgba(255, 255, 255, .1); --green: #53fc18; --gold: #ffd25a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: #fff; font-family: Manrope, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+body { background: radial-gradient(ellipse at 50% -20%, rgba(83, 252, 24, .12), transparent 60%), var(--bg); }
+body.in-game { overflow: hidden; touch-action: none; }
 .hidden { display: none !important; }
 
-/* ── Шапка ─────────────────────────────────────────────────── */
-.p-top {
-  position: fixed;
-  top: 0; left: 0; right: 0;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--space-4);
-  z-index: var(--z-status);
-  pointer-events: none;   /* шапка висить над канвасом — тачі йдуть у гру */
-}
-.p-brand { display: flex; align-items: center; gap: var(--space-2); }
-.p-brand-badge {
-  width: 26px; height: 26px;
-  display: grid; place-items: center;
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  border-radius: var(--r-xs);
-  font-size: var(--fs-sm);
-}
-.p-brand-name { font-weight: var(--fw-black); font-size: var(--fs-md); letter-spacing: .04em; }
-.p-brand-name em { font-style: normal; color: var(--accent); }
+.p-top { position: fixed; left: 0; right: 0; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; pointer-events: none; }
+.p-brand { display: flex; align-items: center; gap: 8px; }
+.p-brand-badge { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--green); color: #0a0a0c; font-size: 16px; }
+.p-brand-name { font: 900 16px/1 Unbounded, sans-serif; letter-spacing: 1px; }
+.p-brand-name em { font-style: normal; color: var(--green); }
+.p-brand-sub { font: 800 10px/1 Manrope, sans-serif; letter-spacing: 2px; text-transform: uppercase; color: rgba(255, 255, 255, .45); margin-left: 2px; }
+body.in-game .p-brand { opacity: .55; }
+.p-reconnect { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; background: rgba(255, 75, 75, .15); color: #ff9a9a; font: 700 12px/1 Manrope, sans-serif; }
 
-.p-reconnect {
-  display: flex; align-items: center; gap: var(--space-2);
-  padding: 6px 12px;
-  background: var(--danger-dim);
-  border: 1px solid var(--danger);
-  border-radius: var(--r-full);
-  color: var(--danger);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-medium);
-}
+.p-screen { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 70px 16px 30px; }
+.p-card { width: min(440px, 100%); padding: 26px 22px; border-radius: 22px; text-align: center; background: var(--card); box-shadow: inset 0 0 0 1px var(--line), 0 24px 60px rgba(0, 0, 0, .5); }
+.p-label { font: 800 12px/1.3 Manrope, sans-serif; letter-spacing: 2px; text-transform: uppercase; color: rgba(255, 255, 255, .55); }
+.p-code { margin: 14px 0 6px; font: 900 64px/1 Unbounded, sans-serif; letter-spacing: 10px; color: var(--green); text-shadow: 0 0 30px rgba(83, 252, 24, .35); user-select: all; }
+.p-nick { margin: 12px 0 4px; font: 900 30px/1.1 Unbounded, sans-serif; color: var(--gold); word-break: break-all; }
+.p-hint { margin-top: 10px; font: 600 14px/1.45 Manrope, sans-serif; color: rgba(255, 255, 255, .65); }
+.p-hint b { color: #fff; }
+.p-denied { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 75, 75, .12); color: #ffb3b3; font: 600 13.5px/1.4 Manrope, sans-serif; }
+.p-finals { margin-top: 12px; font: 700 13px/1.6 Manrope, sans-serif; color: rgba(255, 255, 255, .5); }
+.p-finals b { margin: 0 3px; }
+.p-wait { margin-top: 16px; display: flex; align-items: center; justify-content: center; gap: 9px; font: 700 13.5px/1.3 Manrope, sans-serif; color: rgba(255, 255, 255, .6); }
+.p-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .2); border-top-color: var(--green); animation: pSpin .8s linear infinite; flex: 0 0 auto; }
+@keyframes pSpin { to { transform: rotate(360deg); } }
+.p-load { position: relative; margin-top: 16px; height: 26px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, .06); }
+.p-load i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, rgba(83, 252, 24, .35), rgba(83, 252, 24, .6)); transition: width .3s; }
+.p-load span { position: relative; display: block; font: 700 11.5px/26px Manrope, sans-serif; color: rgba(255, 255, 255, .8); }
+.p-keys { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font: 600 12.5px/1.3 Manrope, sans-serif; color: rgba(255, 255, 255, .55); text-align: left; }
+.p-keys b { color: #fff; }
+.p-keys-m { grid-column: 1 / -1; text-align: center; margin-top: 4px; color: rgba(255, 255, 255, .4); }
 
-/* ── Спінер ────────────────────────────────────────────────── */
-.p-spin {
-  width: 14px; height: 14px;
-  flex: 0 0 auto;
-  border: 2px solid var(--border-strong);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: p-rot .8s linear infinite;
-}
-@keyframes p-rot { to { transform: rotate(360deg); } }
+/* бій */
+.p-game { position: fixed; inset: 0; }
+.p-game canvas#p-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+.p-game .br-labels { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.p-hud-top { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; z-index: 5; pointer-events: none; }
+.p-hud-top > div { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 70px; padding: 7px 12px; border-radius: 14px; background: rgba(10, 14, 24, .78); box-shadow: inset 0 0 0 1px var(--line); }
+.p-hud-top b { font: 900 20px/1 Unbounded, sans-serif; }
+.p-hud-top span { font: 800 9.5px/1 Manrope, sans-serif; letter-spacing: 1.4px; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+.p-count { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 6; pointer-events: none; font: 900 clamp(60px, 14vw, 140px)/1 Unbounded, sans-serif; color: #fff; text-shadow: 0 6px 30px rgba(0, 0, 0, .6); }
+.p-count.pop { animation: pPop .5s cubic-bezier(.2, 1.5, .4, 1); }
+@keyframes pPop { from { transform: translate(-50%, -50%) scale(1.8); opacity: 0; } }
+.p-hud { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(360px, 70vw); display: flex; align-items: center; gap: 10px; z-index: 5; pointer-events: none; }
+.p-hpbar { flex: 1; height: 14px; border-radius: 999px; overflow: hidden; background: rgba(0, 0, 0, .55); box-shadow: inset 0 0 0 1px var(--line); }
+.p-hpbar i { display: block; height: 100%; width: 100%; background: #5dff7a; transition: width .15s; }
+.p-hud span { font: 900 18px/1 Unbounded, sans-serif; min-width: 44px; text-align: right; text-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
+.p-spec { position: absolute; left: 50%; top: 80px; transform: translateX(-50%); z-index: 5; padding: 9px 16px; border-radius: 999px; background: rgba(255, 75, 75, .18); color: #ffb3b3; font: 800 13px/1 Manrope, sans-serif; pointer-events: none; }
+.p-end { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(4, 6, 12, .55); pointer-events: none; animation: pFade .4s; }
+@keyframes pFade { from { opacity: 0; } }
+.p-end-k { font: 900 clamp(28px, 7vw, 60px)/1 Unbounded, sans-serif; color: #fff; }
+.p-end.win .p-end-k { color: var(--gold); text-shadow: 0 0 40px rgba(255, 210, 90, .6); }
+.p-end-n { font: 800 18px/1.2 Manrope, sans-serif; color: rgba(255, 255, 255, .75); }
+/* тач-стіки (лише на телефонах) */
+.p-touch { position: absolute; inset: 0; z-index: 4; display: none; }
+body.touch .p-touch { display: block; }
+.p-stick { position: absolute; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .18); display: none; }
+.p-stick.on { display: block; }
+.p-stick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255, 255, 255, .45); }
+#p-stick-r i { background: rgba(255, 90, 90, .55); }
+.p-nade { position: absolute; right: 18px; bottom: 70px; width: 58px; height: 58px; border-radius: 50%; border: 0; font-size: 26px; background: rgba(10, 14, 24, .8); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .2); color: #fff; }
+.p-dev { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; font: 700 11px/1 Manrope, sans-serif; color: #ffd25a; }
+.p-dev button { padding: 7px 10px; border-radius: 9px; border: 0; cursor: pointer; background: rgba(255, 210, 90, .15); color: #ffd25a; font: 800 12px/1 Manrope, sans-serif; }
 
-/* ── Екрани-картки (код / лобі) ────────────────────────────── */
-.p-screen {
-  height: 100%;
-  display: grid;
-  place-items: center;
-  padding: var(--space-5);
-}
-.p-card {
-  width: 100%;
-  max-width: 420px;
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--r-xl);
-  box-shadow: var(--shadow-2);
-  padding: var(--space-6) var(--space-5);
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-4);
-}
-.p-label {
-  font-size: var(--fs-micro);
-  font-weight: var(--fw-bold);
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.p-code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-display);
-  font-weight: var(--fw-bold);
-  line-height: 1;
-  letter-spacing: .12em;
-  color: var(--on-accent);
-  background: var(--accent-fill);
-  border-radius: var(--r-lg);
-  box-shadow: var(--bloom-accent);
-  padding: var(--space-4) var(--space-5);
-}
-.p-hint { font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.5; }
-.p-hint b { color: var(--accent); }
-.p-wait {
-  display: flex; align-items: center; gap: var(--space-2);
-  font-size: var(--fs-sm);
-  color: var(--text-faint);
-}
-.p-nick {
-  font-size: var(--fs-2xl);
-  font-weight: var(--fw-black);
-  color: var(--accent);
-  word-break: break-all;
-}
-.p-btn {
-  min-height: 60px;   /* тач-мішень на телефоні */
-  padding: 0 var(--space-6);
-  border: 0;
-  border-radius: var(--r-md);
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font-family: var(--font-ui);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-bold);
-  cursor: pointer;
-  box-shadow: var(--bloom-accent);
-}
-.p-btn:active { background: var(--accent-deep); }
-
-/* ── Гра ───────────────────────────────────────────────────── */
-.p-game { position: fixed; inset: 0; background: var(--bg); }
-#p-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-
-/* тач-шар над канвасом: усі жести — сюди */
-.p-touch { position: absolute; inset: 0; touch-action: none; }
-
-/* віртуальний джойстик — зʼявляється під пальцем на лівій половині */
-.p-stick {
-  position: absolute;
-  width: 128px; height: 128px;
-  margin: -64px 0 0 -64px;   /* центр у точці дотику */
-  border-radius: 50%;
-  background: rgba(255, 255, 255, .05);
-  border: 2px solid var(--border-strong);
-  pointer-events: none;
-}
-.p-knob {
-  position: absolute;
-  left: 50%; top: 50%;
-  width: 60px; height: 60px;
-  margin: -30px 0 0 -30px;
-  border-radius: 50%;
-  background: rgba(var(--accent-rgb), .85);
-  box-shadow: var(--glow-accent);
-}
-
-/* своє HP — велике внизу по центру */
-.p-hud {
-  position: absolute;
-  left: 50%; bottom: max(var(--space-5), env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  width: min(70vw, 360px);
-  display: flex; align-items: center; gap: var(--space-3);
-  pointer-events: none;
-}
-.p-hpbar {
-  flex: 1;
-  height: 16px;
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-full);
-  overflow: hidden;
-}
-.p-hpfill {
-  height: 100%;
-  width: 100%;
-  background: var(--accent-fill);
-  border-radius: var(--r-full);
-  transition: width var(--t-base) var(--ease-out);
-}
-.p-hpfill.low { background: var(--danger); }
-.p-hptext {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-bold);
-  color: var(--accent);
-  min-width: 58px;
-  text-align: right;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, .8);
-}
-
-/* плашка спостерігача */
-.p-spec {
-  position: absolute;
-  left: 50%; bottom: max(var(--space-5), env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  padding: 10px 20px;
-  background: var(--surface-1);
-  border: 1px solid var(--accent);
-  border-radius: var(--r-full);
-  box-shadow: var(--glow-accent);
-  color: var(--accent);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-bold);
-  white-space: nowrap;
-  pointer-events: none;
-}
+/* ── від першої особи ── */
+body.fps canvas#p-cv { cursor: none; }
+.p-cross, .p-hitm { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 6; pointer-events: none; display: none; }
+body.fps .p-cross, body.fps .p-hitm { display: block; }
+.p-cross i { position: absolute; background: #9dff6b; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55); }
+.p-cross i:nth-child(1) { left: -1px; top: -13px; width: 2px; height: 8px; }
+.p-cross i:nth-child(2) { left: -1px; top: 5px; width: 2px; height: 8px; }
+.p-cross i:nth-child(3) { left: -13px; top: -1px; width: 8px; height: 2px; }
+.p-cross i:nth-child(4) { left: 5px; top: -1px; width: 8px; height: 2px; }
+.p-hitm { opacity: 0; }
+.p-hitm i { position: absolute; width: 2px; height: 9px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
+.p-hitm i:nth-child(1) { left: -10px; top: -14px; transform: rotate(-45deg); }
+.p-hitm i:nth-child(2) { left: 8px; top: -14px; transform: rotate(45deg); }
+.p-hitm i:nth-child(3) { left: -10px; top: 5px; transform: rotate(45deg); }
+.p-hitm i:nth-child(4) { left: 8px; top: 5px; transform: rotate(-45deg); }
+.p-hitm.head i { background: #ff4b4b; }
+.p-hitm.on { animation: pHit .28s ease-out; }
+@keyframes pHit { 0% { opacity: 1; transform: scale(1.25); } 100% { opacity: 0; transform: scale(1); } }
+.p-dmg { position: absolute; inset: 0; z-index: 5; pointer-events: none; opacity: 0; box-shadow: inset 0 0 120px 30px rgba(255, 30, 30, .55); }
+.p-dmg.on { animation: pDmg .45s ease-out; }
+@keyframes pDmg { 0% { opacity: 1; } 100% { opacity: 0; } }
+.p-sens { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); z-index: 6; padding: 6px 12px; border-radius: 999px; background: rgba(10, 14, 24, .78); font: 800 12px/1 Manrope, sans-serif; opacity: 0; pointer-events: none; }
+.p-sens.on { animation: pFadeOut 1.2s ease-out; }
+@keyframes pFadeOut { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+.p-lock { position: absolute; inset: 0; z-index: 8; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; background: rgba(4, 6, 12, .45); color: #fff; }
+body.fps:not(.locked):not(.touch) .p-lock { display: flex; }
+.p-lock b { font: 900 22px/1 Unbounded, sans-serif; padding: 14px 26px; border-radius: 16px; background: rgba(83, 252, 24, .15); box-shadow: inset 0 0 0 2px rgba(83, 252, 24, .6); color: #9dff6b; }
+.p-lock span { font: 700 13px/1 Manrope, sans-serif; color: rgba(255, 255, 255, .65); }
+.p-fire { position: absolute; right: 18px; bottom: 140px; width: 84px; height: 84px; border-radius: 50%; border: 0; background: rgba(255, 75, 75, .35); box-shadow: inset 0 0 0 2px rgba(255, 120, 120, .7); color: #fff; font: 900 12px/1 Unbounded, sans-serif; }
