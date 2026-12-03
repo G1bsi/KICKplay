@@ -226,6 +226,9 @@ chatEvtSource.onmessage = (e) => {
   }
   if (atBottom) chatBox.scrollTop = chatBox.scrollHeight;
 
+  // історія переможця: усе, що він пише після перемоги (не лише перша відповідь)
+  kpWinnerLog(username, content);
+
   // В режиме ЧАТ — добавляем в панель переможця И в боковой чат оверлея
   if (gameMode === 'chatgame') {
     handleChatgameMessage(username, content);
@@ -2467,6 +2470,38 @@ function showAnnounce(name, seconds, confirmOn) {
 
 // плашка відповіді переможця поверх лобі Батл Рояля (там немає загальної картки переможця):
 // спершу «ждём сообщение…», потім сам текст — його можна виділити мишкою й скопіювати
+// ── історія повідомлень переможця (з моменту перемоги; останні 60, до 2 год після виграшу) ──
+let kpLogT = 0, kpLogSaveT = 0;
+function kpWinnerLog(username, content) {
+  const nl = String(username).toLowerCase(), now = Date.now();
+  const w = winnersHistory.find(x => x.name.toLowerCase() === nl && x.at && now - x.at < 2 * 3600e3);
+  if (!w) return;
+  (w.msgs = w.msgs || []).push({ t: now, text: String(content) }); if (w.msgs.length > 60) w.msgs.shift();
+  if (!w.message) w.message = String(content);
+  updateWinnerLogViews(w);
+  clearTimeout(kpLogT); kpLogT = setTimeout(renderWinners, 250);
+  clearTimeout(kpLogSaveT); kpLogSaveT = setTimeout(saveWinnersToServer, 2000);
+}
+function kpFmtAgo(w, t) { const s = Math.max(0, Math.round((t - (w.at || t)) / 1000)); return '+' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+// HTML історії: кожне повідомлення окремим рядком із часом від перемоги; останнє — найпомітніше
+function kpLogHtml(w, cls) {
+  const list = (w.msgs && w.msgs.length) ? w.msgs : (w.message ? [{ t: w.at || Date.now(), text: w.message }] : []);
+  return list.map((m, i) => '<div class="' + cls + (i === list.length - 1 ? ' last' : '') + '"><time>' + kpFmtAgo(w, m.t) + '</time><span>' + parseChatContent(String(m.text)) + '</span></div>').join('');
+}
+function updateWinnerLogViews(w) {
+  // велика картка переможця
+  const ann = document.getElementById('winner-announce'), msgEl = document.getElementById('wa-msg');
+  if (ann && msgEl && ann.classList.contains('visible') && document.getElementById('wa-name').textContent.toLowerCase() === w.name.toLowerCase() && msgEl.style.display !== 'none') {
+    msgEl.classList.add('wa-log'); msgEl.innerHTML = kpLogHtml(w, 'wa-line'); msgEl.scrollTop = msgEl.scrollHeight;
+  }
+  // Батл Рояль: плашка зверху й картка переможця фіналу
+  const el = document.getElementById('kp-reply');
+  if (el && el.querySelector('.kp-reply-n').textContent.toLowerCase() === w.name.toLowerCase() && w.msgs && w.msgs.length) {
+    const html = '<div class="kp-reply-log">' + kpLogHtml(w, 'kp-line') + '</div>';
+    el.querySelector('.kp-reply-body').innerHTML = html; const lg = el.querySelector('.kp-reply-log'); if (lg) lg.scrollTop = lg.scrollHeight;
+    const card = document.getElementById('sf-win-msg'); if (card) { card.innerHTML = html; const l2 = card.querySelector('.kp-reply-log'); if (l2) l2.scrollTop = l2.scrollHeight; }
+  }
+}
 function kpReplyShow(name, message) {
   let el = document.getElementById('kp-reply');
   if (!el) {
@@ -2501,8 +2536,10 @@ function updateAnnounceMsg(name, message) {
 
   setKpTimer(timerEl, 'answered');   // відповів — бейдж стає зеленим «Ответил», як у Бонусбурі
   subEl.style.display = 'none';
-  msgEl.innerHTML = parseChatContent(String(message));   // емоути Kick — картинками (parseChatContent екранує текст)
   msgEl.style.display = '';
+  const wl = winnersHistory.find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (wl && wl.msgs && wl.msgs.length) updateWinnerLogViews(wl);
+  else { msgEl.classList.remove('wa-log'); msgEl.innerHTML = parseChatContent(String(message)); }   // емоути Kick — картинками (parseChatContent екранує текст)
 }
 
 function closeAnnounce() {
@@ -2558,7 +2595,7 @@ function addWinner(name) {
   const confirmOn = gameMode !== 'dnd' && document.getElementById('toggle-confirm').checked && seconds > 0; // 0 = времени не надо, ждать не нужно
   const time = new Date().toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
-  const entry = { name, time, status: confirmOn ? 'pending' : 'ok', message: null };
+  const entry = { name, time, status: confirmOn ? 'pending' : 'ok', message: null, at: Date.now(), msgs: [] };
   winnersHistory.unshift(entry);
   renderWinners();
   saveWinnersToServer();
@@ -2609,7 +2646,7 @@ function renderWinners() {
         '<span class="w-name">' + escapeHtml(w.name) + '</span>' +
       '</div>' +
       // що написав переможець — можна виділити й скопіювати
-      (w.message ? '<div class="w-msg">' + parseChatContent(String(w.message)) + '</div>' : '') +
+      ((w.msgs && w.msgs.length) ? '<div class="w-log">' + kpLogHtml(w, 'w-msg') + '</div>' : (w.message ? '<div class="w-msg">' + parseChatContent(String(w.message)) + '</div>' : '')) +
     '</div>'
   ).join('');
 }

@@ -148,7 +148,7 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
         const num = v => (typeof v === 'number' && isFinite(v)) ? v : 0;
         const c1 = v => Math.max(-1, Math.min(1, num(v)));
         const tg = Number.isInteger(m.tg) && m.tg >= 0 && m.tg < 64 ? m.tg : -1;   // ціль під прицілом на екрані гравця (FPS)
-        toHosts(r, { t: 'input', nick: rec.nick, mx: c1(m.mx), mz: c1(m.mz), aim: num(m.aim), pitch: Math.max(-1.4, Math.min(1.4, num(m.pitch))), fire: !!m.fire, nade: !!m.nade, tg, head: !!m.head });
+        toHosts(r, { t: 'input', nick: rec.nick, mx: c1(m.mx), mz: c1(m.mz), aim: num(m.aim), pitch: Math.max(-1.4, Math.min(1.4, num(m.pitch))), fire: !!m.fire, nade: !!m.nade, tg, head: !!m.head, cr: !!m.cr, rl: !!m.rl });
       }
     });
 

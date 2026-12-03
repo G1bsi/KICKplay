@@ -232,11 +232,64 @@ function onState(m) {
     const d = myF() ? Math.hypot(myF().x - from.x, myF().z - from.z) : 20;
     if (d < 30) BR3.snd(f.me ? 'br-shot' : 'br-shot2', f.me ? 0.4 : Math.max(0.08, 0.3 - d / 120), 0.92 + Math.random() * 0.16, 35);
   }
-  for (const e of m.e || []) if (e[0] === 'x') { W.fx.boom(V3(e[1], e[2], e[3]), e[4] || 1); BR3.snd('br-boom', 0.7, 0.9 + Math.random() * 0.2, 60); }
+  for (const e of m.e || []) {
+    if (e[0] === 'x') { W.fx.boom(V3(e[1], e[2], e[3]), e[4] || 1); BR3.snd('br-boom', 0.7, 0.9 + Math.random() * 0.2, 60); }
+    else if (e[0] === 'k') addFeed(e[1], e[2], e[3]);
+    else if (e[0] === 'a') announce(e[1], e[2], e[3]);
+  }
+  view.sp = m.sp > 0 ? m.sp : 1;
+  if (m.zt) zoneHud(m.zt);
   // відлік
   const c = $('p-count');
   if (m.ph === 'count' && m.cd > 0) { if (m.cd !== lastCount) { lastCount = m.cd; c.textContent = m.cd; pop(c); BR3.snd('br-beep', 0.6); } }
   else if (m.ph === 'fight' && lastCount > 0) { lastCount = 0; c.textContent = 'БОЙ!'; pop(c); BR3.snd('br-go', 0.7); setTimeout(() => { if (c.textContent === 'БОЙ!') c.textContent = ''; }, 900); }
+}
+// ── інтерфейс як у стрімера ──
+function avatarHtml(n) {
+  const l = (String(n).match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
+  return '<span class="sf-av-l">' + esc(l) + '</span><img alt="" src="/api/avatar/' + encodeURIComponent(n) + '" onload="if(this.naturalWidth)this.classList.add(\'ok\')" onerror="this.remove()">';
+}
+let rosterEls = null, rosterT = 0;
+function renderRoster() {
+  if (!W || !W.fighters.length) return;
+  if (!rosterEls) {
+    rosterEls = W.fighters.map((f, i) => {
+      const el = document.createElement('div'); el.className = 'sf-pt' + (f.me ? ' me' : ''); el.style.setProperty('--pc', BR3.cssOf(f.nick));
+      el.innerHTML = '<div class="sf-pt-av">' + avatarHtml(f.nick) + '</div><em></em><i><b></b></i>'; return el;
+    });
+  }
+  const list = W.fighters.map((f, i) => ({ f, i })).sort((a, b) => (b.f.alive - a.f.alive) || ((b.f.kills || 0) - (a.f.kills || 0)) || (a.i - b.i));
+  const half = Math.ceil(list.length / 2), Lh = $('pl-roster-l'), Rh = $('pl-roster-r');
+  list.forEach(({ f, i }, k) => {
+    const el = rosterEls[i], box = k < half ? Lh : Rh;
+    if (el.parentNode !== box) box.appendChild(el);
+    el.style.order = k; el.classList.toggle('dead', !f.alive);
+    el.querySelector('b').style.width = Math.max(0, Math.min(100, f.hp)) + '%';
+    const em = el.querySelector('em'); em.textContent = f.kills || ''; em.style.display = f.kills ? '' : 'none';
+  });
+}
+function zoneHud(z) {
+  const C = 2 * Math.PI * 18;
+  $('pl-zone-t').textContent = z[0]; $('pl-zone-l').textContent = z[1];
+  const ring = $('pl-zone-ring'); ring.style.strokeDashoffset = (C * (1 - Math.max(0, Math.min(1, z[2])))).toFixed(1); ring.classList.toggle('hot', !!z[3]);
+}
+const KF_ICO = { boom: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="6"/><path d="M15 7l3-3M17 4h3v3"/></svg>', zone: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+  head: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>', gun: '<svg viewBox="0 0 24 24"><path d="M3 10h13l3-2h2v4h-3l-2 2H9l-1 4H5l1-4H3z"/></svg>' };
+const feed = [];
+function addFeed(ai, bi, kind) {
+  if (!W) return;
+  const A = W.fighters[ai], B = W.fighters[bi]; if (!B) return;
+  feed.unshift({ a: A ? A.nick : null, b: B.nick, kind, t: performance.now(), meA: A && A.me, meB: B.me }); feed.length = Math.min(feed.length, 6);
+  const el = $('pl-feed');
+  el.innerHTML = feed.map((x, k) => '<div class="sf-kf' + (k === 0 ? ' new' : '') + '" style="opacity:' + (1 - k * 0.12).toFixed(2) + '">' +
+    (x.a ? '<b style="color:' + BR3.cssOf(x.a) + '">' + esc(x.meA ? 'ТЫ' : x.a) + '</b>' : '<b class="sf-kf-env">' + (x.kind === 'zone' ? 'ЗОНА' : 'ВЗРЫВ') + '</b>') +
+    '<i class="sf-kf-' + esc(x.kind) + '">' + (KF_ICO[x.kind] || KF_ICO.gun) + '</i>' +
+    '<span style="color:' + BR3.cssOf(x.b) + '">' + esc(x.meB ? 'ТЫ' : x.b) + '</span></div>').join('');
+}
+function announce(k, n, tone) {
+  const a = $('pl-ann'); $('pl-ann-k').textContent = k; $('pl-ann-n').textContent = n || '';
+  a.className = 'sf-announce ' + (tone || ''); void a.offsetWidth; a.classList.add('show');
+  clearTimeout(a._t); a._t = setTimeout(() => a.classList.remove('show'), 2200);
 }
 function pop(el) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
 function myF() { return W && W.fighters[myIdx]; }
@@ -267,10 +320,11 @@ function loop() {
     const A = a.f[i], B = b.f[i]; if (!A || !B) return;
     f.x = A[0] + (B[0] - A[0]) * k; f.y = A[1] + (B[1] - A[1]) * k; f.z = A[2] + (B[2] - A[2]) * k; f.yaw = lerpAng(A[3], B[3], k);
     f.hp = B[4]; f.alive = !!B[5]; f.kills = B[8] || 0; if (f.alive) aliveN++;
-    if (f.me) { const L = latest.f[i]; if (L) { f.sx = L[0]; f.sy = L[1]; f.sz = L[2]; f.hp = L[4]; f.alive = !!L[5]; } }
+    if (f.me) { const L = latest.f[i]; if (L) { f.sx = L[0]; f.sy = L[1]; f.sz = L[2]; f.hp = L[4]; f.alive = !!L[5]; f.srvAmmo = L[10]; f.srvReload = !!L[11]; } }
+    f.cs = (f.cs || 1) + ((B[9] ? 0.7 : 1) - (f.cs || 1)) * Math.min(1, dt * 12);
     const an = ANIMS[B[6]] || 'Idle'; play(f, an, an === 'Death' || an === 'HitReact');
     f.mixer.update(dt);
-    f.obj.position.set(f.x, f.y, f.z); f.obj.rotation.set(0, f.yaw, 0);
+    f.obj.position.set(f.x, f.y, f.z); f.obj.rotation.set(0, f.yaw, 0); f.obj.scale.set(1, f.cs, 1);
     f.ring.visible = f.alive && !f.me; f.ring.position.set(f.x, ground(f.x, f.z) + 0.08, f.z);
     f.obj.visible = !(f.me && f.alive && fpsOn());            // від першої особи себе не бачимо
   });
@@ -288,10 +342,12 @@ function loop() {
     $('p-hpfill').style.width = Math.max(0, me.hp) + '%'; $('p-hptext').textContent = Math.max(0, me.hp);
     $('p-hpfill').style.background = me.hp > 50 ? '#5dff7a' : me.hp > 25 ? '#ffd23f' : '#ff4b4b';
     $('p-kills').textContent = me.kills || 0;
+    ammoHud(me, dt);
     $('p-spec').classList.toggle('hidden', me.alive || endShown);
     if (me.lastHp != null && me.hp < me.lastHp) { $('p-dmg').classList.remove('on'); void $('p-dmg').offsetWidth; $('p-dmg').classList.add('on'); }
     me.lastHp = me.hp;
   }
+  rosterT -= dt; if (rosterT <= 0) { rosterT = 0.25; renderRoster(); }
   if (b.w >= 0 && !endShown) onEnd({ w: b.w, nick: W.fighters[b.w] && W.fighters[b.w].nick });
   if (fpsOn()) fpsStep(dt, me); else camera(dt, me);
   document.body.classList.toggle('fps', fpsOn());
@@ -303,21 +359,34 @@ function render() {
   W.R.autoClear = true; W.R.render(W.scene, W.camera);
   if (fpsOn() && W.vm) { W.R.autoClear = false; W.R.clearDepth(); W.R.render(W.vmScene, W.vmCam); W.R.autoClear = true; }
 }
+const MAG = 10, RELOAD_T = 1.8;
+const ammo = { n: MAG, reload: 0, syncT: 0 };
+function startReload() { if (ammo.reload > 0 || ammo.n >= MAG) return; ammo.reload = RELOAD_T; reloadReq = performance.now() + 300; BR3.snd('br-clink', 0.5, 1.0); }
+let reloadReq = 0;
+function ammoHud(me, dt) {
+  if (ammo.reload > 0) { ammo.reload -= dt * (view.sp || 1); if (ammo.reload <= 0) { ammo.reload = 0; ammo.n = MAG; BR3.snd('br-clink', 0.5, 1.3); } }
+  // звірка з сервером (раз на секунду, якщо розійшлись — довіряємо серверу)
+  ammo.syncT -= dt;
+  if (ammo.syncT <= 0 && me.srvAmmo != null && me.srvAmmo >= 0) { ammo.syncT = 1; if (!me.srvReload && ammo.reload <= 0 && Math.abs(me.srvAmmo - ammo.n) > 1) ammo.n = me.srvAmmo; }
+  $('p-ammo-n').textContent = ammo.n;
+  const el = $('p-ammo'); el.classList.toggle('rl', ammo.reload > 0); el.classList.toggle('low', ammo.n <= 3);
+}
 // передбачення: свій боєць рухається одразу від клавіш, сервер лише поправляє (без відчуття затримки)
 function fpsStep(dt, me) {
   if (!view.init) { view.px = me.sx != null ? me.sx : me.x; view.pz = me.sz != null ? me.sz : me.z; view.py = me.y; view.yaw = me.yaw; view.init = true; }
-  const mv = moveVec(), sp = 5.2;
+  const mv = moveVec(), sp = (crouching() ? 2.4 : 5.2) * (view.sp || 1);
   view.px += mv.x * sp * dt; view.pz += mv.z * sp * dt;
   const sx = me.sx != null ? me.sx : me.x, sz = me.sz != null ? me.sz : me.z, err = Math.hypot(sx - view.px, sz - view.pz);
   const kc = err > 3 ? 1 : Math.min(1, dt * (mv.len > 0.1 ? 3 : 6));
   view.px += (sx - view.px) * kc; view.pz += (sz - view.pz) * kc;
   view.py += ((ground(view.px, view.pz)) - view.py) * Math.min(1, dt * 12);
   // похитування при бігу, віддача, повернення прицілу
+  view.eye = (view.eye || 1.62) + ((crouching() ? 1.05 : 1.62) - (view.eye || 1.62)) * Math.min(1, dt * 12);
   view.bob += dt * (mv.len > 0.1 ? 11 : 0); view.kick *= Math.exp(-dt * 10); view.flash = Math.max(0, view.flash - dt);
   const bobY = mv.len > 0.1 ? Math.sin(view.bob) * 0.045 : 0, bobX = mv.len > 0.1 ? Math.cos(view.bob * 0.5) * 0.03 : 0;
   const cam = W.camera;
   if (cam.fov !== 74) { cam.fov = 74; cam.near = 0.08; cam.updateProjectionMatrix(); }
-  cam.position.set(view.px, view.py + 1.62 + bobY, view.pz);
+  cam.position.set(view.px, view.py + view.eye + bobY, view.pz);
   const pitch = Math.max(-1.35, Math.min(1.35, view.pitch + view.kick * 0.6));
   const dx = Math.sin(view.yaw) * Math.cos(pitch), dz = Math.cos(view.yaw) * Math.cos(pitch), dy = Math.sin(pitch);
   cam.lookAt(cam.position.x + dx, cam.position.y + dy, cam.position.z + dz);
@@ -329,13 +398,14 @@ function fpsStep(dt, me) {
     W.vmLight.intensity = view.flash > 0 ? 2.5 : 0;
   }
   // стрільба (локально — миттєвий відгук; сервер рахує влучання)
-  view.fireCd -= dt;
-  if (wantFire() && view.fireCd <= 0 && phase === 'fight') {
-    view.fireCd = 0.14; view.kick = Math.min(0.12, view.kick + 0.035); view.flash = 0.05;
+  view.fireCd -= dt * (view.sp || 1);
+  if (wantFire() && view.fireCd <= 0 && phase === 'fight' && ammo.reload <= 0 && ammo.n <= 0) startReload();
+  if (wantFire() && view.fireCd <= 0 && phase === 'fight' && ammo.reload <= 0 && ammo.n > 0) {
+    view.fireCd = 0.14; ammo.n--; if (ammo.n <= 0) startReload(); view.kick = Math.min(0.12, view.kick + 0.035); view.flash = 0.05;
     view.pitch += 0.006 + Math.random() * 0.004; view.yaw += (Math.random() - 0.5) * 0.006;   // легка віддача
     BR3.snd('br-shot', 0.45, 0.95 + Math.random() * 0.1);
     const hit = pickTarget();
-    const from = V3(view.px, view.py + 1.45, view.pz), to = hit ? hit.p : from.clone().add(V3(dx, dy, dz).multiplyScalar(40));
+    const from = V3(view.px, view.py + view.eye - 0.17, view.pz), to = hit ? hit.p : from.clone().add(V3(dx, dy, dz).multiplyScalar(40));
     from.add(V3(-Math.cos(view.yaw) * 0.2, -0.15, Math.sin(view.yaw) * 0.2));   // з правого плеча (там гвинтівка)
     W.fx.tracer(from, to); if (!hit) W.fx.hit(to, null);
     shotTg = hit ? hit.i : -1; shotHead = hit ? hit.head : false; shotUntil = performance.now() + 140;
@@ -405,7 +475,14 @@ function hitMarker(head) { const el = $('p-hitm'); el.classList.toggle('head', !
 const keys = {};
 const inp = { mx: 0, mz: 0, aim: 0, fire: false, nade: false };
 let mouseDown = false, fireTouch = false;
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyG' || e.code === 'KeyQ') inp.nade = true; unlockAudio(); });
+addEventListener('keydown', e => {
+  keys[e.code] = true; if (e.code === 'KeyG' || e.code === 'KeyQ') inp.nade = true;
+  if (e.code === 'KeyR') startReload();
+  if (e.code === 'ControlLeft' || e.code === 'ControlRight') e.preventDefault();   // Ctrl+W не має закрити вкладку посеред бою
+  unlockAudio();
+});
+let crouchToggle = false;
+function crouching() { return !!(keys.ControlLeft || keys.ControlRight || keys.KeyC || crouchToggle); }
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; });
 const cv = $('p-cv');
@@ -440,7 +517,7 @@ touchLayer.addEventListener('touchstart', e => {
   unlockAudio();
   for (const t of e.changedTouches) {
     const id = t.target && t.target.id;
-    if (id === 'p-nade' || id === 'p-fire') continue;
+    if (id === 'p-nade' || id === 'p-fire' || id === 'p-crouch' || id === 'p-reloadb') continue;
     if (t.clientX < innerWidth / 2) {
       const S = sticks.l; if (S.id !== null) continue;
       S.id = t.identifier; S.x = t.clientX; S.y = t.clientY; S.dx = S.dy = 0;
@@ -471,6 +548,8 @@ function endTouch(e) {
 touchLayer.addEventListener('touchend', endTouch); touchLayer.addEventListener('touchcancel', endTouch);
 $('p-nade').addEventListener('touchstart', e => { inp.nade = true; e.preventDefault(); e.stopPropagation(); }, { passive: false });
 $('p-nade').addEventListener('click', () => { inp.nade = true; });
+$('p-crouch').addEventListener('touchstart', e => { crouchToggle = !crouchToggle; $('p-crouch').classList.toggle('on', crouchToggle); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+$('p-reloadb').addEventListener('touchstart', e => { startReload(); e.preventDefault(); e.stopPropagation(); }, { passive: false });
 $('p-fire').addEventListener('touchstart', e => { fireTouch = true; e.preventDefault(); e.stopPropagation(); }, { passive: false });
 $('p-fire').addEventListener('touchend', e => { fireTouch = false; e.preventDefault(); }, { passive: false });
 if (TOUCH) document.body.classList.add('touch');
@@ -483,7 +562,8 @@ setInterval(() => {
   inp.mx = mv.x; inp.mz = mv.z; inp.aim = view.yaw;
   inp.fire = wantFire() && me.alive && fpsOn();
   const tg = performance.now() < shotUntil ? shotTg : -1;
-  send({ t: 'input', mx: inp.mx, mz: inp.mz, aim: inp.aim, pitch: view.pitch, fire: inp.fire, nade: inp.nade, tg, head: tg >= 0 && shotHead });
+  send({ t: 'input', mx: inp.mx, mz: inp.mz, aim: inp.aim, pitch: view.pitch, fire: inp.fire && ammo.reload <= 0, nade: inp.nade, tg, head: tg >= 0 && shotHead,
+    cr: crouching() && fpsOn(), rl: performance.now() < reloadReq });
   inp.nade = false;
 }, 50);
 

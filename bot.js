@@ -454,6 +454,17 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // аватарки — публічні (фото з профілю Kick): їх показує й сторінка фіналіста /play без пароля
+  if (req.url.startsWith('/api/avatar/')) {
+    const name = decodeURIComponent(req.url.slice('/api/avatar/'.length).split('?')[0]);
+    avatarGet(name, 5000).then(url => {
+      if (url) res.writeHead(302, { 'Location': url, 'Cache-Control': 'private, max-age=86400' });
+      else res.writeHead(404, { 'Cache-Control': 'no-store' });
+      res.end();
+    });
+    return;
+  }
+
   // Перевірка сесії для всіх інших маршрутів
   const token = getCookie(req, 'session');
   const T = sessionTenant(token);   // стрімер, чий пароль ввели — усе нижче працює з його даними

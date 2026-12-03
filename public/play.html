@@ -9,7 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Unbounded:wght@600;800;900&display=swap">
-<link rel="stylesheet" href="/assets/play.css?v=20261204c">
+<link rel="stylesheet" href="/assets/tokens.css">
+<link rel="stylesheet" href="/assets/br/br-final.css?v=20261204b">
+<link rel="stylesheet" href="/assets/play.css?v=20261204d">
 </head>
 <body>
 
@@ -39,6 +41,7 @@
     <div id="p-load" class="p-load"><i id="p-load-bar"></i><span id="p-load-t">загружаем остров…</span></div>
     <div class="p-keys">
       <div><b>WASD</b> — бег</div><div><b>Мышь</b> — обзор</div><div><b>ЛКМ</b> — огонь</div><div><b>ПКМ / G</b> — граната</div>
+      <div><b>Ctrl / C</b> — присесть</div><div><b>R</b> — перезарядка</div>
       <div class="p-keys-m">Вид от первого лица. Колесо мыши — чувствительность. На телефоне: левый стик — бег, тяни справа — обзор, кнопка — огонь</div>
     </div>
   </div>
@@ -47,7 +50,19 @@
 <!-- ── 3. Бій ── -->
 <div id="scr-game" class="p-game hidden">
   <canvas id="p-cv"></canvas>
-  <div class="p-hud-top"><div class="p-alive"><b id="p-alive">0</b><span>в живых</span></div><div class="p-kills"><b id="p-kills">0</b><span>киллы</span></div></div>
+  <div class="sf-top p-sftop">
+    <div class="sf-roster sf-roster-l" id="pl-roster-l"></div>
+    <div class="sf-core">
+      <div class="sf-core-alive"><b id="p-alive">0</b><span>в живых</span></div>
+      <div class="sf-core-zone"><svg viewBox="0 0 44 44" aria-hidden="true"><circle class="sf-zr-bg" cx="22" cy="22" r="18"/><circle class="sf-zr-fg" id="pl-zone-ring" cx="22" cy="22" r="18"/></svg><b id="pl-zone-t">—</b></div>
+      <div class="sf-core-k" id="pl-zone-l">зона</div>
+    </div>
+    <div class="sf-roster sf-roster-r" id="pl-roster-r"></div>
+  </div>
+  <div class="sf-feed p-feed" id="pl-feed"></div>
+  <div class="sf-announce" id="pl-ann"><div class="sf-ann-k" id="pl-ann-k"></div><div class="sf-ann-n" id="pl-ann-n"></div></div>
+  <div class="p-ammo" id="p-ammo"><b id="p-ammo-n">10</b><span>/ 10</span><em id="p-reload">ПЕРЕЗАРЯДКА</em></div>
+  <div class="p-kills hidden"><b id="p-kills">0</b></div>
   <div id="p-count" class="p-count"></div>
   <div id="p-hud" class="p-hud"><div class="p-hpbar"><i id="p-hpfill"></i></div><span id="p-hptext">100</span></div>
   <div id="p-spec" class="p-spec hidden">Тебя выбили — смотришь бой</div>
@@ -59,6 +74,8 @@
   <div id="p-touch" class="p-touch">
     <div class="p-stick" id="p-stick-l"><i></i></div>
     <button type="button" class="p-fire" id="p-fire">ОГОНЬ</button>
+    <button type="button" class="p-crouch" id="p-crouch">ПРИСЕСТЬ</button>
+    <button type="button" class="p-reload" id="p-reloadb">R</button>
     <button type="button" class="p-nade" id="p-nade">💣</button>
   </div>
   <div id="p-end" class="p-end hidden"></div>
@@ -74,6 +91,6 @@
 <script src="/assets/vendor/SkeletonUtils.js"></script>
 <script src="/assets/kpsfx.js"></script>
 <script src="/assets/br/brcore.js?v=20261204a"></script>
-<script src="/assets/play.js?v=20261204d"></script>
+<script src="/assets/play.js?v=20261204e"></script>
 </body>
 </html>
