@@ -1175,7 +1175,8 @@ function mpZoneTimer() {
 }
 const ANIM_CODE = { Idle: 0, Run_Gun: 1, Idle_Shoot: 2, Run_Shoot: 3, Death: 4, Wave: 5, HitReact: 6 };
 function mpState(rdt) {
-  if (!MP.ws || MP.ws.readyState !== 1 || !MP.joined.size) { MP.shots.length = 0; MP.events.length = 0; return; }
+  // поки стрімер не натиснув «СТАРТ» — стану бою немає (інакше сторінка гравця перемикалась на бій без карти: камера під землею)
+  if (!MP.ws || MP.ws.readyState !== 1 || !MP.joined.size || G.phase === 'lobby') { MP.shots.length = 0; MP.events.length = 0; return; }
   MP.sendT -= rdt; if (MP.sendT > 0) return; MP.sendT = 1 / 15;
   const r2 = v => Math.round(v * 100) / 100;
   const Z = G.zone;

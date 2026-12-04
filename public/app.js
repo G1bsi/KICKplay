@@ -488,7 +488,7 @@ const GAME_MODES = [
   { id: 'roulette', icon: '🎰', label: 'Дефолт' },
   { id: 'revolver', icon: '🔫', label: 'Револьвер' },
   { id: 'cashhunt', icon: '🎯', label: 'Cash Hunt' },
-  { id: 'royale',   icon: '🪂', label: 'Батл Рояль' },
+  { id: 'royale',   icon: '🪂', label: 'Батл Рояль', off: true },   // тимчасово недоступний: плитка перекреслена, не вибирається
   { id: 'chatgame', icon: '💬', label: 'Бонусбуря с чатом' },
   /* «Гонка» і «Марблс» тимчасово приховані з перемикача (код ігор лишився цілим —
      щоб повернути, розкоментуй рядок тут і скрипти в index.html) */
@@ -502,9 +502,12 @@ GAME_MODES.push({ id: 'marbles', icon: '🔮', label: 'Шарики' });   // Ш
 
 // Перемикання режиму стрілками (з циклічним переходом)
 function cycleGameMode(dir) {
-  const idx = GAME_MODES.findIndex(m => m.id === gameMode);
-  const next = (idx + dir + GAME_MODES.length) % GAME_MODES.length;
-  setGameMode(GAME_MODES[next].id);
+  let idx = GAME_MODES.findIndex(m => m.id === gameMode);
+  for (let k = 0; k < GAME_MODES.length; k++) {   // недоступні режими (off) пропускаємо
+    idx = (idx + dir + GAME_MODES.length) % GAME_MODES.length;
+    if (!GAME_MODES[idx].off) break;
+  }
+  setGameMode(GAME_MODES[idx].id);
 }
 
 // Пресети часу на відповідь (стрілки перемикають між ними, без зациклення)
@@ -546,6 +549,9 @@ function adjustConfirmSeconds(dir) {
 }
 
 function setGameMode(mode) {
+  // тимчасово недоступний режим (перекреслена плитка) — не вмикаємо
+  const _off = GAME_MODES.find(x => x.id === mode && x.off);
+  if (_off) { if (typeof gameMode !== 'undefined' && gameMode && gameMode !== mode) return; mode = 'roulette'; }
   // Примусово закриваємо всі оверлеї та скидаємо стан перед перемиканням режиму
   hideRaceOverlay();
   hideRouletteOverlay();

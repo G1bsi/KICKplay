@@ -47,7 +47,7 @@ function onMsg(m) {
     if (!nick) { renderFinals(finalists); return; }
     if (phase === 'off') { $('p-off-t').textContent = 'Финал закончился. Спасибо за игру!'; screen('scr-off'); return; }
     if (phase === 'wait') { screen('scr-wait'); return; }
-    if (phase === 'fight' || phase === 'end') screen('scr-game');
+    if ((phase === 'fight' || phase === 'end') && mapMsg) screen('scr-game');
   } else if (m.t === 'map') { if (nick) onMap(m); }
   else if (m.t === 'state') onState(m);
   else if (m.t === 'end') onEnd(m);
@@ -179,6 +179,7 @@ function soldierMat(col) {
 let pendingMap = null, mapMsg = null;
 function onMap(m) {
   mapMsg = m;
+  if (nick && (phase === 'fight' || phase === 'end')) screen('scr-game');
   if (!W) { pendingMap = m; return; }
   // старих прибрати
   W.fighters.forEach(f => { W.scene.remove(f.obj); W.scene.remove(f.ring); });
@@ -221,7 +222,9 @@ function onState(m) {
   m.at = performance.now();
   states.push(m); while (states.length > 30) states.shift();
   lastState = m;
-  if (phase !== 'fight' && phase !== 'end' && nick) { phase = 'fight'; screen('scr-game'); }
+  // на бій — лише коли бій справді йде і карта вже є (бійці на місцях); до того — екран очікування
+  if (m.ph === 'lobby') return;
+  if (phase !== 'fight' && phase !== 'end' && nick && mapMsg) { phase = 'fight'; screen('scr-game'); }
   if (!W) return;
   // постріли й вибухи — одразу (трасери короткі, лерп їм не потрібен)
   for (const sh of m.s || []) {
@@ -354,6 +357,7 @@ function loop() {
   labels(me);
   render();
 }
+function canAct() { return !!(lastState && lastState.ph === 'fight'); }
 function fpsOn() { const me = myF(); return !!(me && me.alive && phase === 'fight' && !endShown); }
 function render() {
   W.R.autoClear = true; W.R.render(W.scene, W.camera);
@@ -374,7 +378,8 @@ function ammoHud(me, dt) {
 // передбачення: свій боєць рухається одразу від клавіш, сервер лише поправляє (без відчуття затримки)
 function fpsStep(dt, me) {
   if (!view.init) { view.px = me.sx != null ? me.sx : me.x; view.pz = me.sz != null ? me.sz : me.z; view.py = me.y; view.yaw = me.yaw; view.init = true; }
-  const mv = moveVec(), sp = (crouching() ? 2.4 : 5.2) * (view.sp || 1);
+  // до «БОЙ!» (інтро й відлік 3-2-1) — стоїмо: сервер ще не рухає бійця, інакше його «відкидало» назад
+  const mv = canAct() ? moveVec() : { x: 0, z: 0, len: 0 }, sp = (crouching() ? 2.4 : 5.2) * (view.sp || 1);
   view.px += mv.x * sp * dt; view.pz += mv.z * sp * dt;
   const sx = me.sx != null ? me.sx : me.x, sz = me.sz != null ? me.sz : me.z, err = Math.hypot(sx - view.px, sz - view.pz);
   const kc = err > 3 ? 1 : Math.min(1, dt * (mv.len > 0.1 ? 3 : 6));
@@ -399,8 +404,9 @@ function fpsStep(dt, me) {
   }
   // стрільба (локально — миттєвий відгук; сервер рахує влучання)
   view.fireCd -= dt * (view.sp || 1);
-  if (wantFire() && view.fireCd <= 0 && phase === 'fight' && ammo.reload <= 0 && ammo.n <= 0) startReload();
-  if (wantFire() && view.fireCd <= 0 && phase === 'fight' && ammo.reload <= 0 && ammo.n > 0) {
+  if (!canAct()) view.fireCd = Math.max(view.fireCd, 0);
+  if (canAct() && wantFire() && view.fireCd <= 0 && phase === 'fight' && ammo.reload <= 0 && ammo.n <= 0) startReload();
+  if (canAct() && wantFire() && view.fireCd <= 0 && phase === 'fight' && ammo.reload <= 0 && ammo.n > 0) {
     view.fireCd = 0.14; ammo.n--; if (ammo.n <= 0) startReload(); view.kick = Math.min(0.12, view.kick + 0.035); view.flash = 0.05;
     view.pitch += 0.006 + Math.random() * 0.004; view.yaw += (Math.random() - 0.5) * 0.006;   // легка віддача
     BR3.snd('br-shot', 0.45, 0.95 + Math.random() * 0.1);
@@ -558,7 +564,7 @@ $('p-lock').addEventListener('click', () => { if (!TOUCH) { try { cv.requestPoin
 // input на сервер 20 разів/с
 setInterval(() => {
   const me = myF(); if (!me || !W || phase !== 'fight') return;
-  const mv = fpsOn() ? moveVec() : { x: 0, z: 0 };
+  const mv = fpsOn() && canAct() ? moveVec() : { x: 0, z: 0 };
   inp.mx = mv.x; inp.mz = mv.z; inp.aim = view.yaw;
   inp.fire = wantFire() && me.alive && fpsOn();
   const tg = performance.now() < shotUntil ? shotTg : -1;

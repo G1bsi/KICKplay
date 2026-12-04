@@ -659,3 +659,7 @@ body:has(#mb2-overlay.visible) #kp-speed { bottom: 62px; }
 #winner-announce .wa-msg.wa-log::-webkit-scrollbar-thumb, .kp-reply-log::-webkit-scrollbar-thumb, #winners-box .w-log::-webkit-scrollbar-thumb { background: rgba(var(--accent-rgb, 83, 252, 24), .45); border-radius: 999px; }
 #winner-announce .wa-msg.wa-log::-webkit-scrollbar-thumb:hover, .kp-reply-log::-webkit-scrollbar-thumb:hover, #winners-box .w-log::-webkit-scrollbar-thumb:hover { background: rgba(var(--accent-rgb, 83, 252, 24), .8); }
 #winner-announce .wa-msg.wa-log::-webkit-scrollbar-button, .kp-reply-log::-webkit-scrollbar-button, #winners-box .w-log::-webkit-scrollbar-button { display: none; height: 0; }
+/* тимчасово недоступний режим — плитка видна, але перекреслена й не натискається */
+.mode-tile.mt-off { cursor: not-allowed; opacity: .45; filter: grayscale(.85); pointer-events: none; }
+.mode-tile.mt-off .mt-label { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: rgba(255, 90, 90, .9); }
+.mode-tile.mt-off::before { content: ''; position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: rgba(255, 90, 90, .75); transform: rotate(-12deg); border-radius: 2px; z-index: 3; }

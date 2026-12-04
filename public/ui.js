@@ -44,7 +44,8 @@
       } else ico.textContent = m.icon;
       const lab = b.querySelector('.mt-label'); lab.textContent = m.label;
       if (m.beta) { const t = document.createElement('span'); t.className = 'mt-beta'; t.textContent = 'бета'; lab.appendChild(t); }
-      b.onclick = () => { if (typeof setGameMode === 'function') setGameMode(m.id); };
+      if (m.off) { b.classList.add('mt-off'); b.title = 'Временно недоступен'; b.disabled = true; }
+      else b.onclick = () => { if (typeof setGameMode === 'function') setGameMode(m.id); };
       grid.appendChild(b);
     }
     // емодзі розтягується рівно на ліву половину плитки (ширина плиток залежить від ширини колонки)

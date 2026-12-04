@@ -125,17 +125,27 @@ async function fetchT(url, opts, ms) {
 }
 // токен realtime — один на всіх стрімерів: раніше кожен канал просив свій одночасно, і Kick відповідав
 // другому 403 — один стрімер працював, інший висів без чату. Один запит на всіх + кеш на 4 хв
+// Kick (Cloudflare) часто відповідає 403 на запит нового токена з хмарного IP — тоді беремо ОСТАННІЙ робочий токен:
+// раніше після 4 хв кешу канал ішов по новий, отримував 403 і так і лишався без чату (інший канал жив на старому зʼєднанні)
 let rtTok = null, rtTokAt = 0, rtTokP = null;
+const rtBad = new Set();   // токени, які Kick відхилив при підключенні — їх більше не пропонуємо
 function fetchRealtimeToken() {
-  if (rtTok && Date.now() - rtTokAt < 4 * 60000) return Promise.resolve(rtTok);
-  if (!rtTokP) rtTokP = fetchRealtimeTokenRaw().then(t => { rtTok = t; rtTokAt = Date.now(); return t; }).finally(() => { rtTokP = null; });
+  const good = rtTok && !rtBad.has(rtTok) ? rtTok : null;
+  if (good && Date.now() - rtTokAt < 4 * 60000) return Promise.resolve(good);
+  if (!rtTokP) rtTokP = fetchRealtimeTokenRaw()
+    .then(t => { rtTok = t; rtTokAt = Date.now(); return t; })
+    .catch(e => { if (good) { console.log('[WS] новий токен Kick не дали (' + e.message + ') — беру останній робочий'); return good; } throw e; })
+    .finally(() => { rtTokP = null; });
   return rtTokP;
 }
-function dropRealtimeToken() { rtTok = null; rtTokAt = 0; }
+function dropRealtimeToken(t) { if (t) rtBad.add(t); if (!t || t === rtTok) rtTokAt = 0; }
 async function fetchRealtimeTokenRaw() {
   const r = await fetchT(KICK_TOKEN_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Origin': 'https://kick.com', 'User-Agent': 'Mozilla/5.0' },
+    // заголовки як у браузера — Cloudflare рідше відповідає 403
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/plain, */*', 'Accept-Language': 'en-US,en;q=0.9',
+      'Origin': 'https://kick.com', 'Referer': 'https://kick.com/',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' },
     body: JSON.stringify({ client_id: 'js' }),
   }, 10000);
   if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1161,7 +1171,7 @@ async function connect(T) {
   if (T.kick.ws) { const old = T.kick.ws; T.kick.ws = null; try { old.terminate(); } catch {} }
   let token;
   try {
-    token = await (T.kick.ownToken ? fetchRealtimeTokenRaw() : fetchRealtimeToken());
+    token = await fetchRealtimeToken();
   } catch (e) {
     T.kick.lastError = 'токен: ' + e.message;
     console.error(`[WS ${T.id}] Не вдалось отримати токен Kick: ` + e.message + ' — повтор через 10с');
@@ -1215,7 +1225,7 @@ async function connect(T) {
       if (msg.id === 1) {
         if (msg.error) {
           T.kick.lastError = 'connect: ' + JSON.stringify(msg.error).slice(0, 120);
-          dropRealtimeToken(); T.kick.ownToken = true;   // якщо Kick не приймає спільний токен — цьому каналу свій
+          dropRealtimeToken(token);   // Kick не прийняв цей токен — наступна спроба з новим
           console.error('[WS] Kick відмовив у підключенні: ' + T.kick.lastError);
           try { ws.terminate(); } catch {}
         }
