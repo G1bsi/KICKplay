@@ -2645,8 +2645,7 @@ function renderWinners() {
         '<span class="w-num">' + (i + 1) + '</span>' +
         '<span class="w-name">' + escapeHtml(w.name) + '</span>' +
       '</div>' +
-      // що написав переможець — можна виділити й скопіювати
-      ((w.msgs && w.msgs.length) ? '<div class="w-log">' + kpLogHtml(w, 'w-msg') + '</div>' : (w.message ? '<div class="w-msg">' + parseChatContent(String(w.message)) + '</div>' : '')) +
+      // повідомлення переможця в списку не показуємо — лише нік (уся історія — у картці переможця)
     '</div>'
   ).join('');
 }
