@@ -4,7 +4,9 @@
    відкриваються колеса кроків цієї категорії (ставка → скільки рук; слот → ставка → спінів → хто крутить…).
    Наприкінці — підсумкова картка й запис в історію. Усе редагується в ⚙ (категорії, шанси, кроки, варіанти).
    Налаштування — на сервері окремо для кожного каналу (/api/wheel) + копія в localStorage.
-   Режим видно лише каналам із WHEEL_CHANNELS (порожньо — всім).
+   Режим видно лише каналам із WHEEL_CHANNELS.
+   v3 (грудень 2026): мінімалістичний вигляд — плоскі матові сегменти із заокругленими кутами, нейтральні кільця кроків,
+   колір лише як акцент категорії; з Blender — кнопка-ковпак і стрілка.
    ══════════════════════════════════════════════════════════════ */
 (function () {
   const $ = id => document.getElementById(id);
@@ -26,24 +28,52 @@
     { name: 'Лайв', color: '#ff3d6e', weight: 1, steps: [
       { title: 'Игра', options: ['Crazy Time', 'Monopoly Live', 'Lightning Roulette', 'Funky Time'] },
       { title: 'Ставка', options: ['100', '200', '500', '1000'] }] },
-    { name: 'Чат решает', color: '#24c8ff', weight: 0.5, steps: [] },
+    { name: 'Чат решает', color: '#24c8ff', weight: 1, pct: 10, steps: [] },
   ] };
 
   // ── дані ──
   const clone = o => JSON.parse(JSON.stringify(o));
+  // ── шанси ──
+  // У кожної гри й у кожного варіанта може бути свій процент (pct). Без нього шанс «авто»: те, що лишилось
+  // від 100% після власних процентів, ділиться порівну між рештою. shares() повертає реальні частки (у сумі 100).
+  const r1 = v => Math.round(v * 10) / 10;
+  function shares(list) {
+    if (!list.length) return [];
+    const fx = list.map(x => (x.pct > 0 ? Math.min(100, +x.pct) : 0));
+    const fw = list.map((x, i) => (fx[i] ? 0 : (x.weight > 0 ? +x.weight : 1)));
+    const F = fx.reduce((a, b) => a + b, 0), FW = fw.reduce((a, b) => a + b, 0), nf = fw.filter(Boolean).length;
+    if (!nf) return fx.map(v => v / F * 100);                 // усі задані вручну — пропорційно до 100
+    const room = Math.min(F, Math.max(0, 100 - nf)), k = F ? room / F : 0;   // «авто» завжди лишається хоча б по 1%
+    return list.map((x, i) => (fx[i] ? fx[i] * k : fw[i] / FW * (100 - room)));
+  }
+  // старі «ваги» (×2, ×½, «реже/чаще») → власні проценти; далі вага скрізь 1, шанс задає лише pct
+  function pin(list) {
+    const free = list.filter(x => !(x.pct > 0));
+    if (new Set(free.map(x => x.weight)).size > 1) {
+      const cnt = {}; free.forEach(x => { cnt[x.weight] = (cnt[x.weight] || 0) + 1; });
+      const base = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || Math.abs(a - 1) - Math.abs(b - 1))[0], sh = shares(list);
+      list.forEach((x, i) => { if (!(x.pct > 0) && x.weight !== base) x.pct = Math.max(0.1, r1(sh[i])); });
+    }
+    list.forEach(x => { x.weight = 1; });
+    return list;
+  }
+  const pctOf = v => { v = +v; return isFinite(v) && v > 0 ? Math.min(100, Math.max(0.1, r1(v))) : 0; };
   // варіант: рядок «Назва» або «Назва | шанс»
   function parseOpt(o) {
-    if (o && typeof o === 'object') return { label: String(o.label || ''), weight: Math.max(0, +o.weight || 0) };
+    if (o && typeof o === 'object') { const r = { label: String(o.label || ''), weight: Math.max(0, isFinite(+o.weight) ? +o.weight : 1) }, p = pctOf(o.pct); if (p) r.pct = p; return r; }
     const m = String(o).split('|'); const w = m.length > 1 ? parseFloat(m[1].replace(',', '.')) : 1;
     return { label: m[0].trim(), weight: isFinite(w) ? Math.max(0, w) : 1 };
   }
   function norm(cfg) {
     const c = cfg && Array.isArray(cfg.categories) ? cfg : clone(DEF);
-    c.categories = c.categories.map(k => ({ name: String(k.name || 'Без названия').slice(0, 40), color: /^#[0-9a-f]{6}$/i.test(k.color) ? k.color : '#9b5cff',
-      weight: Math.max(0, isFinite(+k.weight) ? +k.weight : 1),
-      steps: (Array.isArray(k.steps) ? k.steps : []).map(s => ({ title: String(s.title || 'Шаг').slice(0, 40),
-        options: (Array.isArray(s.options) ? s.options : []).map(parseOpt).filter(o => o.label && o.weight > 0).slice(0, 40) })).filter(s => s.options.length) }))
-      .filter(k => k.weight > 0).slice(0, 24);
+    c.categories = pin(c.categories.map(k => {
+      const r = { name: String(k.name || 'Без названия').slice(0, 40), color: /^#[0-9a-f]{6}$/i.test(k.color) ? k.color : '#9b5cff',
+        weight: Math.max(0, isFinite(+k.weight) ? +k.weight : 1),
+        steps: (Array.isArray(k.steps) ? k.steps : []).map(s => ({ title: String(s.title || 'Шаг').slice(0, 40),
+          options: pin((Array.isArray(s.options) ? s.options : []).map(parseOpt).filter(o => o.label && o.weight > 0).slice(0, 40)) })).filter(s => s.options.length).slice(0, 7) };
+      const p = pctOf(k.pct); if (p) r.pct = p;
+      return r;
+    }).filter(k => k.weight > 0).slice(0, 24));
     if (!c.categories.length) return norm(clone(DEF));
     c.v = 1; return c;
   }
@@ -63,7 +93,7 @@
     if (!j || !j.enabled) return;
     if (j.config) { CFG = norm(j.config); saveLocal(); }
     if (typeof GAME_MODES !== 'undefined' && !GAME_MODES.find(m => m.id === 'wheel')) {
-      GAME_MODES.push({ id: 'wheel', icon: '🎡', label: 'Колесо стрима' });
+      GAME_MODES.push({ id: 'wheel', icon: '🎡', label: 'Колесо стрима', group: 'other' });
       if (typeof window.kpBuildModeTiles === 'function') window.kpBuildModeTiles();
     }
   }).catch(() => {});
@@ -88,19 +118,19 @@
     if (dom) return dom;
     const ov = document.createElement('div'); ov.id = 'wheel-overlay';
     ov.innerHTML =
-      '<div class="wh-bg"></div>' +
-      '<div class="wh-top"><div class="wh-brand">КОЛЕСО <b>СТРИМА</b></div><div class="wh-chain" id="wh-chain"></div></div>' +
-      '<div class="wh-stage"><div class="wh-step" id="wh-step"></div>' +
-        '<div class="wh-wrap" id="wh-wrap"><canvas id="wh-cv"></canvas>' +
-        '<button class="wh-hub" id="wh-hub" type="button"><span>КРУТИТЬ</span></button></div>' +
-        '<div class="wh-hint" id="wh-hint">Пробел — крутить</div></div>' +
+      '<canvas id="wh-cv"></canvas>' +
+      '<div class="wh-top" id="wh-top"><div class="wh-brand">КОЛЕСО <b>СТРИМА</b></div><div class="wh-chain" id="wh-chain"></div><div class="wh-step" id="wh-step"></div></div>' +
+      '<button class="wh-hub" id="wh-hub" type="button" aria-label="Крутить"></button>' +
+      '<button class="wh-spin" id="wh-spin" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>КРУТИТЬ</button>' +
+      '<div class="wh-hint" id="wh-hint">Пробел — крутить</div>' +
       '<aside class="wh-hist"><div class="wh-hist-h">История<button type="button" id="wh-hist-clr" title="Очистить историю">очистить</button></div><div class="wh-hist-l" id="wh-hist-l"></div></aside>' +
       '<div class="wh-final" id="wh-final"></div>' +
       '<div class="wh-ctrl"><button class="wh-btn" id="wh-edit" type="button">⚙ Настроить</button><button class="wh-btn wh-x" id="wheel-close" type="button" title="Закрыть">✕</button></div>' +
       '<div class="wh-ed" id="wh-ed"></div>';
     document.body.appendChild(ov);
-    dom = { ov, cv: $('wh-cv'), wrap: $('wh-wrap'), chain: $('wh-chain'), step: $('wh-step'), hub: $('wh-hub'), final: $('wh-final'), hist: $('wh-hist-l'), ed: $('wh-ed'), hint: $('wh-hint') };
-    dom.hub.onclick = () => spin();
+    dom = { ov, cv: $('wh-cv'), top: $('wh-top'), chain: $('wh-chain'), step: $('wh-step'), hub: $('wh-hub'), spinBtn: $('wh-spin'), final: $('wh-final'), hist: $('wh-hist-l'), ed: $('wh-ed'), hint: $('wh-hint') };
+    dom.hub.onclick = () => spin(); dom.spinBtn.onclick = () => spin();
+    dom.hub.onmouseenter = () => { if (T3) T3.hubHover = 1; }; dom.hub.onmouseleave = () => { if (T3) T3.hubHover = 0; };
     $('wheel-close').onclick = () => closeWheelOverlay();
     $('wh-edit').onclick = () => openEditor();
     $('wh-hist-clr').onclick = () => { HIST = []; saveHist(); renderHist(); };
@@ -116,26 +146,29 @@
   // ── стан раунду ──
   let R = null;                 // { cat, idx (крок: -1 — категорія), picks: [] }
   // активне колесо (шар, що крутиться зараз)
-  let W = { items: [], rot: 0, spinning: false, anim: null, lit: -1, under: -1, flash: 0 };
+  let W = { items: [], rot: 0, vel: 0, spinning: false, anim: null, lit: -1, under: -1, flash: 0 };
   function itemsFor() {
-    if (!R || R.idx < 0) return CFG.categories.map(c => ({ label: c.name, weight: c.weight, color: c.color }));
-    const st = R.cat.steps[R.idx], cols = stepColors(R.cat.color, st.options.length);
-    return st.options.map((o, i) => ({ label: o.label, weight: o.weight, color: cols[i] }));
+    if (!R || R.idx < 0) { const sh = shares(CFG.categories); return CFG.categories.map((c, i) => ({ label: c.name, weight: sh[i], color: c.color })); }
+    const st = R.cat.steps[R.idx], cols = stepColors(R.cat.color, st.options.length), sh = shares(st.options);
+    return st.options.map((o, i) => ({ label: o.label, weight: sh[i], color: cols[i] }));
   }
   function newRound() {
     ensureDom();
     dom.final.classList.remove('on'); dom.final.innerHTML = '';
     R = { cat: null, idx: -1, picks: [] };
-    W = { items: itemsFor(), rot: 0, spinning: false, anim: null, lit: -1, under: -1, flash: 0 };
+    W = { items: itemsFor(), rot: 0, vel: 0, spinning: false, anim: null, lit: -1, under: -1, flash: 0 };
     renderChain(); renderStep();
-    clearLayers(); addLayer(0, W.items);
-    if (T3 && T3.hub) T3.hub.visible = true; dom.hub.classList.remove('below'); T3 && (T3.hubPx = 0);
+    clearLayers(); const L0 = addLayer(0, W.items); if (L0) W.rot = -(L0.spans[0][0] + L0.spans[0][1]) / 2;
+    dom.hint.classList.remove('off');
+    setTint(null); showHub(true);
+    dom.ov.classList.remove('wh-busy');
     kick();
   }
   function renderStep() {
     const t = !R || R.idx < 0 ? 'Что играем?' : R.cat.steps[R.idx].title;
     dom.step.innerHTML = '<span>' + esc(t) + '</span>';
     dom.step.style.setProperty('--wc', R && R.cat ? R.cat.color : '#ffd25a');
+    if (T3) T3.layT = 0;
   }
   function renderChain() {
     const out = [];
@@ -148,6 +181,7 @@
       });
     }
     dom.chain.innerHTML = out.join('');
+    if (T3) T3.layT = 0;
   }
   function renderHist() {
     if (!dom) return;
@@ -156,233 +190,282 @@
       : '<div class="wh-h-empty">Пока пусто — крутани колесо</div>';
   }
 
-  // ══ 3D: колесо з шарів. Шар k — більший і ГЛИБШЕ за попередній: видно кільце нового колеса навколо старих ══
-  // деталі (обіддя, ковпак, стрілка, підставка) — з Blender (blender/wheel_build.py → models/wheel/wheel.glb),
-  // сектори й підписи кожного шару малюються на канвасі (кількість і текст змінюються)
-  const RADII = [1.0, 1.55, 2.05, 2.5, 2.9], DZ = 0.14, BELT = 0.11;
-  let T3 = null;   // { renderer, scene, camera, root, parts:{}, layers:[], pointer, hub, stand, column, camD, camT, standR }
-  function lin(c) { return new THREE.Color(c).convertSRGBToLinear(); }
-  function envTex(renderer) {
-    // простий «студійний» відбиток для золота: теплі софтбокси зверху, темна підлога
-    const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
-    const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#3a3550'); gr.addColorStop(0.45, '#1a1a2a'); gr.addColorStop(1, '#07070d');
-    g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
-    for (const [x, w] of [[60, 70], [230, 110], [420, 60]]) { const sg = g.createLinearGradient(0, 20, 0, 90); sg.addColorStop(0, 'rgba(255,240,210,1)'); sg.addColorStop(1, 'rgba(255,220,160,.2)'); g.fillStyle = sg; g.fillRect(x, 20, w, 70); }
-    g.fillStyle = 'rgba(255,90,140,.35)'; g.fillRect(0, 150, 512, 10);
-    const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.encoding = THREE.sRGBEncoding;
-    const pm = new THREE.PMREMGenerator(renderer); const e = pm.fromEquirectangular(t).texture; pm.dispose(); t.dispose(); return e;
+  // ══ 3D-сцена (мінімалізм) ══
+  // Колесо — стос плоских шарів: шар k більший і лежить трохи ГЛИБШЕ за попередній, тож нове колесо «виїжджає» з-під старого кільцем.
+  // Сегменти — матові, із заокругленими кутами й тонкими проміжками; колір — лише як акцент (категорія), кроки — нейтральні.
+  // З Blender (blender/wheel_build.py → models/wheel/wheel.glb) — кнопка-ковпак і стрілка; сегменти, підписи й тіні — текстури з канваса.
+  const GAP = 0.05, DZ = 0.045, HOLE = 0.35, TEX = 2048;
+  function rad(k) { let r = 1; for (let i = 1; i <= k; i++) r += GAP + Math.max(0.4, 0.52 - 0.03 * (i - 1)); return r; }
+  let T3 = null;
+  const lin = c => new THREE.Color(c).convertSRGBToLinear();
+  const css2hex = (() => { let g; return col => { g = g || document.createElement('canvas').getContext('2d'); g.fillStyle = '#000'; g.fillStyle = col; return g.fillStyle; }; })();
+  const lum = hex => { const [r, g, b] = hex2rgb(hex); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; };
+  const easeOutBack = t => { const c1 = 1.3, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+  const easeInOut = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  function shade(col, k) {
+    const [r, gg, b] = hex2rgb(col[0] === '#' ? col : css2hex(col));
+    const f = v => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k));
+    return 'rgb(' + f(r) + ',' + f(gg) + ',' + f(b) + ')';
+  }
+  function mix(a, b, k) { const A = hex2rgb(css2hex(a)), B2 = hex2rgb(css2hex(b)); return 'rgb(' + A.map((v, i) => Math.round(v + (B2[i] - v) * k)).join(',') + ')'; }
+  function cnv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h || w; return c; }
+  function bgTex() {
+    const c = cnv(512), g = c.getContext('2d');
+    const gr = g.createRadialGradient(256, 262, 30, 256, 262, 420);
+    gr.addColorStop(0, '#14151f'); gr.addColorStop(0.55, '#0c0d14'); gr.addColorStop(1, '#07080c');
+    g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  }
+  function dotTex() {
+    const c = cnv(256), g = c.getContext('2d'), gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(0.45, 'rgba(255,255,255,.28)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c);
+  }
+  // мʼяка тінь кільцем: темніша біля внутрішнього краю (fr0 — частка зовнішнього радіуса), сходить нанівець до зовнішнього
+  function shadowTex(fr0) {
+    const c = cnv(512), g = c.getContext('2d'), gr = g.createRadialGradient(256, 256, 256 * fr0, 256, 256, 256);
+    gr.addColorStop(0, 'rgba(0,0,0,.5)'); gr.addColorStop(0.35, 'rgba(0,0,0,.2)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 512, 512); return new THREE.CanvasTexture(c);
+  }
+  function hubTex() {
+    const c = cnv(512), g = c.getContext('2d');
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    let fs = 74; g.font = '700 ' + fs + 'px Unbounded, Manrope, sans-serif';
+    while (fs > 30 && g.measureText('КРУТИТЬ').width > 400) { fs -= 2; g.font = '700 ' + fs + 'px Unbounded, Manrope, sans-serif'; }
+    g.fillStyle = '#ffffff'; g.fillText('КРУТИТЬ', 256, 260);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
   }
   function init3d() {
     if (T3) return T3;
     if (typeof THREE === 'undefined') return null;
-    const renderer = new THREE.WebGLRenderer({ canvas: dom.cv, antialias: true, alpha: true });
-    renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-    const env = envTex(renderer);
-    scene.add(new THREE.HemisphereLight(0xe8eeff, 0x1a1020, 0.75));
-    const key = new THREE.DirectionalLight(0xfff1dc, 1.6); key.position.set(-3, 5, 8); scene.add(key);
-    const rim = new THREE.PointLight(0xffc96b, 1.2, 30); rim.position.set(4, -2, 4); scene.add(rim);
+    const renderer = new THREE.WebGLRenderer({ canvas: dom.cv, antialias: true, powerPreference: 'high-performance' });
+    renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.NoToneMapping;
+    const scene = new THREE.Scene(); scene.background = bgTex();
+    const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 200);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a90a8, 0.78));
+    const key = new THREE.DirectionalLight(0xffffff, 0.42); key.position.set(-2.5, 4, 6); scene.add(key);
     const root = new THREE.Group(); scene.add(root);
-    T3 = { renderer, scene, camera, env, root, parts: null, layers: [], camD: 6, camT: 6, standR: 1, standT: 1 };
-    // матеріали деталей з Blender
-    const gold = new THREE.MeshStandardMaterial({ color: lin(0xe8b94a), metalness: 1, roughness: 0.24, envMap: env, envMapIntensity: 1.4 });
-    const dark = new THREE.MeshStandardMaterial({ color: lin(0x141833), metalness: 0.4, roughness: 0.32, envMap: env, envMapIntensity: 0.8 });
-    const ruby = new THREE.MeshStandardMaterial({ color: lin(0xe0143c), metalness: 0.1, roughness: 0.08, emissive: lin(0xff2d55), emissiveIntensity: 0.6, envMap: env, envMapIntensity: 1.2 });
-    const led = new THREE.MeshBasicMaterial({ color: lin(0xffd25a).multiplyScalar(1.6), toneMapped: false });
-    const socket = new THREE.MeshStandardMaterial({ color: lin(0x3a2c10), metalness: 0.8, roughness: 0.4, envMap: env });
-    const pick = n => /WH_Gold/.test(n) ? gold : /WH_Dark/.test(n) ? dark : /WH_Ruby/.test(n) ? ruby : /WH_LED/.test(n) ? led : /WH_Socket/.test(n) ? socket : gold;
-    if (THREE.GLTFLoader) new THREE.GLTFLoader().load('/assets/models/wheel/wheel.glb?v=20261202a', g => {
+    const mats = {
+      dark: new THREE.MeshStandardMaterial({ color: lin(0x171923), roughness: 0.85, metalness: 0 }),
+      white: new THREE.MeshStandardMaterial({ color: lin(0xf4f5f8), roughness: 0.7, metalness: 0 }),
+      line: new THREE.MeshStandardMaterial({ color: lin(0x4a5068), roughness: 0.8, metalness: 0 }),
+    };
+    const dot = dotTex();
+    // ледь помітний ореол у кольорі категорії за колесом
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: dot, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); halo.position.z = -1.2; scene.add(halo);
+    // тонке кільце-«волосина» довкола найбільшого шару
+    const hair = new THREE.Mesh(new THREE.RingGeometry(1, 1.006, 200), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.13, depthWrite: false })); root.add(hair);
+    // кнопка-ковпак: деталь із Blender + тінь під нею + напис
+    const hub = new THREE.Group(); hub.position.z = 0.02; root.add(hub);
+    const hubShadow = new THREE.Mesh(new THREE.CircleGeometry(0.46, 64), new THREE.MeshBasicMaterial({ map: shadowTex(0.6), transparent: true, depthWrite: false })); hubShadow.position.z = -0.012; hub.add(hubShadow);
+    const hubLabel = new THREE.Mesh(new THREE.CircleGeometry(0.24, 48), new THREE.MeshBasicMaterial({ map: hubTex(), transparent: true, depthWrite: false })); hubLabel.position.z = 0.052; hub.add(hubLabel);
+    const ptr = new THREE.Group(); ptr.visible = false; root.add(ptr);
+    T3 = { renderer, scene, camera, root, mats, halo, hair, hub, hubLabel, hubS: 1, hubT: 1, hubHover: 0, ptr, flapA: 0, flapV: 0, ps: 1,
+      parts: null, layers: [], tint: lin(0xffffff), tintT: lin(0xffffff), tintK: 0, tintKT: 0, fitR: 1.5, camD: 9, lay: null, layT: 0, mx: 0, my: 0, t: 0 };
+    const pick = n => /WH_White/.test(n) ? mats.white : /WH_Line/.test(n) ? mats.line : mats.dark;
+    if (THREE.GLTFLoader) new THREE.GLTFLoader().load('/assets/models/wheel/wheel.glb?v=20261207m', g => {
       const parts = {};
-      g.scene.traverse(o => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map(m => pick(m.name)) : pick(o.material.name); } });
+      g.scene.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(m => pick(m.name)) : pick(o.material.name); });
       g.scene.children.slice().forEach(o => { parts[o.name.replace(/\.\d+$/, '')] = o; });
       T3.parts = parts;
-      T3.pointer = parts.WH_Pointer; T3.hub = parts.WH_Hub; T3.stand = parts.WH_Stand; T3.column = parts.WH_Column;
-      [T3.pointer, T3.hub, T3.stand, T3.column].forEach(o => o && root.add(o));
-      if (T3.hub && dom.hub.classList.contains('below')) T3.hub.visible = false;
-      T3.layers.forEach(attachRim);
+      if (parts.WH_Hub) hub.add(parts.WH_Hub);
+      if (parts.WH_Pointer) { ptr.add(parts.WH_Pointer); ptr.visible = true; }
     });
+    dom.ov.addEventListener('mousemove', e => { const r = dom.ov.getBoundingClientRect(); T3.mx = (e.clientX - r.left) / r.width * 2 - 1; T3.my = (e.clientY - r.top) / r.height * 2 - 1; });
     return T3;
   }
   function resize3d() {
     if (!T3) return;
-    const r = dom.wrap.getBoundingClientRect(), w = Math.max(200, r.width), h = Math.max(200, r.height);
-    T3.renderer.setSize(w, h, false); dom.cv.style.width = w + 'px'; dom.cv.style.height = h + 'px';
-    T3.camera.aspect = w / h; T3.camera.updateProjectionMatrix();
+    const r = dom.ov.getBoundingClientRect(), w = Math.max(320, r.width), h = Math.max(240, r.height);
+    T3.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); T3.renderer.setSize(w, h, false);
+    T3.camera.aspect = w / h; T3.camera.updateProjectionMatrix(); T3.layT = 0;
   }
-  // текстура шару: сектори між rIn і 1 (у частках зовнішнього радіуса); кут — за годинниковою від верху
-  function layerTexture(items, rIn, ring, rLab) {
-    const N = ring ? 2048 : 1024, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
-    const cx = N / 2, Ro = N / 2 - 2, Ri = rIn * Ro;
-    const tot = items.reduce((a, b) => a + b.weight, 0) || 1; let a = 0;
-    const P = (th, r) => [cx + Math.sin(th) * r, cx - Math.cos(th) * r];
-    items.forEach(it => {
-      const s = a, e = a + it.weight / tot * Math.PI * 2; a = e;
-      const gr = g.createRadialGradient(cx, cx, Math.max(0, Ri), cx, cx, Ro);
-      gr.addColorStop(0, shade(it.color, 0.28)); gr.addColorStop(0.6, it.color); gr.addColorStop(1, shade(it.color, -0.28));
-      g.beginPath(); g.arc(cx, cx, Ro, s - Math.PI / 2, e - Math.PI / 2); if (Ri > 0) g.arc(cx, cx, Ri, e - Math.PI / 2, s - Math.PI / 2, true); else g.lineTo(cx, cx); g.closePath();
-      g.fillStyle = gr; g.fill(); g.strokeStyle = 'rgba(10,12,24,.6)'; g.lineWidth = N * 0.004; g.stroke();
-      const mid = (s + e) / 2, span = e - s;
-      g.save(); g.fillStyle = '#fff'; g.strokeStyle = 'rgba(8,10,22,.6)'; g.lineJoin = 'round';
-      if (!ring) {
-        // повний диск: підпис уздовж радіуса, від краю до центру
-        g.translate(cx, cx); g.rotate(mid - Math.PI / 2);
-        const maxW = Ro * 0.62, maxH = Math.max(14, Math.min(N * 0.07, span * Ro * 0.5));
-        let fs = maxH; g.font = '800 ' + fs + 'px Unbounded, Manrope, sans-serif';
-        while (fs > 12 && g.measureText(it.label).width > maxW) { fs -= 2; g.font = '800 ' + fs + 'px Unbounded, Manrope, sans-serif'; }
-        let txt = fitText(g, it.label, maxW);
-        g.textAlign = 'right'; g.textBaseline = 'middle'; g.lineWidth = fs * 0.16; g.strokeText(txt, Ro * 0.93, 0); g.fillText(txt, Ro * 0.93, 0);
-      } else {
-        // кільце: підпис по дотичній посередині кільця (зверху читається рівно)
-        const Rl = (rLab || rIn) * Ro, rm = (Rl + Ro) / 2, maxW = Math.min(span * rm * 0.86, Ro * 0.9), maxH = (Ro - Rl) * 0.66;
-        let fs = maxH; g.font = '800 ' + fs + 'px Unbounded, Manrope, sans-serif';
-        while (fs > 12 && g.measureText(it.label).width > maxW) { fs -= 2; g.font = '800 ' + fs + 'px Unbounded, Manrope, sans-serif'; }
-        const txt = fitText(g, it.label, maxW);
-        const [x, y] = P(mid, rm); g.translate(x, y); g.rotate(mid);
-        g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = fs * 0.16; g.strokeText(txt, 0, 0); g.fillText(txt, 0, 0);
-      }
-      g.restore();
-    });
-    // штифти на межах
-    a = 0; g.fillStyle = '#f4e1a6';
-    items.forEach(it => { const [x, y] = P(a, Ro * 0.975); g.beginPath(); g.arc(x, y, N * 0.006, 0, Math.PI * 2); g.fill(); a += it.weight / tot * Math.PI * 2; });
-    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
-  }
-  function lockedTexture(L, label, color) {
-    const ring = L.k > 0, N = ring ? 2048 : 1024, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
-    const cx = N / 2, Ro = N / 2 - 2, Ri = ring ? L.Ri / L.Ro * Ro : 0;
-    const gr = g.createRadialGradient(cx, cx * 0.8, Ri * 0.5, cx, cx, Ro);
-    gr.addColorStop(0, shade(color, 0.3)); gr.addColorStop(0.65, color); gr.addColorStop(1, shade(color, -0.3));
-    g.beginPath(); g.arc(cx, cx, Ro, 0, Math.PI * 2); if (Ri > 0) g.arc(cx, cx, Ri, 0, Math.PI * 2, true); g.fillStyle = gr; g.fill('evenodd');
-    g.fillStyle = '#fff'; g.strokeStyle = 'rgba(8,10,22,.55)'; g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (!ring) {
-      // центральний круг — слово рівно по центру
-      const maxW = Ro * 1.55; let fs = Ro * 0.42; g.font = '900 ' + fs + 'px Unbounded, Manrope, sans-serif';
-      while (fs > 20 && g.measureText(label).width > maxW) { fs -= 4; g.font = '900 ' + fs + 'px Unbounded, Manrope, sans-serif'; }
-      const t = fitText(g, label, maxW); g.lineWidth = fs * 0.14; g.strokeText(t, cx, cx); g.fillText(t, cx, cx);
-    } else {
-      // кільце — слово вгорі, під стрілкою (видима частина кільця — поза поясом лампочок попереднього шару)
-      const Rl = (RADII[L.k - 1] + BELT + 0.03) / L.Ro * Ro, rm = (Rl + Ro) / 2, band = Ro - Rl;
-      const maxW = Math.sqrt(Math.max(0, Ro * Ro - (rm - band * 0.5) * (rm - band * 0.5))) * 1.5;
-      let fs = band * 0.62; g.font = '900 ' + fs + 'px Unbounded, Manrope, sans-serif';
-      while (fs > 16 && g.measureText(label).width > maxW) { fs -= 3; g.font = '900 ' + fs + 'px Unbounded, Manrope, sans-serif'; }
-      const t = fitText(g, label, maxW); g.lineWidth = fs * 0.14; g.strokeText(t, cx, cx - rm); g.fillText(t, cx, cx - rm);
-    }
-    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
-  }
-  function lockLayer(L, i) {
-    const it = L.items[i]; if (!it) return;
-    const tex = lockedTexture(L, it.label, it.color);
-    L.tex.dispose(); L.tex = tex; L.mat.map = tex; L.mat.emissiveMap = tex; L.mat.color.setRGB(1, 1, 1); L.mat.emissiveIntensity = 0.45; L.mat.needsUpdate = true;
-    L.rot = 0; L.locked = true; L.hl.material.opacity = 0; L.lockT = performance.now();
-    if (L.k === 0) { if (T3.hub) T3.hub.visible = false; dom.hub.classList.add('below'); }   // слово по центру — кнопка переїжджає під колесо
-  }
-  function fitText(g, s, maxW) { let t = s; if (g.measureText(t).width <= maxW) return t; while (t.length > 2 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1); return t + '…'; }
+  function setTint(col) { if (!T3) return; T3.tintT = lin(col ? css2hex(col) : '#ffffff'); T3.tintKT = col ? 1 : 0; }
+  function showHub(on) { if (!T3) return; T3.hubT = on ? 1 : 0; dom.ov.classList.toggle('wh-below', !on); T3.layT = 0; }
+
+  // ── текстури граней ──
+  const FONT = fs => '700 ' + fs + 'px Unbounded, Manrope, sans-serif';
+  const NEUTRAL = ['#1d202c', '#252938', '#2d3244'];   // сегменти кроків: нейтральні темні тони (колір зʼявляється лише на виграші)
   function spansOf(items) { const tot = items.reduce((a, b) => a + b.weight, 0) || 1; let a = 0; return items.map(it => { const s = a, e = a + it.weight / tot * Math.PI * 2; a = e; return [s, e]; }); }
+  function glyphs(g, text, ls) { const out = []; let tot = 0; for (const ch of text) { const w = g.measureText(ch).width + ls; out.push([ch, w]); tot += w; } return { out, tot: tot - ls }; }
+  function fitArc(g, text, r, maxAng, fsMax, fsMin) {
+    let fs = fsMax, t = text;
+    for (;;) { g.font = FONT(fs); if (glyphs(g, t, fs * 0.03).tot / r <= maxAng) return [fs, t]; if (fs <= fsMin) break; fs = Math.max(fsMin, fs - Math.max(2, fs * 0.06)); }
+    while (t.length > 2 && glyphs(g, t + '…', fs * 0.03).tot / r > maxAng) t = t.slice(0, -1);
+    return [fs, t + '…'];
+  }
+  // текст по дузі: літери «головою до обода», тож під стрілкою (вгорі) напис читається рівно
+  function arcText(g, cx, text, r, mid, fs, ink) {
+    g.font = FONT(fs); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink;
+    const ls = fs * 0.03, G2 = glyphs(g, text, ls); let a = mid - G2.tot / (2 * r);
+    for (const [ch, w] of G2.out) {
+      const ca = a + (w - ls) / 2 / r;
+      g.save(); g.translate(cx + Math.sin(ca) * r, cx - Math.cos(ca) * r); g.rotate(ca); g.fillText(ch, 0, 0); g.restore(); a += w / r;
+    }
+  }
+  const inkOn = hex => lum(hex) > 0.68 ? '#12141c' : '#ffffff';
+  function toTex(c) { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = T3 ? T3.renderer.capabilities.getMaxAnisotropy() : 8; return t; }
+  // сегмент кільця із заокругленими кутами: внутрішній контур (відступ = пів проміжку + радіус кута) обводиться товстою лінією з круглими стиками
+  function segPath(g, cx, r0, r1, s, e, gap, cr) {
+    const ro = r1 - cr, ri = r0 + cr, ao = Math.min((e - s) * 0.49, (gap / 2 + cr) / ro), ai = Math.min((e - s) * 0.49, (gap / 2 + cr) / ri);
+    g.beginPath(); g.arc(cx, cx, ro, s + ao - Math.PI / 2, e - ao - Math.PI / 2); g.arc(cx, cx, ri, e - ai - Math.PI / 2, s + ai - Math.PI / 2, true); g.closePath();
+  }
+  function seg(g, cx, r0, r1, s, e, gap, cr, fill) { segPath(g, cx, r0, r1, s, e, gap, cr); g.fillStyle = g.strokeStyle = fill; g.lineJoin = 'round'; g.lineWidth = cr * 2; g.fill(); g.stroke(); }
+  function segColor(it, i, n, ring) { if (!ring) return css2hex(it.color); return NEUTRAL[n % 2 && i === n - 1 && n > 1 ? 2 : i % 2]; }
+  // грань шару. vis0 — де (у частках зовнішнього радіуса) починаються сегменти; win — індекс переможця (решта пригасає, він — у кольорі acc)
+  function faceTexture(L, win, acc) {
+    const items = L.items, ring = L.k > 0, c = cnv(TEX), g = c.getContext('2d'), cx = TEX / 2, Ro = TEX / 2 - 2, Rv = L.vis0 * Ro, sp = L.spans, ppw = Ro / L.Ro;
+    const gap = Math.max(4, 0.03 * ppw), cr = Math.max(4, 0.03 * ppw), band = Ro - Rv;
+    items.forEach((it, i) => {
+      const [s, e] = sp[i], mid = (s + e) / 2, span = e - s, isWin = win === i;
+      let col = segColor(it, i, items.length, ring); if (isWin && acc) col = acc;
+      const dim = win != null && !isWin; if (dim) col = css2hex(mix(col, '#0d0e15', ring ? 0.45 : 0.74));
+      if (items.length === 1) { g.beginPath(); g.arc(cx, cx, Ro, 0, Math.PI * 2); g.arc(cx, cx, Rv, 0, Math.PI * 2, true); g.fillStyle = col; g.fill('evenodd'); }
+      else seg(g, cx, Rv, Ro, s, e, gap, cr, col);
+      const ink = dim ? 'rgba(255,255,255,.3)' : inkOn(col);
+      if (ring) {
+        const r = Rv + band * 0.5, [fs, t] = fitArc(g, it.label, r, span * 0.8, band * 0.42, 22);
+        arcText(g, cx, t, r, mid, fs, ink);
+      } else if (span >= 0.44) {
+        const r1 = Rv + band * 0.52, one = fitArc(g, it.label, r1, span * 0.76, band * 0.2, 26), sp2 = it.label.indexOf(' ');
+        if (sp2 > 0 && one[0] < band * 0.135) {   // довгий підпис із двох слів — у два рядки
+          const m = it.label.length / 2; let cut = sp2; for (let q = 0; q < it.label.length; q++) if (it.label[q] === ' ' && Math.abs(q - m) < Math.abs(cut - m)) cut = q;
+          const ra = Rv + band * 0.64, rb = Rv + band * 0.4, f1 = fitArc(g, it.label.slice(0, cut), ra, span * 0.76, band * 0.17, 24), f2 = fitArc(g, it.label.slice(cut + 1), rb, span * 0.76, band * 0.17, 24), fs = Math.min(f1[0], f2[0]);
+          arcText(g, cx, f1[1], ra, mid, fs, ink); arcText(g, cx, f2[1], rb, mid, fs, ink);
+        } else arcText(g, cx, one[1], r1, mid, one[0], ink);
+      } else {
+        // вузькі сектори: напис уздовж радіуса
+        g.save(); g.translate(cx, cx); g.rotate(mid - Math.PI / 2);
+        const maxW = band * 0.8; let fs = Math.max(20, Math.min(band * 0.16, span * Ro * 0.45)); g.font = FONT(fs);
+        while (fs > 20 && g.measureText(it.label).width > maxW) { fs -= 2; g.font = FONT(fs); }
+        let t = it.label; while (t.length > 2 && g.measureText(t).width > maxW) t = t.slice(0, -2) + '…';
+        g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillStyle = ink; g.fillText(t, Ro - band * 0.1, 0);
+        g.restore();
+      }
+    });
+    return toTex(c);
+  }
+  // зафіксований шар: суцільне кільце в кольорі категорії й лише переможне слово (у кільця — вгорі, під стрілкою; у центрі — посередині)
+  function lockTexture(L, label, col) {
+    const c = cnv(TEX), g = c.getContext('2d'), cx = TEX / 2, Ro = TEX / 2 - 2, ring = L.k > 0, Rv = ring ? L.vis0 * Ro : 0, ink = inkOn(col);
+    g.beginPath(); g.arc(cx, cx, Ro, 0, Math.PI * 2); if (ring) g.arc(cx, cx, Rv, 0, Math.PI * 2, true); g.fillStyle = col; g.fill('evenodd');
+    if (ring) {
+      const band = Ro - Rv, r = Rv + band * 0.5, [fs, t] = fitArc(g, label, r, 2.4, band * 0.46, 22);
+      arcText(g, cx, t, r, 0, fs, ink);
+    } else {
+      let fs = Ro * 0.3; g.font = FONT(fs); while (fs > 30 && g.measureText(label).width > Ro * 1.5) { fs -= 4; g.font = FONT(fs); }
+      let t = label; while (t.length > 2 && g.measureText(t).width > Ro * 1.5) t = t.slice(0, -2) + '…';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink; g.fillText(t, cx, cx + fs * 0.03);
+    }
+    return toTex(c);
+  }
+  const faceMat = tex => new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });   // без освітлення — рівно ті кольори, що в текстурі
+
+  // ── шари ──
   function clearLayers() {
     if (!init3d()) return;
-    T3.layers.forEach(L => { T3.root.remove(L.group); T3.root.remove(L.fixed); L.tex.dispose(); });
+    for (const L of T3.layers) {
+      T3.root.remove(L.spin); T3.root.remove(L.fixed);
+      L.tex.dispose(); L.mat.dispose(); L.face.geometry.dispose();
+      if (L.res) { L.res.material.map.dispose(); L.res.material.dispose(); }
+      if (L.shadow) { L.shadow.geometry.dispose(); L.shadow.material.map.dispose(); L.shadow.material.dispose(); }
+      if (L.lock) { L.lock.tex.dispose(); L.lock.mesh.geometry.dispose(); L.lock.mesh.material.dispose(); }
+    }
     T3.layers = [];
   }
   function addLayer(k, items) {
-    if (!init3d()) return;
-    const Ro = RADII[Math.min(k, RADII.length - 1)], Ri = k ? RADII[k - 1] : 0, z = -k * DZ;
-    // підписи — у видимій частині кільця (зовні пояса лампочок попереднього шару)
-    const tex = layerTexture(items, Ri / Ro, k > 0, k ? (RADII[k - 1] + BELT + 0.03) / Ro : 0);
-    const geo = k ? new THREE.RingGeometry(Ri, Ro, 160, 1) : new THREE.CircleGeometry(Ro, 160);
-    // емісія тією ж текстурою — кольори секторів соковиті, як на справжньому колесі з підсвіткою
-    const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.38, metalness: 0.05, envMap: T3.env, envMapIntensity: 0.3 });
-    const disc = new THREE.Mesh(geo, mat);
-    const group = new THREE.Group(); group.position.z = z; group.add(disc);
-    // підсвітка сектора-результату (клин поверх диска)
-    const hl = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.001, Ri), Ro, 48, 1, 0, 0.1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    hl.position.z = 0.004; group.add(hl);
-    // нерухома частина шару: обіддя (з Blender) і лампочки
-    const fixed = new THREE.Group(); fixed.position.z = z;
-    const nb = 24 + 8 * k;
-    const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.026, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), nb);
-    const m4 = new THREE.Matrix4();
-    for (let i = 0; i < nb; i++) { const a = i / nb * Math.PI * 2; m4.makeTranslation(Math.cos(a) * (Ro + BELT / 2), Math.sin(a) * (Ro + BELT / 2), 0.06); bulbs.setMatrixAt(i, m4); bulbs.setColorAt(i, new THREE.Color(0x5a4a22)); }
-    fixed.add(bulbs);
-    const L = { k, Ro, Ri, z, items, spans: spansOf(items), tex, mat, disc, hl, group, fixed, bulbs, nb, rot: 0, born: performance.now(), locked: false };
-    T3.root.add(group); T3.root.add(fixed);
-    attachRim(L);
+    if (!init3d()) return null;
+    const Ro = rad(k), Ri = k ? rad(k - 1) : 0, z = -k * DZ, vis0 = k ? (Ri + GAP) / Ro : HOLE;
+    const L = { k, Ro, Ri, z, vis0, items, spans: spansOf(items), rot: 0, sc: 1, born: performance.now(), locked: false, lock: null, res: null, resT: 0, pulseT: 0, shadow: null };
+    L.tex = faceTexture(L, null, null); L.mat = faceMat(L.tex);
+    L.geo = () => k ? new THREE.RingGeometry(Ri, Ro, 192, 1) : new THREE.CircleGeometry(Ro, 160);
+    L.face = new THREE.Mesh(L.geo(), L.mat); L.face.renderOrder = 10 - k;
+    L.spin = new THREE.Group(); L.spin.add(L.face);
+    L.fixed = new THREE.Group();
+    if (k) {   // тінь попереднього (верхнього) шару на цьому
+      const so = Ri + GAP + 0.24;
+      L.shadow = new THREE.Mesh(new THREE.RingGeometry(Ri * 0.9, so, 128, 1), new THREE.MeshBasicMaterial({ map: shadowTex(Ri / so), transparent: true, depthWrite: false, opacity: 0.9 }));
+      L.shadow.position.z = 0.006; L.shadow.renderOrder = 11 - k; L.fixed.add(L.shadow);
+    }
+    T3.root.add(L.spin); T3.root.add(L.fixed);
     T3.layers.push(L);
     return L;
   }
-  function attachRim(L) {
-    if (!T3.parts || L.rim) return;
-    const src = T3.parts['WH_Rim_' + Math.min(L.k, RADII.length - 1)]; if (!src) return;
-    L.rim = src.clone(); L.rim.position.set(0, 0, 0); L.fixed.add(L.rim);
-  }
   function activeLayer() { return T3 && T3.layers[T3.layers.length - 1]; }
-  function setHighlight(L, i, op) {
-    const [s, e] = L.spans[i];
-    L.hl.geometry.dispose();
-    L.hl.geometry = new THREE.RingGeometry(Math.max(0.001, L.Ri), L.Ro, 48, 1, Math.PI / 2 - e, e - s);
-    L.hl.material.opacity = op;
+  function arcGeo(L, start, len) { return L.k ? new THREE.RingGeometry(L.Ri, L.Ro, 128, 1, start, len) : new THREE.CircleGeometry(L.Ro, 128, start, len); }
+  // зупинка: переможний сегмент лишається яскравим (у кроків — заливається кольором категорії), решта плавно пригасає
+  function showResult(L, i) {
+    const acc = L.k ? css2hex(R.cat.color) : null;
+    const m = new THREE.Mesh(L.face.geometry, faceMat(faceTexture(L, i, acc))); m.material.opacity = 0; m.position.z = 0.002; m.renderOrder = L.face.renderOrder;
+    L.spin.add(m); L.res = m; L.resT = performance.now(); L.pulseT = performance.now();
   }
-  // скільки шарів буде в цьому раунді (для камери й підставки)
-  function plannedLayers() { return R && R.cat ? 1 + R.cat.steps.length : 1; }
-  function frame3d(now) {
+  // фіксація: шар «шторкою» від стрілки в обидва боки стає суцільним кольором категорії; лишається тільки слово
+  function lockColor(L) { return shade(css2hex(R.cat.color), -Math.min(0.42, 0.11 * L.k)); }
+  function lockLayer(L, i) {
+    const it = L.items[i]; if (!it || L.locked) return;
+    const tex = lockTexture(L, it.label, css2hex(lockColor(L)));
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), faceMat(tex)); mesh.position.z = 0.004; mesh.visible = false; mesh.renderOrder = 10 - L.k; L.fixed.add(mesh);
+    L.lock = { mesh, tex, t0: performance.now(), done: false }; L.locked = true;
+    if (L.k === 0) showHub(false);
+    if (window.KPS) KPS.play('rl-whoosh', 0.3, 1.5);
+  }
+  function updateLayout() {
+    const r = dom.ov.getBoundingClientRect(), w = r.width, h = r.height;
+    const topB = dom.top.getBoundingClientRect().bottom - r.top + 6, botB = dom.ov.classList.contains('wh-below') ? 104 : 44;
+    const side = w > 1100 ? 300 : 16;
+    T3.lay = { w, h, cx: w / 2, cy: topB + (h - topB - botB) / 2, r: Math.max(110, Math.min((h - topB - botB) / 2, w / 2 - side)) };
+  }
+  const _v = typeof THREE !== 'undefined' ? new THREE.Vector3() : null;
+  function frame3d(now, dt) {
     if (!T3) return;
-    const layers = T3.layers, act = activeLayer();
-    // поява нового шару: виїжджає з-під попереднього (з глибини) і росте
+    const layers = T3.layers, act = activeLayer(); T3.t += dt;
+    T3.tint.lerp(T3.tintT, 1 - Math.exp(-dt * 3)); T3.tintK += (T3.tintKT - T3.tintK) * (1 - Math.exp(-dt * 3));
+    T3.halo.material.color.copy(T3.tint).multiplyScalar(0.02 + 0.075 * T3.tintK);
     for (const L of layers) {
-      const t = Math.min(1, (now - L.born) / 650), e = t < 1 ? 1 - Math.pow(1 - t, 3) * (1 - 0.6 * Math.sin(t * Math.PI)) : 1;
-      const sc = L.k ? 0.72 + 0.28 * Math.min(1.04, e) : 1;
-      L.group.scale.setScalar(sc); L.fixed.scale.setScalar(sc);
-      L.group.position.z = L.fixed.position.z = L.z - (1 - Math.min(1, t)) * 0.5;
-      L.group.rotation.z = -L.rot;
-      if (L.lockT) { const q = Math.min(1, (now - L.lockT) / 450); const p = 1 + 0.06 * Math.sin(q * Math.PI); L.group.scale.multiplyScalar(p); }
-    }
-    if (act) {
-      act.rot = W.rot;
-      // лампочки: біжать під час обертання, блимають на результаті, повільно мерехтять у спокої
-      const ph = Math.floor(now / (W.spinning ? 70 : 420)), c = new THREE.Color();
-      for (const L of layers) {
-        const live = L === act;
-        for (let i = 0; i < L.nb; i++) {
-          let on;
-          if (!live) on = (i + Math.floor(now / 900)) % 6 === 0;
-          else on = W.flash > 0 ? ph % 2 === 0 : W.spinning ? (i + ph) % 4 === 0 : (i + ph) % 2 === 0;
-          L.bulbs.setColorAt(i, on ? c.setRGB(2.2, 1.9, 1.2) : c.setRGB(0.35, 0.28, 0.12));
-        }
-        L.bulbs.instanceColor.needsUpdate = true;
+      const t = Math.min(1, (now - L.born) / 700), s0 = L.k ? (L.Ri + GAP) / L.Ro * 0.98 : 0.7;
+      let sc = s0 + (1 - s0) * (t >= 1 ? 1 : easeOutBack(t));
+      if (L.pulseT) { const q = (now - L.pulseT) / 380; if (q < 1) sc *= 1 + 0.022 * Math.sin(q * Math.PI); else L.pulseT = 0; }
+      L.sc = sc; L.spin.scale.setScalar(sc); L.fixed.scale.setScalar(sc);
+      L.face.material.opacity = L.k ? Math.min(1, t * 2.2) : Math.min(1, t * 3);
+      L.spin.position.z = L.fixed.position.z = L.z - (1 - t) * (1 - t) * 0.12;
+      L.spin.rotation.z = -L.rot;
+      if (L.res && !L.lock) { const q = Math.min(1, (now - L.resT) / 320); L.res.material.opacity = q; L.face.material.opacity = 1 - q; }
+      if (L.lock && !L.lock.done) {
+        const q = Math.min(1, (now - L.lock.t0) / 680), A = Math.max(0.02, Math.PI * easeInOut(q));
+        L.lock.mesh.geometry.dispose(); L.lock.mesh.geometry = arcGeo(L, Math.PI / 2 - A, 2 * A); L.lock.mesh.visible = true;
+        if (q >= 1) { L.lock.done = true; L.face.visible = false; if (L.res) L.res.visible = false; L.rot = 0; }
       }
-      if (W.flash > 0 && W.lit >= 0) act.hl.material.opacity = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(now / 90));
     }
-    // камера: віддаляється, коли шарів більшає (весь стос у кадрі + стрілка + підставка)
-    const Rout = act ? RADII[Math.min(act.k, RADII.length - 1)] : 1;
-    const fit = (Rout + BELT + 0.32) / Math.tan(THREE.MathUtils.degToRad(T3.camera.fov / 2));
-    T3.camT = fit * (T3.camera.aspect < 1 ? 1 / T3.camera.aspect : 1);
-    T3.camD += (T3.camT - T3.camD) * 0.08;
-    T3.camera.position.set(0, 0, T3.camD); T3.camera.lookAt(0, 0, 0);   // центр колеса — у центрі кадру (під кнопкою «Крутить»)
-    // стрілка над зовнішнім шаром, ковпак у центрі, підставка під найбільшим запланованим шаром
-    const Rp = RADII[Math.min(plannedLayers() - 1, RADII.length - 1)];
-    T3.standT = Rp; T3.standR += (T3.standT - T3.standR) * 0.06;
-    if (T3.pointer) {
-      const py = (act ? act.Ro * act.group.scale.x : 1) + BELT * 0.6;
-      T3.pointer.position.set(0, py, 0.12); T3.pointer.rotation.set(0, 0, T3.flap || 0); T3.pointer.scale.setScalar(1.35 + 0.12 * (act ? act.k : 0));
-      T3.flap = (T3.flap || 0) * 0.82;
+    if (act && !act.locked) act.rot = W.rot;
+    // кнопка-ковпак
+    T3.hubS += (T3.hubT * (1 + 0.045 * T3.hubHover) - T3.hubS) * Math.min(1, dt * 12);
+    T3.hub.visible = T3.hubS > 0.02; T3.hub.scale.setScalar(Math.max(0.001, T3.hubS));
+    T3.hubLabel.material.opacity = W.spinning ? 0.35 : 0.9 + 0.1 * T3.hubHover;
+    // стрілка над найбільшим шаром; хитається, коли її зачіпають межі сегментів
+    if (act) {
+      const ps = 1 + 0.1 * act.k; T3.ps += (ps - T3.ps) * Math.min(1, dt * 6);
+      T3.ptr.position.set(0, act.Ro * act.sc + 0.165 * T3.ps, act.spin.position.z + 0.03); T3.ptr.scale.setScalar(T3.ps);
+      T3.flapV += (-520 * T3.flapA - 20 * T3.flapV) * dt; T3.flapA = Math.max(-0.1, Math.min(0.5, T3.flapA + T3.flapV * dt));
+      T3.ptr.rotation.z = T3.flapA;
+      const hr = act.Ro * act.sc + 0.075; T3.hair.scale.setScalar(hr); T3.hair.position.z = act.spin.position.z - 0.01;
     }
-    if (T3.hub) T3.hub.position.set(0, 0, 0.02);
-    const backZ = -(layers.length) * DZ - 0.25;
-    if (T3.stand) T3.stand.position.set(0, -T3.standR - 0.9, backZ);
-    if (T3.column) { T3.column.position.set(0, -T3.standR - 0.9 - 0.34, backZ); T3.column.scale.set(1, T3.standR + 0.9 + 0.34, 1); }
-    // кнопка «Крутить» — рівно над 3D-ковпаком (розмір стежить за віддаленням камери)
-    const hpx = 0.3 / (Math.tan(THREE.MathUtils.degToRad(T3.camera.fov / 2)) * T3.camD) * (dom.wrap.clientHeight / 2);
-    if (!dom.hub.classList.contains('below') && Math.abs((T3.hubPx || 0) - hpx) > 0.5) { T3.hubPx = hpx; dom.hub.style.width = dom.hub.style.height = Math.round(hpx * 2) + 'px'; dom.hub.style.fontSize = Math.max(7, Math.round(hpx * 0.22)) + 'px'; }
+    // камера: тримає весь стос у вільному місці екрана (під шапкою, над кнопкою) і плавно відʼїжджає з кожним новим шаром
+    if ((T3.layT -= dt) <= 0) { T3.layT = 0.4; updateLayout(); }
+    const lay = T3.lay, E = (act ? act.Ro * Math.max(act.sc, 0.92) : 1) + 0.3;
+    T3.fitR += (E - T3.fitR) * Math.min(1, dt * 3.4);
+    const tanF = Math.tan(THREE.MathUtils.degToRad(T3.camera.fov / 2)), wpp = T3.fitR / lay.r;
+    const D = wpp * lay.h / (2 * tanF), cy = (lay.cy + 0.13 * lay.r / T3.fitR - lay.h / 2) * wpp;
+    T3.camD += (D - T3.camD) * Math.min(1, dt * 8);
+    T3.camera.position.set(T3.mx * 0.012 * T3.camD, cy - T3.my * 0.009 * T3.camD, T3.camD); T3.camera.lookAt(0, cy, 0);
+    T3.halo.scale.setScalar(T3.fitR * 5.5);
+    T3.camera.updateMatrixWorld();
+    // невидима кнопка рівно над ковпаком
+    _v.set(0, 0, 0.07).project(T3.camera); const hx = (_v.x * 0.5 + 0.5) * lay.w, hy = (-_v.y * 0.5 + 0.5) * lay.h;
+    _v.set(0.3, 0, 0.07).project(T3.camera); const hr2 = Math.abs((_v.x * 0.5 + 0.5) * lay.w - hx);
+    if (Math.abs(hx - (T3.hx || 0)) + Math.abs(hy - (T3.hy || 0)) + Math.abs(hr2 - (T3.hr || 0)) > 0.6) {
+      T3.hx = hx; T3.hy = hy; T3.hr = hr2; dom.hub.style.left = hx + 'px'; dom.hub.style.top = hy + 'px'; dom.hub.style.width = dom.hub.style.height = (hr2 * 2) + 'px';
+    }
     T3.renderer.render(T3.scene, T3.camera);
-  }
-
-  function shade(col, k) {
-    let r, gg, b;
-    if (col[0] === '#') [r, gg, b] = hex2rgb(col);
-    else { const m = col.match(/hsl\(([\d.-]+),([\d.]+)%,([\d.]+)%\)/); if (!m) return col; return hsl(+m[1], +m[2], +m[3] + k * 40); }
-    const f = v => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k));
-    return 'rgb(' + f(r) + ',' + f(gg) + ',' + f(b) + ')';
   }
 
   // ── обертання ──
@@ -396,65 +479,69 @@
     let a = (-W.rot) % (Math.PI * 2); if (a < 0) a += Math.PI * 2;
     for (let i = 0; i < L.spans.length; i++) if (a >= L.spans[i][0] && a < L.spans[i][1]) return i; return L.spans.length - 1;
   }
-  let raf = 0;
+  // розгін за перші ~7% часу, далі довге плавне гальмування
+  function spinEase(t) { const e = 1 - Math.pow(1 - t, 3.4), k = Math.min(1, t / 0.07); return e * (k * k * (3 - 2 * k)); }
+  let raf = 0, lastNow = 0;
   function loop() {
     raf = 0;
     if (!dom || !dom.ov.classList.contains('visible')) return;
-    const A = W.anim, now = performance.now();
+    const A = W.anim, now = performance.now(), dt = Math.min(0.05, Math.max(0.001, (now - (lastNow || now)) / 1000)); lastNow = now;
     if (A) {
-      const t = Math.min(1, (now - A.t0) / A.dur), e = 1 - Math.pow(1 - t, 4);
-      W.rot = A.from + (A.to - A.from) * e;
+      const t = Math.min(1, (now - A.t0) / A.dur), prev = W.rot;
+      W.rot = A.from + (A.to - A.from) * spinEase(t); W.vel = (W.rot - prev) / dt;
       const u = underPointer();
-      if (u !== W.under) { W.under = u; tick(1 - t); }
-      if (t >= 1) { W.anim = null; W.spinning = false; landed(A.pick); }
+      if (u !== W.under) { W.under = u; tick(Math.min(1, Math.abs(W.vel) / 14)); }
+      if (t >= 1) { W.anim = null; W.spinning = false; W.vel = 0; landed(A.pick); }
     }
-    if (W.flash > 0) W.flash = Math.max(0, W.flash - 1 / 60);
-    frame3d(now);
+    if (W.flash > 0) W.flash = Math.max(0, W.flash - dt);
+    frame3d(now, dt);
     raf = requestAnimationFrame(loop);
   }
-  function kick() { if (!raf) raf = requestAnimationFrame(loop); }
+  function kick() { if (!raf) { lastNow = 0; raf = requestAnimationFrame(loop); } }
   let lastTick = 0;
   function tick(speed) {
+    if (T3) T3.flapV = Math.max(T3.flapV, 4 + 7 * speed);   // межа сегмента штовхає стрілку
     const now = performance.now(); if (now - lastTick < 45) return; lastTick = now;
-    if (window.KPS) KPS.play('rl-tick', 0.35 + 0.3 * speed, 0.95 + Math.random() * 0.1);
-    if (T3) T3.flap = 0.28;   // язичок стрілки відскакує на штифті
+    if (window.KPS) KPS.play('rl-tick', 0.3 + 0.35 * speed, 0.92 + 0.2 * speed + Math.random() * 0.06);
   }
   function spin() {
     ensureDom();
     if (W.spinning || dom.final.classList.contains('on') || !R || !W.items.length) return;
-    const L = activeLayer(); if (!L || performance.now() - L.born < 600) return;
+    const L = activeLayer(); if (!L || L.locked || performance.now() - L.born < 700) return;
     const pick = pickWeighted(W.items), sp = L.spans[pick], span = sp[1] - sp[0];
-    const target = sp[0] + span * (0.5 + (rnd(1000) / 1000 - 0.5) * 0.4);      // ближче до середини сектора — результат однозначний
+    const target = sp[0] + span * (0.5 + (rnd(1000) / 1000 - 0.5) * 0.5);      // подалі від штифтів — результат однозначний
     const full = Math.PI * 2, cur = W.rot;
     let delta = (-target - cur) % full; if (delta < 0) delta += full;
     const turns = (R.idx < 0 ? 6 : 4) + rnd(2);
-    W.anim = { from: cur, to: cur + turns * full + delta, t0: performance.now(), dur: R.idx < 0 ? 6200 : 4600, pick };
-    W.spinning = true; W.lit = -1; W.flash = 0; W.under = underPointer(); L.hl.material.opacity = 0;
-    dom.hub.classList.add('busy'); dom.hint.classList.add('off');
+    W.anim = { from: cur, to: cur + turns * full + delta, t0: performance.now(), dur: R.idx < 0 ? 6800 : 5000, pick };
+    W.spinning = true; W.lit = -1; W.flash = 0; W.under = underPointer();
+    dom.ov.classList.add('wh-busy'); dom.hint.classList.add('off');
     if (window.KPS) KPS.play('rl-whoosh', 0.6);
     kick();
   }
   function landed(i) {
     const L = activeLayer();
-    W.lit = i; W.flash = 1.6; dom.hub.classList.remove('busy');
-    if (L) setHighlight(L, i, 0.3);
+    W.lit = i; W.flash = 1.5;
+    if (L) showResult(L, i);
     const it = W.items[i];
-    if (window.KPS) KPS.play('dnd-good', 0.7);
-    if (R.idx < 0) R.cat = CFG.categories[i];   // сектори головного колеса — категорії в тому ж порядку
+    if (window.KPS) KPS.play('dnd-good', 0.6);
+    if (R.idx < 0) { R.cat = CFG.categories[i]; setTint(R.cat.color); }   // сектори головного колеса — категорії в тому ж порядку
     else R.picks[R.idx] = it.label;
     renderChain();
     const chips = dom.chain.querySelectorAll('.wh-chip.done'); const last = chips[chips.length - 1]; if (last) last.classList.add('pop');
+    const my = R;
     setTimeout(() => {
-      if (!R) return;
-      if (L) lockLayer(L, i);   // попередні шари — притемнені, результат підсвічено
+      if (R !== my) return;
+      if (L) lockLayer(L, i);
       const next = R.idx + 1;
       if (next < R.cat.steps.length) {
         R.idx = next;
-        W = { items: itemsFor(), rot: rnd(1000) / 1000 * Math.PI * 2, spinning: false, anim: null, lit: -1, under: -1, flash: 0 };
-        addLayer(next + 1, W.items);
+        W = { items: itemsFor(), rot: 0, vel: 0, spinning: false, anim: null, lit: -1, under: -1, flash: 0 };
+        const Ln = addLayer(next + 1, W.items); if (Ln) { const q = rnd(Ln.spans.length); W.rot = -(Ln.spans[q][0] + Ln.spans[q][1]) / 2; }
         renderChain(); renderStep();
-      } else finish();
-    }, 1400);
+        dom.ov.classList.remove('wh-busy');
+      } else setTimeout(() => { if (R === my) finish(); }, 1100);
+    }, 1300);
   }
   function finish() {
     const parts = R.cat.steps.map((s, i) => [s.title, R.picks[i]]);
@@ -465,7 +552,7 @@
     dom.final.innerHTML = '<div class="wh-card"><div class="wh-card-k">ВЫПАЛО</div><div class="wh-card-n">' + esc(R.cat.name) + '</div>' +
       (parts.length ? '<div class="wh-card-l">' + parts.map(p => '<div><span>' + esc(p[0]) + '</span><b>' + esc(p[1]) + '</b></div>').join('') + '</div>' : '') +
       '<div class="wh-card-b"><button type="button" class="wh-btn wh-go" id="wh-again">↻ Крутить ещё</button></div></div><canvas class="wh-fx" id="wh-fx"></canvas>';
-    dom.final.classList.add('on');
+    dom.final.classList.add('on'); dom.ov.classList.remove('wh-busy');
     $('wh-again').onclick = () => newRound();
     confetti($('wh-fx'), R.cat.color);
   }
@@ -482,70 +569,169 @@
     requestAnimationFrame(step);
   }
 
-  // ── редактор ──
+  // ── редактор (налаштовує сам стрімер — тому простими словами, без «ваг» і спецсинтаксису) ──
+  // зліва — ігри першого колеса (з відсотком, як часто випадає); справа — що крутиться далі, якщо випала вибрана гра:
+  // колеса по черзі, у кожному варіанти-плашки (у плашці поле «%» — свій шанс, ✕ — прибрати, поле — додати).
   let ED = null, edSel = 0;
+  const fp = v => String(r1(v)).replace('.', ',');
+  const parsePct = s => pctOf(parseFloat(String(s).replace(',', '.').replace(/[^0-9.]/g, '')));
+  const often = p => { const n = Math.round(100 / (p || 100)); return n <= 1 ? 'почти всегда' : 'примерно 1 раз из ' + n; };
   function openEditor() {
     if (W.spinning) return;
     ED = clone(CFG); edSel = 0; renderEditor(); dom.ed.classList.add('on');
   }
-  function optsToText(st) { return st.options.map(o => o.weight !== 1 ? o.label + ' | ' + o.weight : o.label).join('\n'); }
-  function renderEditor() {
-    const cats = ED.categories, k = cats[edSel];
-    dom.ed.innerHTML = '<div class="wh-ed-card">' +
-      '<div class="wh-ed-h"><b>Настройка колёс</b><span>Шанс — относительный вес (2 — в два раза чаще, чем 1). Варианты — по одному в строке, свой шанс: «Название | 2».</span></div>' +
-      '<div class="wh-ed-body"><div class="wh-ed-cats">' +
-        cats.map((c, i) => '<button type="button" class="wh-ed-cat' + (i === edSel ? ' on' : '') + '" data-i="' + i + '" style="--cc:' + c.color + '"><i></i><span>' + esc(c.name) + '</span><em>×' + c.weight + '</em></button>').join('') +
-        '<button type="button" class="wh-ed-add" id="wh-ed-addcat">+ Категория</button></div>' +
-      (k ? '<div class="wh-ed-main">' +
-        '<div class="wh-ed-row"><label>Название<input id="wh-ed-name" maxlength="40" value="' + esc(k.name) + '"></label>' +
-        '<label class="sm">Цвет<input id="wh-ed-color" type="color" value="' + k.color + '"></label>' +
-        '<label class="sm">Шанс<input id="wh-ed-w" type="number" min="0" step="0.5" value="' + k.weight + '"></label>' +
-        '<button type="button" class="wh-ed-del" id="wh-ed-delcat" title="Удалить категорию">Удалить</button></div>' +
-        '<div class="wh-ed-steps">' + k.steps.map((s, j) => '<div class="wh-ed-step" data-j="' + j + '"><div class="wh-ed-st-h"><em>' + (j + 1) + '</em>' +
-          '<input class="wh-ed-st-t" maxlength="40" value="' + esc(s.title) + '" placeholder="Название колеса">' +
-          '<button type="button" data-a="up" title="Выше">↑</button><button type="button" data-a="down" title="Ниже">↓</button><button type="button" data-a="del" title="Удалить колесо">✕</button></div>' +
-          '<textarea class="wh-ed-st-o" rows="4" placeholder="Вариант 1&#10;Вариант 2 | 2">' + esc(optsToText(s)) + '</textarea></div>').join('') +
-          (k.steps.length ? '' : '<div class="wh-ed-none">Без дополнительных колёс — после этой категории сразу итог.</div>') +
-        '<button type="button" class="wh-ed-add" id="wh-ed-addstep">+ Колесо после «' + esc(k.name) + '»</button></div></div>' : '') +
-      '</div><div class="wh-ed-f"><button type="button" class="wh-btn" id="wh-ed-reset">Пример по умолчанию</button><span></span>' +
-        '<button type="button" class="wh-btn" id="wh-ed-cancel">Отмена</button><button type="button" class="wh-btn wh-go" id="wh-ed-save">Сохранить</button></div></div>';
-    const q = s => dom.ed.querySelector(s);
-    dom.ed.querySelectorAll('.wh-ed-cat').forEach(b => b.onclick = () => { pull(); edSel = +b.dataset.i; renderEditor(); });
-    q('#wh-ed-addcat').onclick = () => { pull(); ED.categories.push({ name: 'Новая', color: '#24c8ff', weight: 1, steps: [] }); edSel = ED.categories.length - 1; renderEditor(); };
-    if (k) {
-      q('#wh-ed-delcat').onclick = () => { if (ED.categories.length <= 1) return; ED.categories.splice(edSel, 1); edSel = Math.max(0, edSel - 1); renderEditor(); };
-      q('#wh-ed-addstep').onclick = () => { pull(); k.steps.push({ title: 'Новое колесо', options: [{ label: '1', weight: 1 }, { label: '2', weight: 1 }] }); renderEditor(); };
-      dom.ed.querySelectorAll('.wh-ed-step button').forEach(b => b.onclick = () => {
-        pull(); const j = +b.closest('.wh-ed-step').dataset.j, a = b.dataset.a, st = k.steps;
-        if (a === 'del') st.splice(j, 1);
-        if (a === 'up' && j > 0) [st[j - 1], st[j]] = [st[j], st[j - 1]];
-        if (a === 'down' && j < st.length - 1) [st[j + 1], st[j]] = [st[j], st[j + 1]];
-        renderEditor();
-      });
-      ['#wh-ed-name', '#wh-ed-color', '#wh-ed-w'].forEach(s => q(s).addEventListener('change', () => { pull(); renderEditor(); }));
+  // власний процент: порожньо/0 — «авто». final (поле покинули) — не даємо забрати все: кожному «авто» лишається ≥1%
+  function setPct(list, x, raw, final) {
+    let v = parsePct(raw), note = null;
+    if (v && final) {
+      const others = list.filter(y => y !== x), of = others.filter(y => y.pct > 0), nf = others.length - of.length;
+      const max = nf ? Math.max(0.1, r1(100 - of.reduce((a, y) => a + y.pct, 0) - nf)) : 100;
+      if (v > max) { v = max; note = { list, text: 'Больше ' + fp(max) + '% поставить нельзя — остальным без своего процента должно остаться хотя бы по 1%.' }; }
     }
-    q('#wh-ed-reset').onclick = () => { ED = clone(DEF); ED = norm(ED); edSel = 0; renderEditor(); };
-    q('#wh-ed-cancel').onclick = () => { dom.ed.classList.remove('on'); ED = null; };
-    q('#wh-ed-save').onclick = () => { pull(); CFG = norm(clone(ED)); ED = null; dom.ed.classList.remove('on'); saveServer(); newRound(); };
+    if (v) x.pct = v; else delete x.pct;
+    return note;
   }
-  // форма → ED
-  function pull() {
-    const k = ED && ED.categories[edSel]; if (!k) return;
-    const q = s => dom.ed.querySelector(s);
-    if (q('#wh-ed-name')) { k.name = q('#wh-ed-name').value.trim() || 'Без названия'; k.color = q('#wh-ed-color').value; k.weight = Math.max(0, parseFloat(q('#wh-ed-w').value) || 0); }
+  function sumText(list, dflt) {
+    const fx = list.filter(x => x.pct > 0), F = r1(fx.reduce((a, x) => a + x.pct, 0)), nf = list.length - fx.length;
+    if (!fx.length) return ['', dflt || ''];
+    if (!nf) return Math.abs(F - 100) < 0.05 ? ['', 'Свои проценты у всех, в сумме ровно 100%.'] : ['warn', 'В сумме ' + fp(F) + '%, а не 100 — пересчитаем пропорционально, чтобы вышло 100%.'];
+    if (F > 100 - nf) return ['warn', 'Свои проценты заняли почти всё (' + fp(F) + '%) — остальным останется по 1%.'];
+    return ['', 'Свои проценты: ' + fp(F) + '%. Оставшиеся ' + fp(100 - F) + '% делятся поровну между остальными (' + nf + ').'];
+  }
+  // оновити всі проценти на місці (без перемальовування — щоб не губився фокус і клік по сусідній кнопці)
+  function refreshPct(skip, note) {
+    if (!ED) return;
+    const cats = ED.categories, k = cats[edSel], sh = shares(cats), q = s => dom.ed.querySelector(s);
+    const put = (el, list, dflt) => {
+      if (!el) return; let [cls, txt] = sumText(list, dflt); if (note && note.list === list) { cls = 'warn'; txt = note.text; }
+      el.className = 'wh-ed-sum' + (cls ? ' ' + cls : ''); el.textContent = txt; el.hidden = !txt;
+    };
+    dom.ed.querySelectorAll('.wh-ed-cat').forEach((b, i) => { const em = b.querySelector('em'); em.textContent = fp(sh[i]) + '%'; em.classList.toggle('p', cats[i].pct > 0); });
+    put(q('#wh-ed-catsum'), cats, 'Сейчас все игры выпадают одинаково часто. Свой шанс можно вписать у игры справа.');
+    if (!k) return;
+    const pi = q('#wh-ed-pct-in'), au = q('#wh-ed-auto'), inf = q('#wh-ed-pct');
+    if (pi) { pi.placeholder = fp(sh[edSel]); if (pi !== skip) pi.value = k.pct > 0 ? fp(k.pct) : ''; pi.parentNode.classList.toggle('p', k.pct > 0); }
+    if (au) au.hidden = !(k.pct > 0);
+    if (inf) inf.textContent = (k.pct > 0 ? '' : 'авто — поровну с остальными · ') + often(sh[edSel]);
     dom.ed.querySelectorAll('.wh-ed-step').forEach(el => {
-      const j = +el.dataset.j; if (!k.steps[j]) return;
-      k.steps[j].title = el.querySelector('.wh-ed-st-t').value.trim() || 'Колесо';
-      k.steps[j].options = el.querySelector('.wh-ed-st-o').value.split('\n').map(x => x.trim()).filter(Boolean).map(parseOpt).filter(o => o.label && o.weight > 0);
+      const st = k.steps[+el.dataset.j]; if (!st) return; const s2 = shares(st.options);
+      el.querySelectorAll('.wh-ed-chip').forEach(ch => {
+        const i = +ch.dataset.o, o = st.options[i], inp = ch.querySelector('input'); if (!o || !inp) return;
+        inp.placeholder = fp(s2[i]); if (inp !== skip) inp.value = o.pct > 0 ? fp(o.pct) : ''; ch.classList.toggle('w', o.pct > 0);
+      });
+      put(el.querySelector('.wh-ed-sum'), st.options, '');
     });
+  }
+  function renderEditor(focus) {
+    const cats = ED.categories, k = cats[edSel], q = s => dom.ed.querySelector(s);
+    const stepHtml = (s, j) => '<div class="wh-ed-step" data-j="' + j + '">' +
+      '<div class="wh-ed-st-h"><em>Колесо ' + (j + 2) + '</em>' +
+        '<input class="wh-ed-st-t" maxlength="40" value="' + esc(s.title) + '" placeholder="Что решаем? Например: Ставка">' +
+        '<button type="button" data-a="up" title="Крутить раньше"' + (j === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button type="button" data-a="down" title="Крутить позже"' + (j === k.steps.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<button type="button" class="wh-ed-st-del" data-a="del">Убрать</button></div>' +
+      '<div class="wh-ed-opts">' + s.options.map((o, i) => '<span class="wh-ed-chip" data-o="' + i + '"><b>' + esc(o.label) + '</b>' +
+          '<label class="wh-ed-pc" title="Шанс в процентах. Пусто — поровну с остальными"><input inputmode="decimal" maxlength="5" autocomplete="off" aria-label="Шанс, %"><u>%</u></label>' +
+          '<i data-rm="1" title="Убрать вариант">✕</i></span>').join('') +
+        '<span class="wh-ed-new"><input class="wh-ed-opt-in" maxlength="40" placeholder="' + (s.options.length ? 'Ещё вариант' : 'Первый вариант, например 100') + '"><button type="button" data-a="add">Добавить</button></span></div>' +
+      (s.options.length === 0 ? '<div class="wh-ed-warn">Добавь хотя бы один вариант — пустое колесо не появится.</div>'
+        : s.options.length === 1 ? '<div class="wh-ed-tip">Один вариант — он будет выпадать всегда. Добавь ещё, чтобы было из чего выбирать.</div>' : '<div class="wh-ed-sum" hidden></div>') + '</div>';
+    dom.ed.innerHTML = '<div class="wh-ed-card">' +
+      '<div class="wh-ed-h"><b>Настройка колеса</b><div class="wh-ed-how">' +
+        '<span><i>1</i>Слева — игры на первом колесе</span><span><i>2</i>Справа — что крутим дальше, если игра выпала</span><span><i>3</i>В каждом колесе — свои варианты</span><span><i>%</i>Шанс можно вписать самому. Пусто — поровну</span></div></div>' +
+      '<div class="wh-ed-body"><div class="wh-ed-cats"><div class="wh-ed-cap">Первое колесо · «Что играем?»</div>' +
+        cats.map((c, i) => '<button type="button" class="wh-ed-cat' + (i === edSel ? ' on' : '') + '" data-i="' + i + '" style="--cc:' + c.color + '"><i></i><span>' + esc(c.name) + '</span><em></em></button>').join('') +
+        (cats.length < 24 ? '<button type="button" class="wh-ed-add" id="wh-ed-addcat">+ Добавить игру</button>' : '') + '<div class="wh-ed-sum" id="wh-ed-catsum" hidden></div></div>' +
+      (k ? '<div class="wh-ed-main" style="--cc:' + k.color + '">' +
+        '<div class="wh-ed-sec"><div class="wh-ed-sec-t">Игра на первом колесе</div>' +
+          '<div class="wh-ed-row"><label class="wh-ed-name">Название<input id="wh-ed-name" maxlength="40" value="' + esc(k.name) + '" placeholder="Например: Блэкджек"></label>' +
+          '<label class="wh-ed-col">Цвет<input id="wh-ed-color" type="color" value="' + k.color + '"></label>' +
+          (cats.length > 1 ? '<button type="button" class="wh-ed-del" id="wh-ed-delcat">Удалить игру</button>' : '') + '</div>' +
+          '<div class="wh-ed-freq"><span>Шанс выпадения</span>' +
+            '<label class="wh-ed-pc big"><input id="wh-ed-pct-in" inputmode="decimal" maxlength="5" autocomplete="off" aria-label="Шанс выпадения, %"><u>%</u></label>' +
+            '<button type="button" class="wh-ed-auto" id="wh-ed-auto" title="Убрать свой процент — делить поровну с остальными" hidden>Вернуть авто</button>' +
+            '<em id="wh-ed-pct"></em></div></div>' +
+        '<div class="wh-ed-sec-t wh-ed-next">Если выпало «<b id="wh-ed-nm">' + esc(k.name) + '</b>» — дальше крутим по очереди</div>' +
+        (k.steps.length ? '<div class="wh-ed-path"><span class="c">' + esc(k.name) + '</span>' + k.steps.map(s => '<i>→</i><span>' + esc(s.title || 'Колесо') + '</span>').join('') + '<i>→</i><span class="f">Итог</span></div>' : '') +
+        '<div class="wh-ed-steps">' + k.steps.map(stepHtml).join('') +
+          (k.steps.length ? '' : '<div class="wh-ed-none">Сейчас после этой игры ничего не крутится — сразу показываем итог.<br>Хочешь, чтобы колесо выбрало ещё, например, ставку или количество? Добавь колесо.</div>') +
+          (k.steps.length < 7 ? '<button type="button" class="wh-ed-add" id="wh-ed-addstep">+ Добавить колесо' + (k.steps.length ? ' после «' + esc(k.steps[k.steps.length - 1].title || 'Колесо') + '»' : '') + '</button>' : '<div class="wh-ed-tip">Больше 7 колёс подряд добавить нельзя.</div>') +
+        '</div></div>' : '') +
+      '</div><div class="wh-ed-f"><button type="button" class="wh-btn" id="wh-ed-reset">Вернуть пример</button><span>Изменения применятся после «Сохранить»</span>' +
+        '<button type="button" class="wh-btn" id="wh-ed-cancel">Отмена</button><button type="button" class="wh-btn wh-go" id="wh-ed-save">Сохранить</button></div></div>';
+    dom.ed.querySelectorAll('.wh-ed-cat').forEach(b => b.onclick = () => { edSel = +b.dataset.i; renderEditor(); });
+    const addCat = q('#wh-ed-addcat');
+    if (addCat) addCat.onclick = () => {
+      const pal = ['#2fbf71', '#ff8a1f', '#9b5cff', '#ff3d6e', '#24c8ff', '#ffd23f', '#3d7bff', '#ff5ad1'], used = new Set(cats.map(c => c.color.toLowerCase()));
+      cats.push({ name: 'Новая игра', color: pal.find(c => !used.has(c)) || pal[cats.length % pal.length], weight: 1, steps: [] });
+      edSel = cats.length - 1; renderEditor('name');
+    };
+    if (k) {
+      const nm = q('#wh-ed-name');
+      nm.oninput = () => {   // назва оновлюється скрізь одразу, без перемальовування (щоб не губився курсор)
+        k.name = nm.value; const t = nm.value.trim() || 'Без названия';
+        const li = dom.ed.querySelector('.wh-ed-cat.on span'); if (li) li.textContent = t;
+        const n2 = q('#wh-ed-nm'); if (n2) n2.textContent = t; const pc = q('.wh-ed-path .c'); if (pc) pc.textContent = t;
+      };
+      q('#wh-ed-color').oninput = e => { k.color = e.target.value; const m = q('.wh-ed-main'); if (m) m.style.setProperty('--cc', k.color); const li = dom.ed.querySelector('.wh-ed-cat.on'); if (li) li.style.setProperty('--cc', k.color); };
+      const del = q('#wh-ed-delcat');
+      if (del) del.onclick = () => { if (!confirm('Удалить игру «' + (k.name.trim() || 'Без названия') + '» вместе с её колёсами?')) return; cats.splice(edSel, 1); edSel = Math.max(0, edSel - 1); renderEditor(); };
+      const bindPct = (inp, list, x) => {   // набір — одразу видно решту процентів; вихід з поля — остаточне значення
+        inp.oninput = () => { setPct(list, x, inp.value, false); refreshPct(inp); };
+        inp.onchange = () => { refreshPct(null, setPct(list, x, inp.value, true)); };
+        inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
+        inp.onfocus = () => inp.select();
+      };
+      bindPct(q('#wh-ed-pct-in'), cats, k);
+      q('#wh-ed-auto').onclick = () => { delete k.pct; refreshPct(); };
+      const addStep = q('#wh-ed-addstep');
+      if (addStep) addStep.onclick = () => { k.steps.push({ title: '', options: [] }); renderEditor('step' + (k.steps.length - 1)); };
+      dom.ed.querySelectorAll('.wh-ed-step').forEach(el => {
+        const j = +el.dataset.j, st = k.steps[j], ti = el.querySelector('.wh-ed-st-t'), oi = el.querySelector('.wh-ed-opt-in');
+        ti.oninput = () => { st.title = ti.value; const ps = dom.ed.querySelectorAll('.wh-ed-path span:not(.c):not(.f)'); if (ps[j]) ps[j].textContent = ti.value.trim() || 'Колесо'; };
+        const add = () => {   // можна вставити одразу кілька через кому або з нового рядка
+          const parts = oi.value.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean); if (!parts.length) { oi.focus(); return; }
+          for (const p of parts) if (st.options.length < 40 && !st.options.some(o => o.label.toLowerCase() === p.toLowerCase())) st.options.push({ label: p.slice(0, 40), weight: 1 });
+          renderEditor('opt' + j);
+        };
+        oi.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+        el.querySelectorAll('button[data-a]').forEach(b => b.onclick = () => {
+          const a = b.dataset.a, ss = k.steps;
+          if (a === 'add') return add();
+          if (a === 'del') { if (st.options.length && !confirm('Убрать колесо «' + (st.title.trim() || 'Колесо') + '» со всеми вариантами?')) return; ss.splice(j, 1); }
+          if (a === 'up' && j > 0) [ss[j - 1], ss[j]] = [ss[j], ss[j - 1]];
+          if (a === 'down' && j < ss.length - 1) [ss[j + 1], ss[j]] = [ss[j], ss[j + 1]];
+          renderEditor();
+        });
+        el.querySelectorAll('.wh-ed-chip').forEach(ch => {
+          const i = +ch.dataset.o;
+          bindPct(ch.querySelector('input'), st.options, st.options[i]);
+          ch.querySelector('i[data-rm]').onclick = () => { st.options.splice(i, 1); renderEditor(); };
+        });
+      });
+    }
+    q('#wh-ed-reset').onclick = () => { if (!confirm('Заменить все твои игры и колёса примером по умолчанию?')) return; ED = norm(clone(DEF)); edSel = 0; renderEditor(); };
+    q('#wh-ed-cancel').onclick = () => { dom.ed.classList.remove('on'); ED = null; };
+    q('#wh-ed-save').onclick = () => {
+      ED.categories.forEach(c => { c.name = (c.name || '').trim() || 'Без названия'; c.steps.forEach((s, i) => { s.title = (s.title || '').trim() || 'Колесо ' + (i + 2); }); });
+      CFG = norm(clone(ED)); ED = null; dom.ed.classList.remove('on'); saveServer(); newRound();
+    };
+    refreshPct();
+    // фокус після перемальовування: нова гра → назва; нове колесо → його назва; доданий варіант → те саме поле
+    if (focus === 'name') { const n = q('#wh-ed-name'); if (n) { n.focus(); n.select(); } }
+    else if (focus && focus.startsWith('step')) { const el = dom.ed.querySelector('.wh-ed-step[data-j="' + focus.slice(4) + '"] .wh-ed-st-t'); if (el) { el.focus(); el.scrollIntoView({ block: 'nearest' }); } }
+    else if (focus && focus.startsWith('opt')) { const el = dom.ed.querySelector('.wh-ed-step[data-j="' + focus.slice(3) + '"] .wh-ed-opt-in'); if (el) el.focus(); }
   }
 
   // ── відкриття / закриття ──
+  let fontOk = false;
   window.startWheel = function () {
     ensureDom();
     dom.ov.classList.add('visible');
     if (typeof phase !== 'undefined') phase = 'racing';
     renderHist(); init3d(); resize3d(); newRound(); kick();
+    // шрифт підписів міг ще не довантажитись — перемалюємо грані, коли буде готовий
+    if (document.fonts && document.fonts.load) document.fonts.load('800 40px Unbounded').then(() => { if (dom.ov.classList.contains('visible') && R && R.idx < 0 && !R.cat && !W.spinning && !fontOk) { fontOk = true; if (T3) { T3.hubLabel.material.map.dispose(); T3.hubLabel.material.map = hubTex(); } newRound(); } }).catch(() => {});
     // підтягнути свіжі налаштування з сервера (інший компʼютер міг їх змінити)
     fetch('/api/wheel', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
       if (j && j.config && !W.spinning && R && R.idx < 0 && !R.cat && JSON.stringify(norm(j.config)) !== JSON.stringify(CFG)) { CFG = norm(j.config); saveLocal(); newRound(); }

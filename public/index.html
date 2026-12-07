@@ -20,7 +20,7 @@
 <!-- стилі гонки лишаються навіть коли режим прихований: вони ховають розмітку #f1-overlay -->
 <link rel="stylesheet" href="/assets/f1race.css">
 <link rel="stylesheet" href="/assets/dnd.css?v=20261130a">
-<link rel="stylesheet" href="/assets/wheel.css?v=20261202c">
+<link rel="stylesheet" href="/assets/wheel.css?v=20261207q">
 <script src="/assets/kpspeed.js?v=20261201e"></script>
 <script src="/assets/kpconfirm.js?v=20261202a"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -73,6 +73,11 @@
     <section class="card">
       <div class="card-head">
         <h2>Режим игры</h2>
+        <!-- вкладки показує ui.js, коли є режими не про розіграш (group: 'other') -->
+        <div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="Тип режима" hidden>
+          <button type="button" role="tab" data-tab="raffle" class="on" aria-selected="true">Розыгрыш</button>
+          <button type="button" role="tab" data-tab="other" aria-selected="false">Другое</button>
+        </div>
       </div>
       <!-- Плитки режимів будує ui.js із GAME_MODES (app.js); карусель лишається прихованою — app.js оновлює її -->
       <div class="mode-grid" id="mode-grid"></div>
@@ -517,7 +522,7 @@
 <script src="/assets/plinko.js"></script>
 <!-- «Нищий кейс»: телефон банкіра — «Western Electric 500 Vintage Rotary Telephone» by Skyice (sketchfab.com/vicky12218), CC BY 4.0, змінено. Див. CREDITS.md -->
 <script src="/assets/dnd.js?v=20261201a"></script>
-<script src="/assets/wheel.js?v=20261202j"></script>
+<script src="/assets/wheel.js?v=20261207q"></script>
 <script src="/assets/br/brcore.js?v=20261127c"></script>
 <script src="/assets/royale.js?v=20261203b"></script>
 <script src="/assets/shootout.js?v=20261204b"></script>

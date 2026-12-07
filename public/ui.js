@@ -10,7 +10,7 @@
 
   // ── плитки режимів: клік = той самий setGameMode, що й стрілки каруселі ──
   // свій колір (RGB) і короткий підпис для кожного режиму
-  const MODE_IMG = new Set(['roulette', 'revolver', 'cashhunt', 'royale', 'chatgame', 'marbles', 'plinko', 'dnd']);
+  const MODE_IMG = new Set(['roulette', 'revolver', 'cashhunt', 'royale', 'chatgame', 'marbles', 'plinko', 'dnd', 'wheel']);
   const MODE_LOOK = {
     roulette: { c: '255,196,61', sub: 'рулетка' },
     revolver: { c: '255,92,92', sub: 'барабан' },
@@ -23,11 +23,29 @@
     wheel:    { c: '255,120,60', sub: 'колесо стрима' },
     race:     { c: '255,214,90', sub: 'гонка' },
   };
+  // вкладки панелі: «Розыгрыш» — режими розіграшу серед учасників, «Другое» — решта (group: 'other', напр. «Колесо стрима»).
+  // Поки «інших» режимів немає (колесо вимкнене для каналу), вкладок не видно.
+  let modeTab = null, lastMode = null, gridRO = null;
+  const groupOf = m => (m && m.group === 'other') ? 'other' : 'raffle';
+  function setModeTab(tab) { if (tab === modeTab) return; modeTab = tab; buildModeTiles(); }
   function buildModeTiles() {
     const grid = $('mode-grid');
     if (!grid || typeof GAME_MODES === 'undefined') return;
+    const hasOther = GAME_MODES.some(m => groupOf(m) === 'other');
+    if (modeTab === null) modeTab = groupOf(GAME_MODES.find(x => x.id === (typeof gameMode !== 'undefined' ? gameMode : null)));
+    if (!hasOther) modeTab = 'raffle';
+    const tabs = $('mode-tabs');
+    if (tabs) {
+      tabs.hidden = !hasOther;
+      tabs.querySelectorAll('button[data-tab]').forEach(b => {
+        const on = b.dataset.tab === modeTab;
+        b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.onclick = () => setModeTab(b.dataset.tab);
+      });
+    }
     grid.innerHTML = '';
     for (const m of GAME_MODES) {
+      if (groupOf(m) !== modeTab) continue;
       const b = document.createElement('button');
       const look = MODE_LOOK[m.id] || { c: '120,255,90', sub: '' };
       b.type = 'button'; b.className = 'mode-tile'; b.dataset.mode = m.id;
@@ -56,11 +74,17 @@
       t.style.setProperty('--isz', Math.round(Math.max(64, Math.min(half, t.clientHeight * 1.75))) + 'px');
     });
     fit();
-    if (window.ResizeObserver) new ResizeObserver(fit).observe(grid);
+    if (window.ResizeObserver) { if (gridRO) gridRO.disconnect(); gridRO = new ResizeObserver(fit); gridRO.observe(grid); }
     syncMode();
   }
   function syncMode() {
     const cur = typeof gameMode !== 'undefined' ? gameMode : null;
+    // режим змінили (плиткою, стрілками чи кодом) — показати вкладку, де він лежить
+    if (cur !== lastMode) {
+      lastMode = cur;
+      const g = typeof GAME_MODES !== 'undefined' ? GAME_MODES.find(x => x.id === cur) : null;
+      if (g && modeTab !== null && groupOf(g) !== modeTab) { modeTab = groupOf(g); buildModeTiles(); return; }
+    }
     document.querySelectorAll('.mode-tile').forEach(t => t.classList.toggle('active', t.dataset.mode === cur));
     const m = (typeof GAME_MODES !== 'undefined' && GAME_MODES.find(x => x.id === cur)) || null;
     const v = $('tstat-mode'); if (v) v.textContent = m ? m.icon + ' ' + m.label : '—';

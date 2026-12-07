@@ -182,8 +182,9 @@ function sessionTenant(token) {
 function isValidSession(token) { return !!sessionTenant(token); }
 
 // ── Збереження стану (кожен стрімер — свій файл) ────────────
-const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
-// поки сховано: без WHEEL_CHANNELS режим не бачить ніхто (локальне превʼю показує завжди)
+const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS ?? 'kosteze231').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+// «Колесо стрима» (і вкладки «Розыгрыш / Другое» в панелі) — лише для каналу kosteze231; інший список — змінною WHEEL_CHANNELS на Render,
+// порожнє значення вимикає режим усім (локальне превʼю показує завжди)
 function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
 function saveState(T) {
   const state = {
@@ -649,13 +650,14 @@ const server = http.createServer((req, res) => {
 
   // Блеклист: панель надсилає весь список (після правки або коли сервер перезапустився й список порожній)
   // «Колесо стріма»: налаштування коліс — окремо для кожного каналу. WHEEL_CHANNELS=канал1,канал2 на Render
-  // вмикає режим лише цим каналам (порожньо — нікому: режим поки схований)
+  // задає інший список каналів (без змінної — лише kosteze231; порожня — нікому)
   if (req.url === '/api/wheel' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ enabled: wheelEnabled(T), config: T.wheel || null }));
+    res.end(JSON.stringify({ enabled: wheelEnabled(T), config: wheelEnabled(T) ? (T.wheel || null) : null }));
     return;
   }
   if (req.url === '/api/wheel' && req.method === 'POST') {
+    if (!wheelEnabled(T)) { res.writeHead(403); res.end(); return; }
     let body = '';
     req.on('data', d => { body += d; if (body.length > 200000) req.destroy(); });
     req.on('end', () => {
