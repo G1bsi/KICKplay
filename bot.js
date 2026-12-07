@@ -25,7 +25,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const KEEPALIVE_URL = (process.env.KEEPALIVE_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
 const KEEPALIVE_MIN = Number(process.env.KEEPALIVE_MIN) || 10;
 const KEEPALIVE_ON = KEEPALIVE_URL && process.env.KEEPALIVE !== '0';
-const STATE_DIR   = process.env.STATE_DIR || __dirname;   // де лежать файли стану (для тестів — окрема тека)
+// де лежать файли стану. На Render код стирається при кожному деплої, тож STATE_DIR має вказувати на постійний диск
+// (Disks → Mount Path, напр. /var/data): тоді учасники, переможці, блеклист і «Колесо стрима» переживають оновлення сайту
+let STATE_DIR = process.env.STATE_DIR || __dirname;
+try { fs.mkdirSync(STATE_DIR, { recursive: true }); fs.accessSync(STATE_DIR, fs.constants.W_OK); }
+catch (e) { console.error('[STATE] тека ' + STATE_DIR + ' недоступна для запису (' + e.message + ') — пишу поруч із кодом'); STATE_DIR = __dirname; }
+console.log('[STATE] файли стану: ' + STATE_DIR + (process.env.STATE_DIR ? ' (STATE_DIR)' : ' (поруч із кодом — на Render зникає при деплої)'));
 const STATE_FILE  = path.join(STATE_DIR, 'marble_state.json');
 
 // ── Стрімери (окремі «сайти» за одним посиланням) ──
@@ -190,7 +195,7 @@ function saveState(T) {
   const state = {
     rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd,
     savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist,
-    wheelConfig: T.wheel || null,
+    wheelConfig: T.wheel || null, wheelTs: T.wheelTs || 0,
     savedAt: new Date().toISOString()
   };
   try {
@@ -211,6 +216,7 @@ function loadState(T) {
     T.savedChatgameWinners = Array.isArray(state.savedChatgameWinners) ? state.savedChatgameWinners : [];
     T.blacklist = Array.isArray(state.raffleBlacklist) ? state.raffleBlacklist.map(normNick).filter(Boolean) : [];
     T.wheel = state.wheelConfig && typeof state.wheelConfig === 'object' ? state.wheelConfig : null;
+    T.wheelTs = +state.wheelTs || 0;
     console.log(`[STATE ${T.id}] Восстановлено: ${T.players.length} участников, ${T.savedWinners.length} победителей, ${T.savedChatgameWinners.length} в чат-режиме`);
   } catch (e) {
     console.error(`[STATE ${T.id}] Ошибка загрузки:`, e.message);
@@ -653,7 +659,7 @@ const server = http.createServer((req, res) => {
   // задає інший список каналів (без змінної — лише kosteze231; порожня — нікому)
   if (req.url === '/api/wheel' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ enabled: wheelEnabled(T), config: wheelEnabled(T) ? (T.wheel || null) : null }));
+    res.end(JSON.stringify({ enabled: wheelEnabled(T), config: wheelEnabled(T) ? (T.wheel || null) : null, ts: T.wheelTs || 0 }));
     return;
   }
   if (req.url === '/api/wheel' && req.method === 'POST') {
@@ -662,9 +668,9 @@ const server = http.createServer((req, res) => {
     req.on('data', d => { body += d; if (body.length > 200000) req.destroy(); });
     req.on('end', () => {
       try {
-        const { config } = JSON.parse(body);
+        const { config, ts } = JSON.parse(body);
         if (!config || typeof config !== 'object' || !Array.isArray(config.categories)) { res.writeHead(400); res.end(); return; }
-        T.wheel = config; saveState(T);
+        T.wheel = config; T.wheelTs = +ts > 0 ? +ts : Date.now(); saveState(T);
         res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}');
       } catch { res.writeHead(400); res.end(); }
     });

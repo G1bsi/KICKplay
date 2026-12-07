@@ -30,3 +30,9 @@
   https://sketchfab.com/3d-models/c0ce836f20054484850866c7385b750c
 - **Ancient Ruins** — автор c3posw01: напівкругла зруйнована стіна й каміння руїн.
   https://sketchfab.com/3d-models/105c85f4668245208fe71cac4861cf8c
+
+### Батл Рояль — острів 3 (`public/models/br/island3.glb`, `island_kit3.glb`, `fpgun.glb`)
+
+Рельєф, дерева, маяк, вітряк, причал, човни, табір, камʼяне коло, гвинтівка від першої особи та інші моделі `L_*` — власні,
+згенеровані скриптами `blender/br_island3.py`, `blender/br_island3_place.py`, `blender/br_fpgun.py`. Будинки, техніка, скелі й міст —
+із набору `island_kit.glb` (автори вище).

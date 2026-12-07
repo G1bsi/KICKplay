@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261127c';
+const V = '20261208a';
 const BASE = '/assets/models/br/';
 const cache = {};
 function loadGLB(name) {
@@ -56,75 +56,157 @@ function tintMat(extra) {
   m.onBeforeCompile = patchColor;
   return m;
 }
-/* рельєф/споруди: + зона (фіолетовий шторм зовні), край зони, червона зона, сітка 10×10, підсвітка клітинки */
+/* рельєф/споруди: + зона (фіолетовий шторм зовні), край зони, червона зона, сітка, підсвітка клітинки, тіні хмар, вітер */
 const ZU = {
   uTime: { value: 0 }, uZone: { value: new THREE.Vector4(0, 0, 999, 0) },       // cx, cz, r, увімк
   uRed: { value: new THREE.Vector4(0, 0, 0, 0) },                               // cx, cz, r, сила
   uGrid: { value: 0 }, uHover: { value: new THREE.Vector2(-9, -9) }, uZoneSq: { value: 0 },   // uZoneSq=1 — зона й червона зона квадратні (лобі)
+  uCell: { value: 16 }, uHalf: { value: 80 },                                    // сітка: клітинка й пів-сторони поля (з island3.json)
+  uFog: { value: new THREE.Color(0.40, 0.68, 0.91) },                            // колір обрію: туман сцени, небо й далека вода — один
+  uSun: { value: new THREE.Vector3(-0.5, 0.8, 0.33).normalize() },
 };
-function zoneMat(opts) {
-  opts = opts || {};
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: opts.side || THREE.FrontSide });
-  m.extensions = { derivatives: true };
-  m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, ZU);
-    sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <project_vertex>',
-      '#include <project_vertex>\n  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = ['varying vec3 vWPos;', 'uniform float uTime; uniform vec4 uZone; uniform vec4 uRed; uniform float uGrid; uniform vec2 uHover; uniform float uZoneSq;',
-      'float zd(vec2 p, vec2 c, float r) { vec2 d = abs(p - c); return uZoneSq > 0.5 ? max(d.x, d.y) - r : length(p - c) - r; }'].join('\n') + '\n' +
-      sh.fragmentShader.replace('#include <tonemapping_fragment>', [
-        'vec3 col = gl_FragColor.rgb;',
-        (opts.grid ? [
-          'if (uGrid > 0.5 && abs(vWPos.x) < 50.0 && abs(vWPos.z) < 50.0) {',
-          '  vec2 g = abs(fract((vWPos.xz + 50.0) / 10.0 + 0.5) - 0.5) * 10.0;',
-          '  vec2 fw = fwidth(vWPos.xz) * 1.2;',
-          '  float ln = 1.0 - min(smoothstep(0.06, 0.06 + fw.x, g.x), smoothstep(0.06, 0.06 + fw.y, g.y));',
-          '  col = mix(col, vec3(1.0), ln * 0.4);',
-          '  vec2 cell = floor((vWPos.xz + 50.0) / 10.0);',
-          '  if (cell.x == uHover.x && cell.y == uHover.y) col = mix(col, vec3(1.0, 0.92, 0.45), 0.28);',
-          '}'].join('\n') : ''),
-        'if (uZone.w > 0.5) {',
-        '  float dz = zd(vWPos.xz, uZone.xy, uZone.z);',
-        '  if (dz > 0.0) {',
-        '    float n = sin(vWPos.x * 0.21 + uTime * 1.3) * sin(vWPos.z * 0.19 - uTime * 0.9);',
-        '    col = mix(col, vec3(0.42, 0.18, 0.78) * (0.75 + 0.2 * n), 0.5);',
-        '  }',
-        '  col += vec3(0.55, 0.35, 1.0) * exp(-abs(dz) * 0.9) * 0.55;',
-        '}',
-        'if (uRed.w > 0.001) {',
-        '  float dr = zd(vWPos.xz, uRed.xy, uRed.z);',
-        '  if (dr < 0.0) {',
-        '    float st = step(0.5, fract((vWPos.x + vWPos.z) * 0.18 + uTime * 0.9));',
-        '    col = mix(col, vec3(1.0, 0.12, 0.08), uRed.w * (0.5 + 0.22 * st));',
-        '  }',
-        '  col += vec3(1.0, 0.25, 0.15) * exp(-abs(dr) * 0.8) * uRed.w * 1.3;',
-        '}',
-        'gl_FragColor.rgb = col;',
-        '#include <tonemapping_fragment>'].join('\n'));
-  };
+const GLSL_NOISE = [
+  'float brHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+  'float brNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+  '  return mix(mix(brHash(i), brHash(i + vec2(1.0, 0.0)), f.x), mix(brHash(i + vec2(0.0, 1.0)), brHash(i + vec2(1.0, 1.0)), f.x), f.y); }'].join('\n');
+// вітер: верхівки дерев, кущі й трава гойдаються (фаза — від місця інстанса, амплітуда — від висоти вершини)
+const GLSL_SWAY = [
+  '#ifdef USE_INSTANCING',
+  '  vec2 brIp = instanceMatrix[3].xz; float brH = max(position.y, 0.0);',
+  '  float brPh = uTime * 1.5 + brIp.x * 0.31 + brIp.y * 0.23, brA = brH * 0.012 + brH * brH * 0.0035;',
+  '  transformed.x += sin(brPh) * brA + sin(brPh * 2.7 + position.z * 1.3) * brA * 0.25;',
+  '  transformed.z += cos(brPh * 0.8) * brA * 0.7;',
+  '#endif'].join('\n');
+// домішка до будь-якого матеріалу three (Lambert/Standard): o.grid — сітка, o.detail — зернистість ґрунту, o.sway — вітер
+function zonePatch(sh, o) {
+  o = o || {};
+  Object.assign(sh.uniforms, ZU);
+  sh.vertexShader = 'varying vec3 vWPos;\nuniform float uTime;\n' + sh.vertexShader
+    .replace('#include <begin_vertex>', '#include <begin_vertex>' + (o.sway ? '\n' + GLSL_SWAY : ''))
+    .replace('#include <project_vertex>', [
+      '#include <project_vertex>',
+      '#ifdef USE_INSTANCING',
+      '  vWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;',
+      '#else',
+      '  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      '#endif'].join('\n'));
+  sh.fragmentShader = ['varying vec3 vWPos;', 'uniform float uTime; uniform vec4 uZone; uniform vec4 uRed; uniform float uGrid; uniform vec2 uHover; uniform float uZoneSq; uniform float uCell; uniform float uHalf;',
+    GLSL_NOISE,
+    'float zd(vec2 p, vec2 c, float r) { vec2 d = abs(p - c); return uZoneSq > 0.5 ? max(d.x, d.y) - r : length(p - c) - r; }'].join('\n') + '\n' +
+    sh.fragmentShader.replace('#include <tonemapping_fragment>', [
+      'vec3 col = gl_FragColor.rgb;',
+      (o.detail ? 'col *= 0.9 + 0.2 * (brNoise(vWPos.xz * 0.8) * 0.6 + brNoise(vWPos.xz * 3.3) * 0.4);' : ''),
+      // тіні хмар повільно пливуть островом
+      'col *= 1.0 - 0.2 * smoothstep(0.52, 0.8, brNoise(vWPos.xz * 0.02 + uTime * vec2(0.014, 0.008)));',
+      (o.grid ? [
+        'if (uGrid > 0.5 && abs(vWPos.x) < uHalf && abs(vWPos.z) < uHalf) {',
+        '  vec2 gq = (vWPos.xz + uHalf) / uCell;',
+        '  vec2 g = abs(fract(gq + 0.5) - 0.5) * uCell;',
+        '  vec2 fw = fwidth(vWPos.xz) * 1.2;',
+        '  float ln = 1.0 - min(smoothstep(0.07, 0.07 + fw.x, g.x), smoothstep(0.07, 0.07 + fw.y, g.y));',
+        '  col = mix(col, vec3(1.0), ln * 0.36 * smoothstep(-1.0, -0.2, vWPos.y));',
+        '  vec2 cell = floor(gq);',
+        '  if (cell.x == uHover.x && cell.y == uHover.y) col = mix(col, vec3(1.0, 0.92, 0.45), 0.26);',
+        '}'].join('\n') : ''),
+      'if (uZone.w > 0.5) {',
+      '  float dz = zd(vWPos.xz, uZone.xy, uZone.z);',
+      '  if (dz > 0.0) {',
+      // шторм: рельєф лишається читабельним (яскравість зберігається), але все тоне в темному фіолеті з рухомими пасмами
+      '    float l = dot(col, vec3(0.3, 0.59, 0.11));',
+      '    float n = brNoise(vWPos.xz * 0.09 + vec2(uTime * 0.22, -uTime * 0.15));',
+      '    float n2 = brNoise(vWPos.xz * 0.33 - vec2(uTime * 0.35, uTime * 0.27));',
+      '    vec3 st = mix(vec3(0.07, 0.035, 0.2), vec3(0.17, 0.08, 0.40), n) * (0.3 + min(l, 0.8) * 0.9);',
+      '    st += vec3(0.45, 0.28, 0.95) * smoothstep(0.62, 0.8, n * 0.55 + n2 * 0.45) * 0.12;',
+      '    col = mix(col, st, 0.82);',
+      '  }',
+      '  col += vec3(0.55, 0.35, 1.0) * exp(-abs(dz) * 0.9) * 0.55;',
+      '}',
+      'if (uRed.w > 0.001) {',
+      '  float dr = zd(vWPos.xz, uRed.xy, uRed.z);',
+      '  if (dr < 0.0) {',
+      '    float st = step(0.5, fract((vWPos.x + vWPos.z) * 0.18 + uTime * 0.9));',
+      '    col = mix(col, vec3(1.0, 0.12, 0.08), uRed.w * (0.5 + 0.22 * st));',
+      '  }',
+      '  col += vec3(1.0, 0.25, 0.15) * exp(-abs(dr) * 0.8) * uRed.w * 1.3;',
+      '}',
+      'gl_FragColor.rgb = col;',
+      '#include <tonemapping_fragment>'].join('\n'));
+}
+function propMat(m, o) {
+  o = o || {};
+  m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
+  m.onBeforeCompile = sh => zonePatch(sh, o);
+  m.customProgramCacheKey = () => 'brz' + (o.grid ? 'g' : '') + (o.detail ? 'd' : '') + (o.sway ? 's' : '');
   return m;
 }
-// вода: мілина бірюзова, глибина синя, піна біля берега (за картою висот острова)
+function zoneMat(opts) {
+  opts = opts || {};
+  return propMat(new THREE.MeshLambertMaterial({ vertexColors: true, side: opts.side || THREE.FrontSide }), opts);
+}
+// вода: прозора мілина (видно дно), бірюза → синь із глибиною, рухома піна вздовж берега, відблиски; далеко — тане в обрії
 function waterMat(hTex, e) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: ZU.uTime, uH: { value: hTex }, uE: { value: e }, uZone: ZU.uZone, uZoneSq: ZU.uZoneSq },
+    uniforms: { uTime: ZU.uTime, uH: { value: hTex }, uE: { value: e }, uZone: ZU.uZone, uZoneSq: ZU.uZoneSq, uFog: ZU.uFog },
+    transparent: true,
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: [
-      'uniform float uTime; uniform sampler2D uH; uniform float uE; uniform vec4 uZone; uniform float uZoneSq; varying vec3 vW;',
+      'uniform float uTime; uniform sampler2D uH; uniform float uE; uniform vec4 uZone; uniform float uZoneSq; uniform vec3 uFog; varying vec3 vW;',
+      GLSL_NOISE,
       'void main(){',
       '  vec2 uv = (vW.xz + uE) / (2.0 * uE);',
-      '  float h = -6.0; if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) h = texture2D(uH, uv).r * 40.0 - 20.0;',
-      '  float d = clamp(-h / 4.5, 0.0, 1.0);',
-      '  vec3 c = mix(vec3(0.33, 0.86, 0.92), vec3(0.09, 0.42, 0.78), d);',
-      '  float w = sin(vW.x * 0.35 + uTime * 1.2) * sin(vW.z * 0.3 - uTime) * 0.5 + 0.5;',
-      '  c += vec3(0.06) * w;',
-      '  float foam = smoothstep(0.55, 0.0, -h) * (0.6 + 0.4 * sin(uTime * 2.2 - h * 9.0));',
-      '  c = mix(c, vec3(1.0), clamp(foam, 0.0, 1.0) * 0.8);',
+      '  float h = -4.0; if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) h = texture2D(uH, uv).r * 6.0 - 4.0;',
+      '  float sh = -h, depth = clamp(sh / 3.2, 0.0, 1.0);',
+      '  vec2 p = vW.xz;',
+      '  float n1 = brNoise(p * 0.3 + vec2(uTime * 0.32, uTime * 0.2)), n2 = brNoise(p * 0.85 - vec2(uTime * 0.28, -uTime * 0.36));',
+      '  float wv = n1 * 0.65 + n2 * 0.35;',
+      '  vec3 c = mix(vec3(0.10, 0.62, 0.62), vec3(0.035, 0.36, 0.62), smoothstep(0.0, 0.5, depth));',
+      '  c = mix(c, vec3(0.022, 0.2, 0.5), smoothstep(0.45, 1.0, depth));',
+      '  c += (wv - 0.5) * 0.07;',
+      '  c += vec3(0.22) * smoothstep(0.78, 0.9, brNoise(p * 1.1 + vec2(uTime * 0.7, -uTime * 0.5)) * (0.6 + 0.4 * n1)) * (0.25 + 0.75 * depth);',
+      '  float edge = smoothstep(0.26, 0.02, sh + (wv - 0.5) * 0.22);',
+      '  float band = smoothstep(0.34, 0.16, abs(fract(sh * 1.5 - uTime * 0.3 + wv * 0.6) - 0.5)) * smoothstep(1.25, 0.2, sh) * (0.35 + 0.65 * n2);',
+      '  float foam = clamp(edge + band * 0.6, 0.0, 1.0);',
+      '  c = mix(c, vec3(1.25), foam * 0.85);',
+      // під гострим кутом (вид від першої особи) вода майже непрозора, згори — видно дно на мілині
+      '  float graz = 1.0 - clamp((cameraPosition.y - vW.y) / max(length(cameraPosition - vW), 0.001), 0.0, 1.0);',
+      '  float a = max(mix(0.5, 0.97, smoothstep(0.0, 0.55, depth)), foam); a = max(a, 0.5 + 0.45 * graz * graz);',
       '  vec2 zq = abs(vW.xz - uZone.xy); float zdd = uZoneSq > 0.5 ? max(zq.x, zq.y) : length(vW.xz - uZone.xy);',
-      '  if (uZone.w > 0.5 && zdd > uZone.z) c = mix(c, vec3(0.38, 0.2, 0.72), 0.45);',
-      '  gl_FragColor = vec4(c, 1.0);',
+      '  if (uZone.w > 0.5 && zdd > uZone.z) { c = mix(c, vec3(0.16, 0.07, 0.42) * (0.7 + 0.6 * n1), 0.78); a = max(a, 0.9); }',
+      '  float far = smoothstep(260.0, 640.0, length(vW.xz - cameraPosition.xz));',
+      '  c = mix(c, uFog, far); a = max(a, far);',
+      '  gl_FragColor = vec4(c, a);',
+      '  #include <tonemapping_fragment>',
+      '  #include <encodings_fragment>',
       '}'].join('\n'),
   });
+}
+// небо: купол навколо камери — градієнт до обрію, сонце з ореолом, легкі хмари
+function makeSky() {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
+    uniforms: { uTime: ZU.uTime, uFog: ZU.uFog, uSun: ZU.uSun }, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
+    vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: [
+      'uniform float uTime; uniform vec3 uFog; uniform vec3 uSun; varying vec3 vD;',
+      GLSL_NOISE,
+      'float brFbm(vec2 p) { return brNoise(p) * 0.5 + brNoise(p * 2.03 + 7.1) * 0.27 + brNoise(p * 4.1 + 3.3) * 0.15 + brNoise(p * 8.3) * 0.08; }',
+      'void main(){',
+      '  vec3 d = normalize(vD); float y = d.y;',
+      '  vec3 c = mix(uFog, vec3(0.16, 0.42, 0.86), smoothstep(0.0, 0.3, y));',
+      '  c = mix(c, vec3(0.045, 0.2, 0.72), smoothstep(0.2, 0.9, y));',
+      '  float sd = max(dot(d, uSun), 0.0);',
+      '  c += vec3(1.0, 0.86, 0.55) * (pow(sd, 420.0) * 3.0 + pow(sd, 14.0) * 0.16);',
+      '  if (y > 0.0) {',
+      '    vec2 q = d.xz / (y + 0.14) * 0.9 + vec2(uTime * 0.006, uTime * 0.003);',
+      '    float cl = smoothstep(0.5, 0.74, brFbm(q)) * smoothstep(0.0, 0.16, y);',
+      '    c = mix(c, vec3(1.1) - 0.25 * smoothstep(0.6, 0.9, brFbm(q + 0.35)), cl * 0.92);',
+      '  }',
+      '  gl_FragColor = vec4(c, 1.0);',
+      '  #include <tonemapping_fragment>',
+      '  #include <encodings_fragment>',
+      '}'].join('\n'),
+  }));
+  m.renderOrder = -100; m.frustumCulled = false; m.scale.setScalar(380);
+  return m;
 }
 // стіна зони: прозорий циліндр з біжучими смугами
 function zoneWall(square) {
@@ -639,15 +721,23 @@ function makeRenderer(canvas, opts) {
   r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
   return r;
 }
-function lights(scene, size) {
+function lights(scene, size, mapSize) {
   const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x6b5a3a, 0.72); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff2d6, 1.2);
   sun.position.set(-0.55, 1, 0.35).multiplyScalar(size); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(mapSize || 2048, mapSize || 2048);
   const c = sun.shadow.camera; c.left = -size * 0.8; c.right = size * 0.8; c.top = size * 0.8; c.bottom = -size * 0.8; c.near = 1; c.far = size * 3.5;
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
   scene.add(sun); scene.add(sun.target);
   return { hemi, sun };
+}
+// сонце «дивиться» на ділянку (cx, cz) з пів-стороною half: тіні різкі там, де зараз дія (увесь острів у лобі, поле бою у фіналі)
+const SUN_DIR = new THREE.Vector3(-78, 152, 64).normalize();
+function focusSun(sun, cx, cz, half) {
+  sun.target.position.set(cx, 0, cz); sun.target.updateMatrixWorld();
+  sun.position.copy(SUN_DIR).multiplyScalar(half * 1.6 + 40).add(sun.target.position);
+  const c = sun.shadow.camera; c.left = -half; c.right = half; c.top = half; c.bottom = -half; c.near = 1; c.far = half * 3.2 + 120; c.updateProjectionMatrix();
+  ZU.uSun.value.copy(SUN_DIR);
 }
 function skyTex() {
   const c = document.createElement('canvas'); c.width = 2; c.height = 256; const x = c.getContext('2d');
@@ -656,8 +746,132 @@ function skyTex() {
   const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
 }
 
+// ══ острів (blender/br_island3.py → island3.glb + island_kit3.glb + island3.json; будинки й техніка — зі старого island_kit.glb) ══
+// Одна збірка для лобі, фіналу й сторінки фіналіста: рельєф, реквізит інстансами, вода, небо, дрібна «живність»
+// (вітряк крутиться, човни гойдаються, промінь маяка, жар вогнищ).
+function loadIsland(tick) {
+  const t = p => p.then(x => { if (tick) tick(); return x; });
+  return Promise.all([t(loadGLB('island3.glb')), t(loadJSON('island3.json')), t(loadGLB('island_kit.glb')), t(loadGLB('island_kit3.glb'))])
+    .then(([glb, js, k1, k2]) => ({ glb, js, kits: [k1, k2] }));
+}
+loadIsland.parts = 4;
+function glowTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+function buildIsland(scene, D, opts) {
+  opts = opts || {};
+  const js = D.js, shadows = opts.shadows !== false;
+  const I = { js, cell: js.cell || 10, half: js.half || 50, e: js.e, place: js.place, foot: js.foot || [], kinds: js.kinds || {}, poi: js.poi || {}, props: [], anim: [] };
+  ZU.uCell.value = I.cell; ZU.uHalf.value = I.half;
+  const H = I.hmap = { e: js.e, step: js.step, n: js.n, h: js.h };
+  I.ground = (x, z) => {
+    const fx = (x + H.e) / H.step, fz = (z + H.e) / H.step, n = H.n;
+    const i = Math.max(0, Math.min(n - 2, Math.floor(fx))), j = Math.max(0, Math.min(n - 2, Math.floor(fz)));
+    const tx = Math.max(0, Math.min(1, fx - i)), tz = Math.max(0, Math.min(1, fz - j));
+    const h = H.h, a = h[j * n + i], b = h[j * n + i + 1], c = h[(j + 1) * n + i], d = h[(j + 1) * n + i + 1];
+    return ((a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz) / 100;
+  };
+  if (opts.sun) ZU.uSun.value.copy(opts.sun.position).normalize();
+  scene.background = ZU.uFog.value;
+  scene.fog = new THREE.Fog(0, opts.fogNear || 300, opts.fogFar || 720); scene.fog.color = ZU.uFog.value;
+  // рельєф
+  const tMat = zoneMat({ grid: !!opts.grid, detail: true });
+  D.glb.scene.traverse(o => { if (o.isMesh) { o.material = tMat; o.receiveShadow = true; I.terrain = o; } });
+  scene.add(D.glb.scene);
+  // прототипи набору
+  const protos = I.protos = {}, sway = new Set(js.sway || []), own = {};
+  const ownMat = sw => own[sw] || (own[sw] = propMat(new THREE.MeshLambertMaterial({ vertexColors: true }), { sway: !!sw }));
+  for (const kit of D.kits) {
+    kit.scene.updateMatrixWorld(true);
+    kit.scene.traverse(o => {
+      if (!o.isMesh) return;
+      let n = o; while (n && !/^K_/.test(n.name)) n = n.parent;
+      if (!n) return;
+      const key = n.name.slice(2), local = new THREE.Matrix4().copy(n.matrixWorld).invert().multiply(o.matrixWorld);
+      let mat = o.material;
+      if (/^L_/.test(key)) mat = ownMat(sway.has(key) ? 1 : 0);
+      else if (!mat.userData.brz) {
+        mat.userData.brz = 1;
+        if (mat.map) mat.map.anisotropy = 4;
+        if ('roughness' in mat) { mat.roughness = Math.max(0.75, mat.roughness); mat.metalness = 0; }
+        propMat(mat, {});
+      }
+      (protos[key] = protos[key] || []).push({ geo: o.geometry, mat, local });
+    });
+  }
+  // розстановка — інстансами; рухомі (вітряк, човни) оновлюються щокадру
+  const byProto = {};
+  for (const p of js.place) (byProto[p[0]] = byProto[p[0]] || []).push(p);
+  const spin = js.spin || {}, bob = new Set(js.bob || []);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+  const rnd = (x, z, k) => { const t = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return t - Math.floor(t); };
+  for (const key in byProto) {
+    const parts = protos[key]; if (!parts) continue;
+    const list = byProto[key], tint = sway.has(key) || /^L_rock/.test(key), dyn = (key in spin) ? 'spin' : bob.has(key) ? 'bob' : null;
+    const small = /^L_(grass|flowers|lily|reed|mushrooms)/.test(key);
+    for (const part of parts) {
+      const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
+      list.forEach((p, i) => {
+        q.setFromAxisAngle(Y, p[4]); s.set(p[5], p[5], p[5]); v.set(p[1], p[2], p[3]);
+        m4.compose(v, q, s).multiply(part.local); im.setMatrixAt(i, m4);
+        if (tint) { const b = 0.84 + 0.3 * rnd(p[1], p[3], 1), w = (rnd(p[1], p[3], 2) - 0.5) * 0.16; im.setColorAt(i, col.setRGB(b * (1 + w), b, b * (1 - w))); }
+      });
+      im.castShadow = shadows && !small; im.receiveShadow = true; im.frustumCulled = false;   // межі інстансів three r128 не рахує — без цього острів «зникав» би при наближенні
+      if (dyn) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); I.anim.push({ im, list, local: part.local, dyn, speed: spin[key] || 0 }); }
+      scene.add(im); I.props.push(im);
+    }
+  }
+  // вода (карта висот → глибина; 8 біт на проміжок −4…+2 м: біля берега точність ~2 см)
+  const n = js.n, data = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) { data[i * 4] = Math.max(0, Math.min(255, Math.round(((js.h[i] / 100) + 4) / 6 * 255))); data[i * 4 + 3] = 255; }
+  const hTex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat); hTex.magFilter = THREE.LinearFilter; hTex.minFilter = THREE.LinearFilter; hTex.needsUpdate = true;
+  I.water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 1, 1), waterMat(hTex, js.e));
+  I.water.rotation.x = -Math.PI / 2; I.water.position.y = 0.05; I.water.renderOrder = -1; scene.add(I.water);
+  I.sky = makeSky(); scene.add(I.sky);
+  // промінь маяка й жар вогнищ
+  const glow = glowTex();
+  if (I.poi.light) {
+    const g = new THREE.Group(); g.position.set(I.poi.light[0], I.poi.light[1], I.poi.light[2]);
+    const cone = new THREE.CylinderGeometry(0.2, 3.6, 46, 18, 1, true); cone.translate(0, -23, 0); cone.rotateZ(Math.PI / 2);
+    const bm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec2 vUv; void main(){ float a = vUv.y * vUv.y * 0.3; gl_FragColor = vec4(vec3(1.0, 0.93, 0.7) * a, a); }' });
+    for (const r of [0, Math.PI]) { const b = new THREE.Mesh(cone, bm); b.rotation.set(0, r, -0.07); b.renderOrder = 4; g.add(b); }
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xfff0b0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); sp.scale.setScalar(5); g.add(sp);
+    scene.add(g); I.beam = g;
+  }
+  I.fires = (I.poi.fires || []).map((f, i) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xff9a3c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 }));
+    sp.position.set(f[0], f[1] + 0.7, f[2]); sp.userData.k = i * 1.7; scene.add(sp); return sp;
+  });
+  const m2 = new THREE.Matrix4(), q2 = new THREE.Quaternion(), e2 = new THREE.Euler();
+  I.step = (dt, camera) => {
+    const t = ZU.uTime.value;
+    if (camera) I.sky.position.copy(camera.position);
+    for (const A of I.anim) {
+      A.list.forEach((p, i) => {
+        s.set(p[5], p[5], p[5]);
+        if (A.dyn === 'spin') { q.setFromAxisAngle(Y, p[4]); v.set(p[1], p[2], p[3]); m4.compose(v, q, s).multiply(m2.makeRotationZ(t * A.speed)).multiply(A.local); }
+        else {
+          const ph = t * 1.25 + p[1] * 0.37 + p[3] * 0.21;
+          q.setFromAxisAngle(Y, p[4]); q.multiply(q2.setFromEuler(e2.set(Math.sin(ph) * 0.045, 0, Math.cos(ph * 0.8) * 0.06)));
+          v.set(p[1], p[2] + Math.sin(ph * 1.1) * 0.05, p[3]); m4.compose(v, q, s).multiply(A.local);
+        }
+        A.im.setMatrixAt(i, m4);
+      });
+      A.im.instanceMatrix.needsUpdate = true;
+    }
+    if (I.beam) I.beam.rotation.y = t * 0.45;
+    for (const f of I.fires) { const k = 2.4 + Math.sin(t * 9 + f.userData.k) * 0.3 + Math.sin(t * 23 + f.userData.k) * 0.15; f.scale.setScalar(k); }
+  };
+  return I;
+}
+
 window.BR3 = {
-  V, loadGLB, loadJSON, loadKit, hue, colorOf, cssOf, snd, sndInit, tintMat, zoneMat, waterMat, zoneWall, ZU,
-  Crowd, Ragdoll, Debris, Fx, Labels, makeRenderer, lights, skyTex, rndDir, C, PARTS, ZERO,
+  V, loadGLB, loadJSON, loadKit, loadIsland, buildIsland, hue, colorOf, cssOf, snd, sndInit, tintMat, zoneMat, propMat, waterMat, makeSky, zoneWall, ZU,
+  Crowd, Ragdoll, Debris, Fx, Labels, makeRenderer, lights, focusSun, skyTex, rndDir, C, PARTS, ZERO,
 };
 })();

@@ -10,7 +10,8 @@
 
 const RL_COLS = 'ABCDEFGHIJ';
 const RL_N = 10;                        // 10×10 клітинок
-const RL_CELL = 10;                     // світових одиниць на клітинку
+const RL_CELL = 16;                     // світових одиниць на клітинку (острів 160×160, blender/br_island3.py)
+const RL_HALF = RL_N * RL_CELL / 2;      // пів-сторони поля
 const RL_SAVE_KEY = 'royaleState';
 const RL_MIN_RADIUS = 0.5;
 const RL_SHRINK_K = 0.62, RL_SHRINK_B = 0.3;
@@ -112,13 +113,13 @@ function rlEnsureDom() {
 }
 
 // ══════════════════════════ 3D-ОСТРІВ (MOBA-подача) ══════════════════════════
-// Острів зібрано в Blender (blender/br_island2.blend → models/br/island2.glb + island_kit.glb + island2.json):
-// рельєф із вершинними кольорами, дерева/будинки/табір — інстансами набору. Бійці — анімований мультяшний солдат
+// Острів зібрано в Blender (blender/br_island3.py → models/br/island3.glb + island_kit3.glb + island3.json, будинки й техніка —
+// зі старого island_kit.glb): рельєф із вершинними кольорами, дерева/будинки/табір — інстансами набору (BR3.buildIsland). Бійці — анімований мультяшний солдат
 // (models/br/soldier.glb: Idle, Run, Death, Wave…), під ногами — кольорове коло гравця, над головою — нік і смужка.
 // Камера — зверху під кутом, як у MOBA: колесо — зум, тягнути мишею — рух, мінімапа зліва внизу.
 const RV = { ready: false, loading: null, vis: new Map(), t: 0, last: 0, raf: 0, cam: { x: 0, z: 2, zoom: 1, tx: 0, tz: 2, tzoom: 1, focus: null, fp: null },
   plane: null, missiles: [], zoneAnim: null, redK: 0, redTarget: 0, red: null, drag: null };
-const RL_SOLDIER_S = 1.15;
+const RL_SOLDIER_S = 1.7;                // на великому острові бійці «мультяшно» більші — щоб читались на стрімі
 function rlGround(x, z) {
   const H = RV.hmap; if (!H) return 0;
   const fx = (x + H.e) / H.step, fz = (z + H.e) / H.step, n = H.n;
@@ -155,68 +156,26 @@ function rl3dInit() {
   if (RV.ready) return Promise.resolve(true);
   if (RV.loading) return RV.loading;
   if (typeof THREE === 'undefined' || !window.BR3 || !THREE.SkeletonUtils) return Promise.resolve(false);
-  RV.loading = Promise.all([BR3.loadKit(), BR3.loadGLB('island2.glb'), BR3.loadGLB('island_kit.glb'), BR3.loadJSON('island2.json'), BR3.loadGLB('soldier.glb')]).then(([kit, glb, kitg, js, sold]) => {
+  RV.loading = Promise.all([BR3.loadKit(), BR3.loadIsland(), BR3.loadGLB('soldier.glb')]).then(([kit, isl, sold]) => {
     const host = rlDom.stage;
     const cv = document.createElement('canvas'); cv.className = 'rl-cv'; host.insertBefore(cv, host.firstChild);
     const R = BR3.makeRenderer(cv, { dpr: 1.5 });
     R.toneMappingExposure = 0.95;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x2a8fd0);
-    scene.fog = new THREE.Fog(0x63b7e6, 190, 420);
-    const camera = new THREE.PerspectiveCamera(32, 1, 1, 1000);
-    const L = BR3.lights(scene, 95);
-    L.hemi.intensity = 0.55; L.sun.intensity = 1.2; L.sun.color.set(0xfff0d0); L.sun.position.set(-48, 95, 40);
-    RV.hmap = { e: js.e, step: js.step, n: js.n, h: js.h };
-    RV.foot = js.foot || [];
-    // рельєф: вершинні кольори + шторм/червона зона/сітка
-    const tMat = BR3.zoneMat({ grid: true });
-    glb.scene.traverse(o => { if (o.isMesh) { o.material = tMat; o.receiveShadow = true; RV.terrain = o; } });
-    scene.add(glb.scene);
-    // набір: прототипи → інстанси
-    const protos = {};
-    kitg.scene.updateMatrixWorld(true);
-    kitg.scene.traverse(o => {
-      if (!o.isMesh) return;
-      let n = o; while (n && !/^K_/.test(n.name)) n = n.parent;
-      if (!n) return;
-      const key = n.name.slice(2);
-      const local = new THREE.Matrix4().copy(n.matrixWorld).invert().multiply(o.matrixWorld);
-      (protos[key] = protos[key] || []).push({ geo: o.geometry, mat: o.material, local });
-    });
-    RV.protos = protos; RV.place = js.place;   // фінал б'ється прямо на острові — йому потрібні моделі й розстановка
-    const byProto = {};
-    for (const p of js.place) (byProto[p[0]] = byProto[p[0]] || []).push(p);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-    RV.props = [];
-    for (const key in byProto) {
-      const parts = protos[key]; if (!parts) continue;
-      const list = byProto[key];
-      for (const part of parts) {
-        const mat = part.mat;
-        if (mat && mat.map) mat.map.anisotropy = 4;
-        if (mat && 'roughness' in mat) { mat.roughness = Math.max(0.75, mat.roughness); mat.metalness = 0; }
-        const im = new THREE.InstancedMesh(part.geo, mat, list.length);
-        list.forEach((p, i) => {
-          q.setFromAxisAngle(Y, p[4]); s.set(p[5], p[5], p[5]); v.set(p[1], p[2], p[3]);
-          m4.compose(v, q, s).multiply(part.local); im.setMatrixAt(i, m4);
-        });
-        im.castShadow = true; im.receiveShadow = true;
-        scene.add(im); RV.props.push(im);
-      }
-    }
-    // вода
-    const n = js.n, data = new Uint8Array(n * n * 4);
-    for (let i = 0; i < n * n; i++) { const vv = Math.max(0, Math.min(255, Math.round(((js.h[i] / 100) + 20) / 40 * 255))); data[i * 4] = vv; data[i * 4 + 3] = 255; }
-    const hTex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat); hTex.magFilter = THREE.LinearFilter; hTex.minFilter = THREE.LinearFilter; hTex.needsUpdate = true;
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200, 1, 1), BR3.waterMat(hTex, js.e));
-    water.rotation.x = -Math.PI / 2; water.position.y = 0.05; scene.add(water);
+    const camera = new THREE.PerspectiveCamera(32, 1, 1, 1600);
+    const L = BR3.lights(scene, 150, 4096);
+    L.hemi.intensity = 0.55; L.sun.intensity = 1.2; L.sun.color.set(0xfff0d0); BR3.focusSun(L.sun, 0, 0, 122);
+    // острів: рельєф (сітка, шторм, червона зона), реквізит інстансами, вода, небо — спільна збірка з brcore.js
+    const I = BR3.buildIsland(scene, isl, { grid: true, sun: L.sun, fogNear: 330, fogFar: 780 });
+    // фінал б'ється прямо на острові — йому потрібні моделі, розстановка й типи колайдерів
+    RV.isl = I; RV.hmap = I.hmap; RV.foot = I.foot; RV.terrain = I.terrain; RV.protos = I.protos; RV.place = I.place; RV.props = I.props; RV.kinds = I.kinds;
     RV.wall = BR3.zoneWall(true); RV.wall.visible = false; scene.add(RV.wall);
     // солдат-шаблон
     RV.soldier = sold; RV.clips = {}; sold.animations.forEach(a => RV.clips[a.name] = a);
     RV.chuteGeo = kit.geo.Chute; RV.crownGeo = kit.geo.Crown;
     RV.chuteMat = BR3.tintMat({ side: THREE.DoubleSide }); RV.crownMat = BR3.tintMat();
     // кола під ногами
-    RV.rings = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.2, 2.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: rlRingTex(), transparent: true, depthWrite: false, toneMapped: false }), 800);
+    RV.rings = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.2, 3.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: rlRingTex(), transparent: true, depthWrite: false, toneMapped: false }), 800);
     for (let i = 0; i < 800; i++) RV.rings.setColorAt(i, new THREE.Color(1, 1, 1));   // до count=0: r128 створює instanceColor під поточний count
     RV.rings.count = 0; RV.rings.frustumCulled = false; RV.rings.renderOrder = 2; RV.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(RV.rings);
@@ -232,7 +191,7 @@ function rl3dInit() {
     host.addEventListener('mouseleave', () => { rlUnhover(); RV.drag = null; });
     host.addEventListener('mousedown', e => { if (e.target === RV.cv || e.target.classList.contains('br-labels')) RV.drag = { x: e.clientX, y: e.clientY, cx: RV.cam.tx, cz: RV.cam.tz, moved: false }; });
     window.addEventListener('mouseup', () => { RV.drag = null; });
-    host.addEventListener('wheel', e => { e.preventDefault(); RV.cam.tzoom = Math.max(0.28, Math.min(1, RV.cam.tzoom * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
+    host.addEventListener('wheel', e => { e.preventDefault(); RV.cam.tzoom = Math.max(0.17, Math.min(1, RV.cam.tzoom * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
     window.addEventListener('resize', rlResize3d);
     rlResize3d();
     rlSnapMinimap();
@@ -254,13 +213,13 @@ function rlResize3d() {
   const yTop = 0.95, yBot = -1 + 2 * (dockPx * 0.55 + 6) / h, yMid = (yTop + yBot) / 2;
   const span = (hz) => { rlCamPose(0, hz, 1, pos, look); cam.position.copy(pos); cam.lookAt(look); cam.updateMatrixWorld(true);
     let y0 = 9, y1 = -9, xm = 0;
-    for (const [x, z] of [[-57, -56], [57, -56], [-57, 57], [57, 57]]) { p.set(x, 1, z).project(cam); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); xm = Math.max(xm, Math.abs(p.x)); }
+    for (const [x, z] of [[-RL_HALF - 8, -RL_HALF - 7], [RL_HALF + 8, -RL_HALF - 7], [-RL_HALF - 8, RL_HALF + 8], [RL_HALF + 8, RL_HALF + 8]]) { p.set(x, 1, z).project(cam); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); xm = Math.max(xm, Math.abs(p.x)); }
     return { y0, y1, xm }; };
-  let lo = 40, hi = 600, homeZ = 2;
+  let lo = 40, hi = 1000, homeZ = 2;
   for (let it = 0; it < 30; it++) {
     const D = (lo + hi) / 2; RV.Dfit = D;
     // зсув погляду так, щоб середина острова припала на середину вільної зони
-    let a = -40, b = 60;
+    let a = -70, b = 100;
     for (let k = 0; k < 22; k++) { const m = (a + b) / 2, S = span(m); if ((S.y0 + S.y1) / 2 < yMid) a = m; else b = m; }
     const hz = (a + b) / 2, S = span(hz);
     if (S.xm <= 0.96 && S.y1 <= yTop && S.y0 >= yBot) { hi = D; homeZ = hz; } else lo = D;
@@ -285,7 +244,7 @@ function rlKick() { if (!RV.raf && RV.ready) { RV.last = performance.now(); RV.r
 const _rlV = new THREE.Vector3(), _rlV2 = new THREE.Vector3(), _rlP = { x: 0, y: 0, z: 0 };
 const RL_PITCH = 0.98;   // ~56° вниз
 function rlCamPose(cx, cz, zoom, out, look) {
-  const D = (RV.Dfit || 140) * zoom;
+  const D = (RV.Dfit || 230) * zoom;
   look.set(cx, 1, cz);
   out.set(cx, 1 + Math.sin(RL_PITCH) * D, cz + Math.cos(RL_PITCH) * D);
   return D;
@@ -293,8 +252,8 @@ function rlCamPose(cx, cz, zoom, out, look) {
 function rlCamera(dt) {
   const C = RV.cam, k = Math.min(1, dt * 5);
   const F = C.focus ? RV.vis.get(C.focus) : null;
-  if (F) { C.tx = F.x; C.tz = F.z + 1; C.tzoom = 0.3; }
-  const lim = 55 * (1 - C.tzoom) + 4;
+  if (F) { C.tx = F.x; C.tz = F.z + 1; C.tzoom = 0.2; }
+  const lim = (RL_HALF + 5) * (1 - C.tzoom) + 4;
   C.tx = Math.max(-lim, Math.min(lim, C.tx)); C.tz = Math.max(-lim, Math.min(Math.max(lim + 6, (RV.homeZ == null ? 2 : RV.homeZ) + 1), C.tz));
   C.x += (C.tx - C.x) * k; C.z += (C.tz - C.z) * k; C.zoom += (C.tzoom - C.zoom) * k;
   const pos = _rlV, look = _rlV2;
@@ -400,6 +359,7 @@ const _rlTmp = new THREE.Vector3(), _rlM4 = new THREE.Matrix4(), _rlQ = new THRE
 function rlStep3d(dt) {
   const t = RV.t;
   BR3.ZU.uTime.value = t;
+  RV.isl.step(dt, RV.camera);
   // зона
   const Z = RV.zoneAnim;
   let zc = null;
@@ -506,7 +466,7 @@ function rlDrawLabels() {
   c.lineJoin = 'round';
   for (let i = 0; i < RL_N; i++) {
     const x = rlWX(i), z = rlWZ(i);
-    for (const [px, pz, s] of [[x, -52.5, RL_COLS[i]], [x, 52.5, RL_COLS[i]], [-52.5, z, String(i + 1)], [52.5, z, String(i + 1)]]) {
+    for (const [px, pz, s] of [[x, -RL_HALF - 3, RL_COLS[i]], [x, RL_HALF + 3, RL_COLS[i]], [-RL_HALF - 3, z, String(i + 1)], [RL_HALF + 3, z, String(i + 1)]]) {
       if (!Lb.project(cam, _rlV.set(px, Math.max(0.6, rlGround(px, pz)) + 0.4, pz), P)) continue;
       c.lineWidth = 4; c.strokeStyle = 'rgba(10,20,30,0.55)'; c.strokeText(s, P.x, P.y); c.fillStyle = 'rgba(255,255,255,0.92)'; c.fillText(s, P.x, P.y);
     }
@@ -545,6 +505,7 @@ function rlDrawLabels() {
 }
 
 // ── мінімапа (знімок острова згори + сітка, зона, гравці, рамка камери) ──
+const RL_MM = 2 * (RL_HALF + 13);       // сторона знімка мінімапи у світових одиницях
 function rlMinimapInit(host) {
   let mm = document.getElementById('rl-minimap');
   if (!mm) {
@@ -556,7 +517,7 @@ function rlMinimapInit(host) {
   const go = e => {
     const r = RV.mm.cv.getBoundingClientRect();
     const u = (e.clientX - r.left) / r.width, w = (e.clientY - r.top) / r.height;
-    RV.cam.tx = (u - 0.5) * 120; RV.cam.tz = (w - 0.5) * 120; if (RV.cam.tzoom > 0.55) RV.cam.tzoom = 0.5; RV.cam.focus = null;
+    RV.cam.tx = (u - 0.5) * RL_MM; RV.cam.tz = (w - 0.5) * RL_MM; if (RV.cam.tzoom > 0.45) RV.cam.tzoom = 0.4; RV.cam.focus = null;
   };
   RV.mm.cv.addEventListener('mousedown', e => { RV.mm.down = true; go(e); });
   RV.mm.cv.addEventListener('mousemove', e => { if (RV.mm.down) go(e); });
@@ -564,9 +525,9 @@ function rlMinimapInit(host) {
   mm.querySelector('.rl-mm-home').onclick = () => { RV.cam.tx = 0; RV.cam.tz = RV.homeZ == null ? 2 : RV.homeZ; RV.cam.tzoom = 1; RV.cam.focus = null; };
 }
 function rlSnapMinimap() {
-  // один кадр згори ортокамерою → картинка мінімапи (120×120 од.)
-  const S = 256, cam = new THREE.OrthographicCamera(-60, 60, 60, -60, 1, 300);
-  cam.position.set(0, 150, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0);
+  // один кадр згори ортокамерою → картинка мінімапи (RL_MM × RL_MM од.)
+  const S = 384, M = RL_MM / 2, cam = new THREE.OrthographicCamera(-M, M, M, -M, 1, 400);
+  cam.position.set(0, 200, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0);
   const g = BR3.ZU.uGrid.value; BR3.ZU.uGrid.value = 0;
   const old = { w: RV.R.domElement.width, h: RV.R.domElement.height }, fog = RV.scene.fog; RV.scene.fog = null;
   RV.R.setSize(S, S, false); RV.R.render(RV.scene, cam);
@@ -580,14 +541,14 @@ function rlDrawMinimap() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   if (cv.width !== size * dpr) { cv.width = cv.height = size * dpr; }
   const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const W = size, k = W / 120, toX = wx => (wx + 60) * k, toY = wz => (wz + 60) * k;
+  const W = size, k = W / RL_MM, toX = wx => (wx + RL_MM / 2) * k, toY = wz => (wz + RL_MM / 2) * k;
   x.clearRect(0, 0, W, W);
   if (M.img) x.drawImage(M.img, 0, 0, W, W);
   // сітка
   x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 1;
-  for (let i = 0; i <= RL_N; i++) { const p = toX(-50 + i * 10); x.beginPath(); x.moveTo(p, toY(-50)); x.lineTo(p, toY(50)); x.stroke(); x.beginPath(); x.moveTo(toX(-50), p); x.lineTo(toX(50), p); x.stroke(); }
+  for (let i = 0; i <= RL_N; i++) { const p = toX(-RL_HALF + i * RL_CELL); x.beginPath(); x.moveTo(p, toY(-RL_HALF)); x.lineTo(p, toY(RL_HALF)); x.stroke(); x.beginPath(); x.moveTo(toX(-RL_HALF), p); x.lineTo(toX(RL_HALF), p); x.stroke(); }
   x.font = '700 9px Manrope, sans-serif'; x.fillStyle = 'rgba(255,255,255,0.85)'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  for (let i = 0; i < RL_N; i++) { x.fillText(RL_COLS[i], toX(rlWX(i)), toY(-54.5)); x.fillText(String(i + 1), toX(-55), toY(rlWZ(i))); }
+  for (let i = 0; i < RL_N; i++) { x.fillText(RL_COLS[i], toX(rlWX(i)), toY(-RL_HALF - 6)); x.fillText(String(i + 1), toX(-RL_HALF - 6.5), toY(rlWZ(i))); }
   // зона
   const zc = RV.zc;
   if (zc) { const h = zc.radius * RL_CELL; x.strokeStyle = '#b48cff'; x.lineWidth = 2; x.strokeRect(toX(rlWX(zc.cx) - h), toY(rlWZ(zc.cy) - h), 2 * h * k, 2 * h * k); }
@@ -613,7 +574,7 @@ function rlMouseMove(e) {
   if (RV.drag) {
     const D = RV.drag, dx = e.clientX - D.x, dy = e.clientY - D.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) D.moved = true;
-    const k = 0.16 * RV.cam.zoom * (1100 / Math.max(600, RV.w));
+    const k = 0.26 * RV.cam.zoom * (1100 / Math.max(600, RV.w));
     RV.cam.tx = D.cx - dx * k; RV.cam.tz = D.cz - dy * k * 1.25; RV.cam.focus = null;
     return;
   }
@@ -622,7 +583,7 @@ function rlMouseMove(e) {
   _rlRay.setFromCamera(_rlM, RV.camera);
   const hit = _rlRay.intersectObject(RV.terrain, false)[0];
   if (!hit) { rlUnhover(); return; }
-  const c = Math.floor((hit.point.x + 50) / RL_CELL), rr = Math.floor((hit.point.z + 50) / RL_CELL);
+  const c = Math.floor((hit.point.x + RL_HALF) / RL_CELL), rr = Math.floor((hit.point.z + RL_HALF) / RL_CELL);
   if (c < 0 || rr < 0 || c >= RL_N || rr >= RL_N) { rlUnhover(); return; }
   rlHoverCell(c, rr, true);
 }

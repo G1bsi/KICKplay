@@ -81,17 +81,27 @@
   try { const l = JSON.parse(localStorage.getItem(LS_CFG) || 'null'); if (l) CFG = norm(l); } catch (e) {}
   let HIST = [];
   try { HIST = JSON.parse(localStorage.getItem(LS_HIST) || '[]') || []; } catch (e) { HIST = []; }
-  function saveLocal() { try { localStorage.setItem(LS_CFG, JSON.stringify(CFG)); } catch (e) {} }
+  // час останнього збереження: після оновлення сайту сервер починає з порожнього стану — тоді (або якщо на сервері старіша
+  // копія) панель сама повертає йому свої налаштування; якщо на сервері новіша (зберегли з іншого компʼютера) — бере її
+  const LS_TS = 'kpWheelCfgTs';
+  let localTs = 0; try { localTs = +localStorage.getItem(LS_TS) || 0; } catch (e) {}
+  function saveLocal(ts) { try { localStorage.setItem(LS_CFG, JSON.stringify(CFG)); if (ts) { localTs = ts; localStorage.setItem(LS_TS, String(ts)); } } catch (e) {} }
+  function adopt(j) {
+    const sTs = +j.ts || 0; let hasLocal = false; try { hasLocal = !!localStorage.getItem(LS_CFG); } catch (e) {}
+    if (j.config && sTs >= localTs) { CFG = norm(j.config); saveLocal(sTs); return true; }
+    if (hasLocal) saveServer(localTs || Date.now());
+    return false;
+  }
   function saveHist() { try { localStorage.setItem(LS_HIST, JSON.stringify(HIST.slice(0, 50))); } catch (e) {} }
-  function saveServer() {
-    saveLocal();
-    return fetch('/api/wheel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: CFG }) }).catch(() => {});
+  function saveServer(ts) {
+    ts = ts || Date.now(); saveLocal(ts);
+    return fetch('/api/wheel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: CFG, ts }) }).catch(() => {});
   }
 
   // ── реєстрація режиму (лише якщо сервер дозволяє цьому каналу) ──
   fetch('/api/wheel', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
     if (!j || !j.enabled) return;
-    if (j.config) { CFG = norm(j.config); saveLocal(); }
+    adopt(j);
     if (typeof GAME_MODES !== 'undefined' && !GAME_MODES.find(m => m.id === 'wheel')) {
       GAME_MODES.push({ id: 'wheel', icon: '🎡', label: 'Колесо стрима', group: 'other' });
       if (typeof window.kpBuildModeTiles === 'function') window.kpBuildModeTiles();
@@ -734,7 +744,7 @@
     if (document.fonts && document.fonts.load) document.fonts.load('800 40px Unbounded').then(() => { if (dom.ov.classList.contains('visible') && R && R.idx < 0 && !R.cat && !W.spinning && !fontOk) { fontOk = true; if (T3) { T3.hubLabel.material.map.dispose(); T3.hubLabel.material.map = hubTex(); } newRound(); } }).catch(() => {});
     // підтягнути свіжі налаштування з сервера (інший компʼютер міг їх змінити)
     fetch('/api/wheel', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
-      if (j && j.config && !W.spinning && R && R.idx < 0 && !R.cat && JSON.stringify(norm(j.config)) !== JSON.stringify(CFG)) { CFG = norm(j.config); saveLocal(); newRound(); }
+      if (j && j.enabled && !W.spinning && R && R.idx < 0 && !R.cat) { const was = JSON.stringify(CFG); if (adopt(j) && JSON.stringify(CFG) !== was) newRound(); }
     }).catch(() => {});
   };
   window.__wh = { get T3() { return T3; }, get W() { return W; }, get R() { return R; } };   // для перевірок у превʼю

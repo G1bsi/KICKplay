@@ -27,7 +27,20 @@
   // Поки «інших» режимів немає (колесо вимкнене для каналу), вкладок не видно.
   let modeTab = null, lastMode = null, gridRO = null;
   const groupOf = m => (m && m.group === 'other') ? 'other' : 'raffle';
-  function setModeTab(tab) { if (tab === modeTab) return; modeTab = tab; buildModeTiles(); }
+  // вкладка одразу вмикає режим зі свого списку (той, що був вибраний у ній востаннє, або перший доступний): інакше активним
+  // лишався режим сусідньої вкладки, і СТАРТ на «Другое» запускав розіграш («Нет участников») замість колеса
+  const tabMode = {};
+  function setModeTab(tab) {
+    if (tab === modeTab) return;
+    const cur = typeof gameMode !== 'undefined' ? GAME_MODES.find(x => x.id === gameMode) : null;
+    if (cur) tabMode[groupOf(cur)] = cur.id;
+    modeTab = tab;
+    if (!cur || groupOf(cur) !== tab) {
+      const pick = GAME_MODES.find(m => m.id === tabMode[tab] && !m.off && groupOf(m) === tab) || GAME_MODES.find(m => groupOf(m) === tab && !m.off);
+      if (pick && typeof setGameMode === 'function') setGameMode(pick.id);
+    }
+    buildModeTiles();
+  }
   function buildModeTiles() {
     const grid = $('mode-grid');
     if (!grid || typeof GAME_MODES === 'undefined') return;

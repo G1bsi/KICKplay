@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Unbounded:wght@600;800;900&display=swap">
 <link rel="stylesheet" href="/assets/tokens.css">
 <link rel="stylesheet" href="/assets/br/br-final.css?v=20261204b">
-<link rel="stylesheet" href="/assets/play.css?v=20261204d">
+<link rel="stylesheet" href="/assets/play.css?v=20261208a">
 </head>
 <body>
 
@@ -66,9 +66,14 @@
   <div id="p-count" class="p-count"></div>
   <div id="p-hud" class="p-hud"><div class="p-hpbar"><i id="p-hpfill"></i></div><span id="p-hptext">100</span></div>
   <div id="p-spec" class="p-spec hidden">Тебя выбили — смотришь бой</div>
-  <div class="p-cross" id="p-cross"><i></i><i></i><i></i><i></i></div>
+  <div class="p-cross" id="p-cross"><i></i><i></i><i></i><i></i><u></u></div>
   <div class="p-hitm" id="p-hitm"><i></i><i></i><i></i><i></i></div>
   <div class="p-dmg" id="p-dmg"></div>
+  <div class="p-low"></div>
+  <div class="p-hurtw"><div class="p-hurt" id="p-hurt"><i></i></div></div>
+  <canvas class="p-radar" id="p-radar"></canvas>
+  <div class="p-zonewarn" id="p-zonewarn">ТЫ ВНЕ ЗОНЫ — БЕГИ В КРУГ</div>
+  <div class="p-killb" id="p-killb"></div>
   <div class="p-sens" id="p-sens"></div>
   <button type="button" class="p-lock" id="p-lock"><b>Кликни, чтобы играть</b><span>мышь — обзор · Esc — отпустить курсор</span></button>
   <div id="p-touch" class="p-touch">
@@ -83,14 +88,14 @@
 
 <!-- ── Фіналу немає / закінчився ── -->
 <main id="scr-off" class="p-screen hidden">
-  <div class="p-card"><div class="p-label">Финал сейчас не идёт</div><div id="p-off-t" class="p-hint">Ссылка появится в чате, когда начнётся финал Батл Рояля.</div></div>
+  <div class="p-card"><div class="p-label">Финал сейчас не идёт</div><div id="p-off-t" class="p-hint">Ссылка появится в чате, когда начнётся финал Батл Рояля.</div><button type="button" id="p-off-btn" class="p-btn hidden" onclick="location.reload()">Играть здесь</button></div>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="/assets/vendor/GLTFLoader.js"></script>
 <script src="/assets/vendor/SkeletonUtils.js"></script>
 <script src="/assets/kpsfx.js"></script>
-<script src="/assets/br/brcore.js?v=20261204a"></script>
-<script src="/assets/play.js?v=20261204g"></script>
+<script src="/assets/br/brcore.js?v=20261208a"></script>
+<script src="/assets/play.js?v=20261208a"></script>
 </body>
 </html>

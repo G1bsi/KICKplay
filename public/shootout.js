@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════
    shootout.js — ФІНАЛ Батл Рояля: перестрілка прямо на острові лобі, у місці, де закінчилась зона.
    Та сама сцена й рендерер, що й у лобі (RV): лобійних бійців ховаємо, фіналісти стартують там, де стояли.
-   Укриття — будинки, контейнери, скелі, стовбури дерев острова (колайдери з island2.json + межі моделей),
+   Укриття — будинки, контейнери, скелі, стовбури дерев острова (колайдери з island3.json + межі моделей),
    плюс розкидані ящики (розлітаються на дошки) й вибухові бочки. Вода й круті схили — непрохідні.
    Відлік → бій: черги, гранати, ragdoll, кругла зона, що стискається. Останнє вбивство — сповільнене,
    далі заставка чемпіона. Після «Готово» лобі повертається як було, переможець стоїть там, де виграв.
@@ -191,13 +191,13 @@ function buildBoxes() {
   G.boxes = [];
   const TREE = /^(T_tree|Tree1|pine|Palm)/, SOLID = /^(house01|farmHouse|WaterHouse|BerrHouse|th|T_struct|T_container|Tent|T_watertank|T_tank|T_car|Tower2|Cylinder)/,
     LOW = /^(T_sack|T_barrier|T_boxes|T_pallet|T_crate|T_barrel|T_tires)/, ROCK = /^Rock/;
-  const v = new THREE.Vector3();
+  const KIND = RV.kinds || {};   // власні моделі острова: тип колайдера приходить з island3.json (kinds)
   for (const p of RV.place) {
     const [key, x, y, z, rot, s] = p;
     if (areaD(x, z) > AR + 8) continue;
-    const gy = ground(x, z);
-    if (TREE.test(key)) { G.boxes.push({ t: 'wall', x, z, w: 0.8, d: 0.8, h: gy + 3.2, dead: false, hp: 1e9 }); continue; }
-    const t = SOLID.test(key) ? 'wall' : LOW.test(key) ? 'low' : ROCK.test(key) ? 'rock' : null;
+    const gy = ground(x, z), kd = KIND[key];
+    if (kd === 'tree' || TREE.test(key)) { G.boxes.push({ t: 'wall', x, z, w: 0.8, d: 0.8, h: gy + 3.2, dead: false, hp: 1e9 }); continue; }
+    const t = kd || (SOLID.test(key) ? 'wall' : LOW.test(key) ? 'low' : ROCK.test(key) ? 'rock' : null);
     if (!t) continue;
     const b = protoBox(key), c = Math.cos(rot), sn = Math.sin(rot);
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
@@ -358,8 +358,9 @@ function setup(finalists, opts) {
   dropInst(W.crateInst); dropInst(W.barrelInst);
   CX = opts.center ? opts.center.x : 0; CZ = opts.center ? opts.center.z : 0;
   // центр — на суші й подалі від краю острова
-  for (let k = 0; k < 40 && (ground(CX, CZ) < 0.6 || Math.hypot(CX, CZ) > 46); k++) { CX *= 0.9; CZ *= 0.9; }
+  for (let k = 0; k < 40 && (ground(CX, CZ) < 0.6 || Math.hypot(CX, CZ) > RL_HALF - 8); k++) { CX *= 0.9; CZ *= 0.9; }
   lobbyHide(true);
+  if (RV.L) BR3.focusSun(RV.L.sun, CX, CZ, 48);   // різкі тіні на полі бою (у лобі тінь накриває весь острів)
   G = { t: 0, phase: 'intro', fighters: [], nades: [], boxes: null, onWinner: opts.onWinner || null, winner: null, cam: { mode: 'intro', focus: null, manual: false, sw: 0, pos: V3(), look: V3(), ready: false },
     zone: null, zoneNext: 0, zoneStage: 0, slow: 1, slowT: 0, speed: 1, feed: [], killcam: null, fightT: 0, crates: [], barrels: [] };
   $('sf-speed-v').textContent = '×1'; G.firstBlood = false; G.annT = 0; G.rosterT = 0; $('sf-announce').classList.remove('show');
@@ -412,6 +413,7 @@ function loop() {
   const now = performance.now(); let rdt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   const dt = rdt * G.slow * G.speed;
   step(dt, rdt);
+  if (RV.isl) RV.isl.step(rdt, W.camera);   // небо за камерою, вітряк, човни
   W.R.render(W.scene, W.camera);   // полотно лобі
   drawLabels();
   raf = requestAnimationFrame(loop);
@@ -1121,6 +1123,7 @@ function stop() {
     if (W.labels) W.labels.begin();
   }
   lobbyHide(false);
+  if (RV.L) BR3.focusSun(RV.L.sun, 0, 0, 122);
   // переможець у лобі стоїть там, де виграв
   if (w && typeof RV !== 'undefined' && RV.vis) { const v = RV.vis.get(w.nick); if (v) { v.x = v.tx = w.x; v.z = v.tz = w.z; v.y = rlStand(w.x, w.z); } }
   if (G && G.onWinner && !G.winner) { const cb = G.onWinner; G.onWinner = null; G = null; try { cb(null); } catch (e) {} return; }
@@ -1159,7 +1162,10 @@ function mpConnect() {
 function mpFighterList() { return G.fighters.map((f, i) => ({ nick: f.nick, idx: i, col: '#' + f.col.getHexString(), hp: Math.round(f.hp) })); }
 function mpRoster() { if (G) mpSend({ t: 'roster', phase: G.phase === 'lobby' ? 'wait' : G.phase === 'outro' ? 'end' : 'fight', finalists: mpFighterList() }); }
 function mpMap() {
-  G.mapMsg = { t: 'map', cx: CX, cz: CZ, ar: AR, crates: G.crates.map(c => [+c.x.toFixed(2), +c.y.toFixed(2), +c.z.toFixed(2), +c.rot.toFixed(3), c.s]), finalists: mpFighterList() };
+  const r2 = v => Math.round(v * 100) / 100;
+  G.mapMsg = { t: 'map', cx: CX, cz: CZ, ar: AR,
+    bx: (G.boxes || []).filter(b => !b.dead).map(b => [r2(b.x), r2(b.z), r2(b.w), r2(b.d), b.t === 'crate' ? b.id : -1]),   // перешкоди — гравець рахує зіткнення в себе так само
+    crates: G.crates.map(c => [+c.x.toFixed(2), +c.y.toFixed(2), +c.z.toFixed(2), +c.rot.toFixed(3), c.s]), finalists: mpFighterList() };
   mpSend(G.mapMsg);
 }
 // постріл / подія — у найближчий state (гравці малюють трасери й вибухи в себе)
