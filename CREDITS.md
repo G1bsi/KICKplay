@@ -34,5 +34,21 @@
 ### Батл Рояль — острів 3 (`public/models/br/island3.glb`, `island_kit3.glb`, `fpgun.glb`)
 
 Рельєф, дерева, маяк, вітряк, причал, човни, табір, камʼяне коло, гвинтівка від першої особи та інші моделі `L_*` — власні,
-згенеровані скриптами `blender/br_island3.py`, `blender/br_island3_place.py`, `blender/br_fpgun.py`. Будинки, техніка, скелі й міст —
-із набору `island_kit.glb` (автори вище).
+згенеровані скриптами `blender/br_island3.py`, `blender/br_island3_place.py`, `blender/br_fpgun.py`. Будинки села (фахверк, камʼяні,
+сарай, ратуша) — теж власні. Техніка бази, намети й міст — із набору `island_kit.glb` (автори вище).
+
+### Батл Рояль — текстури й скани Poly Haven (`public/models/br/tex/*`, `public/models/br/island_kitph.glb`)
+
+Усе з [Poly Haven](https://polyhaven.com), ліцензія [CC0](https://creativecommons.org/publicdomain/zero/1.0/) (вказувати авторів не обовʼязково —
+записано для порядку). Текстури зведені до «множника деталей» поверх власної палітри (`tools/br_textures.py`), моделі спрощені й
+перефарбовані в сірий камінь (`blender/br_phkit.py`).
+
+- Текстури рельєфу: `leafy_grass`, `forrest_ground_01`, `rock_face_03`, `coast_sand_01`, `brown_mud_dry`, `snow_02`.
+- Текстури поверхонь: `brown_planks_03`, `bark_brown_02`, `rustic_stone_wall`, `white_plaster_rough_01`, `rusty_metal_02`,
+  `clay_roof_tiles`, `denim_fabric`, `thatch_roof_angled`, `cliff_side`.
+- Атлас листя (`leaves.webp`): гілки з `island_tree_02`, вайї з `fern_02`; хвоя й пальмове листя — намальовані скриптом.
+- Моделі (каміння, пень, граната): `boulder_01`, `namaqualand_boulder_04`, `rock_07`, `rock_09`, `stone_01`, `rock_face_02`,
+  `tree_stump_01`, `stick_grenade`.
+  (`stick_grenade` лишилась у наборі, але в грі більше не показується: граната тепер власна модель — `BR3.nadeModel()` у `public/br/brcore.js`.)
+
+Звуки бою й атмосфери (`public/sfx/br-*.mp3`) — згенеровані в ElevenLabs.

@@ -5,6 +5,10 @@
    Кімнати: у кожного стрімера своя (id каналу). Хост потрапляє в кімнату за своєю сесією
    (hostRoom(req)), гравець — за ?c=<канал> у посиланні з чату.
 
+   Ключ фіналу: на кожен фінал хост вигадує новий ключ (roster.key), посилання для гравців —
+   /play?c=<канал>&k=<ключ>. Щойно ключ змінився, усі, хто сидить за старим посиланням, отримують
+   { t: 'stale' } і відʼєднуються, а старі token-и згоряють: зайти в новий фінал старим посиланням не можна.
+
    Ролі:
      host   — панель стрімера (сесійна кука; у моці — без неї).
      player — публічний. Привʼязується до ніка КОДОМ У ЧАТІ Kick: сторінка показує 4 цифри,
@@ -27,7 +31,7 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
     id = String(id || 'main').toLowerCase();
     let r = rooms.get(id);
     if (!r) {
-      r = { id, pending: new Map(), tokens: new Map(), bound: new Map(), hosts: new Set(), lastMap: null, lastRoster: null, finalists: new Set() };
+      r = { id, key: null, pending: new Map(), tokens: new Map(), bound: new Map(), hosts: new Set(), lastMap: null, lastRoster: null, finalists: new Set() };
       rooms.set(id, r);
     }
     return r;
@@ -55,6 +59,23 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
     return null;
   }
   const isFinalist = (r, nick) => r.finalists.has(String(nick).toLowerCase());
+  const KEY_RE = /^[a-z0-9]{4,16}$/;
+  function keyOf(req) { try { const k = String(new URL(req.url, 'http://x').searchParams.get('k') || '').toLowerCase(); return KEY_RE.test(k) ? k : ''; } catch { return ''; } }
+  // посилання від минулого фіналу: кажемо сторінці й закриваємо сокет (4004 — сторінка не перепідключається)
+  function stale(ws) {
+    if (ws._code) ws._code = null;
+    ws._nickKey = null;
+    send(ws, { t: 'stale' });
+    try { ws.close(4004, 'stale link'); } catch { /* ок */ }
+  }
+  // новий фінал → новий ключ: старі привʼязки, коди й token-и більше не діють
+  function rotateKey(r, key) {
+    r.key = key; r.tokens.clear();
+    for (const [c, p] of r.pending) if (!p.ws || p.ws._k !== key) { r.pending.delete(c); if (p.ws) stale(p.ws); }
+    let kicked = false;
+    for (const [nk, b] of r.bound) if (!b.ws || b.ws._k !== key) { r.bound.delete(nk); kicked = true; if (b.ws) stale(b.ws); }
+    if (kicked) toHosts(r, { t: 'left', nick: '', list: boundList(r) });
+  }
 
   function bindPlayer(r, ws, nick, token) {
     const key = String(nick).toLowerCase();
@@ -110,7 +131,8 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
           send(ws, { t: 'hosted', room: r.id, list: boundList(r) });
           return;
         }
-        const r = room(playerRoom(req)); ws._role = 'player'; ws._room = r;
+        const r = room(playerRoom(req)); ws._role = 'player'; ws._room = r; ws._k = keyOf(req);
+        if (r.key && ws._k !== r.key) { stale(ws); return; }   // посилання від іншого (минулого) фіналу
         if (typeof m.token === 'string' && r.tokens.has(m.token) && isFinalist(r, r.tokens.get(m.token))) {
           bindPlayer(r, ws, r.tokens.get(m.token), m.token);   // повторний вхід без коду
           return;
@@ -127,6 +149,8 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
       if (ws._role === 'host') {
         if (m.t === 'roster') {
           // склад фіналу: хто може привʼязатись; тих, хто вже не у фіналі, — відʼєднуємо
+          if (typeof m.key === 'string' && KEY_RE.test(m.key) && m.key !== r.key) rotateKey(r, m.key);
+          delete m.key;   // ключ гравцям не розсилаємо — він у них у посиланні
           r.lastRoster = m;
           r.finalists = new Set((m.finalists || []).map(f => String(f.nick || f).toLowerCase()));
           if (m.phase === 'off') { r.lastMap = null; }

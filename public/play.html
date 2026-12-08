@@ -8,10 +8,10 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2353fc18'/%3E%3Cpath d='M36 8 16 38h12l-4 18 24-32H34l6-16z' fill='%230a0a0c'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Unbounded:wght@600;800;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Unbounded:wght@600;800;900&family=Oswald:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/assets/tokens.css">
-<link rel="stylesheet" href="/assets/br/br-final.css?v=20261204b">
-<link rel="stylesheet" href="/assets/play.css?v=20261208a">
+<link rel="stylesheet" href="/assets/br/br-final.css?v=20261209f">
+<link rel="stylesheet" href="/assets/play.css?v=20261209f">
 </head>
 <body>
 
@@ -39,10 +39,15 @@
     <div id="p-nick" class="p-nick">—</div>
     <div id="p-wait-st" class="p-wait"><span class="p-spin"></span> ждём, пока стример нажмёт «СТАРТ»…</div>
     <div id="p-load" class="p-load"><i id="p-load-bar"></i><span id="p-load-t">загружаем остров…</span></div>
-    <div class="p-keys">
-      <div><b>WASD</b> — бег</div><div><b>Мышь</b> — обзор</div><div><b>ЛКМ</b> — огонь</div><div><b>ПКМ / G</b> — граната</div>
-      <div><b>Ctrl / C</b> — присесть</div><div><b>R</b> — перезарядка</div>
-      <div class="p-keys-m">Вид от первого лица. Колесо мыши — чувствительность. На телефоне: левый стик — бег, тяни справа — обзор, кнопка — огонь</div>
+    <div class="p-keys p-keys-d">
+      <div><b>WASD</b> — бег</div><div><b>Shift</b> — спринт</div><div><b>Пробел</b> — прыжок</div><div><b>Ctrl / C</b> — присесть</div>
+      <div><b>ЛКМ</b> — огонь</div><div><b>ПКМ</b> — прицел</div><div><b>R</b> — перезарядка</div><div><b>G / Q</b> — граната</div>
+      <div class="p-keys-m">Вид от первого лица. Колесо мыши — чувствительность. Шаги и выстрелы слышно с той стороны, где противник — играй в наушниках.</div>
+    </div>
+    <div class="p-keys p-keys-t">
+      <div><b>Слева</b> — джойстик: бег</div><div><b>До упора вперёд</b> — спринт</div>
+      <div><b>Справа</b> — веди пальцем: обзор</div><div><b>Красная кнопка</b> — огонь</div>
+      <div class="p-keys-m">Держи телефон горизонтально. Навёл прицел на врага — оружие стреляет само; пальцем на красной кнопке можно стрелять и вести прицел сразу. Рядом — прицел, прыжок, присесть, перезарядка и граната. Чувствительность и автоогонь — в ⚙ слева вверху.</div>
     </div>
   </div>
 </main>
@@ -54,14 +59,16 @@
     <div class="sf-roster sf-roster-l" id="pl-roster-l"></div>
     <div class="sf-core">
       <div class="sf-core-alive"><b id="p-alive">0</b><span>в живых</span></div>
-      <div class="sf-core-zone"><svg viewBox="0 0 44 44" aria-hidden="true"><circle class="sf-zr-bg" cx="22" cy="22" r="18"/><circle class="sf-zr-fg" id="pl-zone-ring" cx="22" cy="22" r="18"/></svg><b id="pl-zone-t">—</b></div>
-      <div class="sf-core-k" id="pl-zone-l">зона</div>
+      <div class="sf-core-zone"><b id="pl-zone-t">—</b><span id="pl-zone-l">зона</span></div>
+      <div class="sf-zbar"><i id="pl-zone-ring"></i></div>
     </div>
     <div class="sf-roster sf-roster-r" id="pl-roster-r"></div>
   </div>
   <div class="sf-feed p-feed" id="pl-feed"></div>
   <div class="sf-announce" id="pl-ann"><div class="sf-ann-k" id="pl-ann-k"></div><div class="sf-ann-n" id="pl-ann-n"></div></div>
-  <div class="p-ammo" id="p-ammo"><b id="p-ammo-n">10</b><span>/ 10</span><em id="p-reload">ПЕРЕЗАРЯДКА</em></div>
+  <div class="p-ammo" id="p-ammo"><b id="p-ammo-n">30</b><span>/ 30</span><em id="p-reload">ПЕРЕЗАРЯДКА</em></div>
+  <div class="p-nadehud" id="p-nadehud"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V4h6v3M10 4V2h4M12 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/></svg><span>G</span></div>
+  <div class="p-adsv"></div>
   <div class="p-kills hidden"><b id="p-kills">0</b></div>
   <div id="p-count" class="p-count"></div>
   <div id="p-hud" class="p-hud"><div class="p-hpbar"><i id="p-hpfill"></i></div><span id="p-hptext">100</span></div>
@@ -77,12 +84,22 @@
   <div class="p-sens" id="p-sens"></div>
   <button type="button" class="p-lock" id="p-lock"><b>Кликни, чтобы играть</b><span>мышь — обзор · Esc — отпустить курсор</span></button>
   <div id="p-touch" class="p-touch">
+    <div class="p-stickhint" id="p-stickhint"><i></i></div>
     <div class="p-stick" id="p-stick-l"><i></i></div>
-    <button type="button" class="p-fire" id="p-fire">ОГОНЬ</button>
-    <button type="button" class="p-crouch" id="p-crouch">ПРИСЕСТЬ</button>
-    <button type="button" class="p-reload" id="p-reloadb">R</button>
-    <button type="button" class="p-nade" id="p-nade">💣</button>
+    <button type="button" class="p-tb p-fire" id="p-fire" aria-label="Огонь"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    <button type="button" class="p-tb p-adsb" id="p-ads" aria-label="Прицел"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7v7M7 10.5h7M15.5 15.5 21 21"/></svg></button>
+    <button type="button" class="p-tb p-jump" id="p-jump" aria-label="Прыжок"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12l6-6 6 6M6 19l6-6 6 6"/></svg></button>
+    <button type="button" class="p-tb p-crouch" id="p-crouch" aria-label="Присесть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l6 6 6-6M6 12l6 6 6-6"/></svg></button>
+    <button type="button" class="p-tb p-reload" id="p-reloadb" aria-label="Перезарядка"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5"/></svg></button>
+    <button type="button" class="p-tb p-nade" id="p-nade" aria-label="Граната"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V4h6v3M10 4V2h4M12 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/></svg></button>
+    <button type="button" class="p-tb p-tu p-tset" id="p-tset" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h10M18 17h2"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg></button>
+    <button type="button" class="p-tb p-tu p-tfs" id="p-tfs" aria-label="Полный экран"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    <div class="p-tpanel hidden" id="p-tpanel">
+      <div class="p-tp-row"><span>Чувствительность</span><button type="button" id="p-ts-m" aria-label="Меньше">−</button><b id="p-ts-v">100%</b><button type="button" id="p-ts-p" aria-label="Больше">+</button></div>
+      <div class="p-tp-row"><span>Автоогонь</span><button type="button" class="p-tp-tg" id="p-taf">вкл</button></div>
+    </div>
   </div>
+  <div class="p-rotate" id="p-rotate"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><b>Поверни телефон</b><span>играть удобнее горизонтально</span></div>
   <div id="p-end" class="p-end hidden"></div>
 </div>
 
@@ -95,7 +112,7 @@
 <script src="/assets/vendor/GLTFLoader.js"></script>
 <script src="/assets/vendor/SkeletonUtils.js"></script>
 <script src="/assets/kpsfx.js"></script>
-<script src="/assets/br/brcore.js?v=20261208a"></script>
-<script src="/assets/play.js?v=20261208a"></script>
+<script src="/assets/br/brcore.js?v=20261209f"></script>
+<script src="/assets/play.js?v=20261209f"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@
 # Координати в цьому файлі — Blender (x — схід, y — північ, z — вгору). У гру йде three: (x, z, −y).
 import bpy, bmesh, math, os, json, random, sys
 from mathutils import Vector, Matrix, Euler
+from mathutils.kdtree import KDTree
 
 ROOT = r'D:\KICKplay-main'
 OUT = os.path.join(ROOT, 'public', 'models', 'br')
@@ -37,63 +38,157 @@ P = {k: lin(v) for k, v in dict(
     metal='#5c6570', dmetal='#3a414a', lmetal='#8f9aa6', black='#22252b', rope='#c9b07a', canvas='#d8cfa8', khaki='#8f9a5a',
     flame='#ff7a1e', flame2='#ffd23c', ember='#e0401c', water='#3f8fd0', sand='#e6c98a').items()}
 
+# ── текстури: клас поверхні за кольором палітри; у грі колір вершини множиться на «деталь» (tools/br_textures.py) ──
+TEXT = dict(flat=1.0, wood=1.6, bark=1.2, stone=2.6, rock=3.2, plaster=3.0, metal=2.0, roof=2.4, fabric=1.0, thatch=2.0, grass=2.0, leaf=1.0)   # клас → розмір плитки, м
+CLS = {}
+for _k in ('wood', 'dwood', 'lwood', 'plank'): CLS[_k] = 'wood'
+for _k in ('stone', 'dstone', 'lstone'): CLS[_k] = 'stone'
+for _k in ('white', 'cream', 'red', 'dred', 'orange', 'yellow', 'gold', 'teal', 'blue', 'navy', 'sky', 'pink', 'purple', 'soil', 'lsoil', 'sand'): CLS[_k] = 'plaster'
+for _k in ('metal', 'dmetal', 'lmetal', 'black'): CLS[_k] = 'metal'
+for _k in ('canvas', 'khaki', 'rope'): CLS[_k] = 'fabric'
+for _k in ('leaf', 'dleaf', 'lleaf', 'olive', 'moss'): CLS[_k] = 'grass'
+for _k in ('glass', 'flame', 'flame2', 'ember', 'water'): CLS[_k] = 'flat'
+CLS['bark'] = 'bark'; CLS['hay'] = 'thatch'
+_PN = [(k, Vector(v)) for k, v in P.items()]; _tc = {}
+def tex_of(c):
+    """клас текстури за найближчим кольором палітри (відтінок важить більше за яскравість)"""
+    key = (round(c[0], 3), round(c[1], 3), round(c[2], 3))
+    if key in _tc: return _tc[key]
+    v = Vector(c[:3]); L = max(1e-4, v.length); best = None; bd = 1e9
+    for k, p in _PN:
+        d = (v / L - p / max(1e-4, p.length)).length + abs(L - p.length) * 0.35
+        if d < bd: bd = d; best = k
+    _tc[key] = CLS[best]; return _tc[key]
+def _box_uv(pts, T):
+    """UV грані: проекція вздовж головної осі нормалі (у локальних осях обʼєкта); на стінах v — угору"""
+    n = Vector((0, 0, 0))
+    for i in range(len(pts)):
+        a = pts[i]; b = pts[(i + 1) % len(pts)]; n += Vector(((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y)))
+    ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+    if az >= ax and az >= ay: return [(q.x / T, q.y / T) for q in pts]
+    if ax >= ay: return [(q.y / T, q.z / T) for q in pts]
+    return [(q.x / T, q.z / T) for q in pts]
+
 # ── збирач геометрії ──────────────────────────────────────────
 class Geo:
-    def __init__(s): s.v = []; s.f = []; s.c = []; s.sm = []
-    def add(s, verts, faces, col, M=None, smooth=False, jit=0.05):
+    def __init__(s): s.v = []; s.f = []; s.c = []; s.sm = []; s.t = []; s.uv = []
+    def add(s, verts, faces, col, M=None, smooth=False, jit=0.05, tex=None, uvs=None):
         b = len(s.v)
-        for p in verts: s.v.append((M @ Vector(p)) if M is not None else Vector(p))
+        if M is not None:
+            loc, q, _sc = M.decompose(); Ri = q.to_matrix().inverted()
+            wp = [M @ Vector(p) for p in verts]; lp = [Ri @ (p - loc) for p in wp]
+        else:
+            wp = [Vector(p) for p in verts]; lp = wp
+        s.v.extend(wp)
         for i, f in enumerate(faces):
             s.f.append([b + k for k in f])
             c = col(i) if callable(col) else col
+            t = tex or tex_of(c)
+            s.t.append(t)
+            s.uv.append(list(uvs[i]) if uvs is not None and uvs[i] is not None else _box_uv([lp[k] for k in f], TEXT[t]))
             if jit: c = shade(c, 1 + (RNG.random() - 0.5) * 2 * jit)
             s.c.append(c); s.sm.append(smooth)
     def obj(s, name, coll):
         me = bpy.data.meshes.new(name)
-        me.from_pydata([tuple(p) for p in s.v], [], s.f); me.validate(); me.update()
-        bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
-        ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
+        me.from_pydata([tuple(p) for p in s.v], [], s.f); me.update()
+        ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER'); uvl = me.uv_layers.new(name='UVMap')
+        used = []
+        for t in s.t:
+            if t not in used: used.append(t)
+        for t in used: me.materials.append(mat_of(t))
         for poly in me.polygons:
-            c = s.c[poly.index] if poly.index < len(s.c) else (1, 1, 1)
-            for li in poly.loop_indices: ca.data[li].color = (c[0], c[1], c[2], 1.0)
-            poly.use_smooth = bool(s.sm[poly.index]) if poly.index < len(s.sm) else False
+            i = poly.index; c = s.c[i]; f = s.f[i]; uvm = {f[k]: s.uv[i][k] for k in range(len(f))}
+            for li in poly.loop_indices:
+                ca.data[li].color = (c[0], c[1], c[2], 1.0); uvl.data[li].uv = uvm[me.loops[li].vertex_index]
+            poly.use_smooth = bool(s.sm[i]); poly.material_index = used.index(s.t[i])
         me.color_attributes.active_color = ca
         try: me.color_attributes.render_color_index = 0
         except Exception: pass
-        me.materials.append(MAT)
+        # нормалі назовні — окремо для кожного шматка (картки листя не чіпаємо: вони двобічні)
+        bm = bmesh.new(); bm.from_mesh(me)
+        li_leaf = used.index('leaf') if 'leaf' in used else -1
+        # пласкі острівці (кришки циліндрів, торці) recalc перевертає навмання → їх орієнтуємо від сусідньої геометрії
+        bm.normal_update(); bm.verts.ensure_lookup_table(); seen = set(); flat = []; solid = []; shells = []
+        for f0 in bm.faces:
+            if f0.index in seen or f0.material_index == li_leaf: continue
+            isl = []; st = [f0]; seen.add(f0.index)
+            while st:
+                f = st.pop(); isl.append(f)
+                for v in f.verts:
+                    for g2 in v.link_faces:
+                        if g2.index not in seen and g2.material_index != li_leaf: seen.add(g2.index); st.append(g2)
+            n0 = isl[0].normal
+            if all(abs(f.normal.dot(n0)) > 0.999 for f in isl): flat.append(isl)
+            else: solid.extend(isl); shells.append(isl)
+        bmesh.ops.recalc_face_normals(bm, faces=solid); bm.normal_update()
+        for isl in shells:                                                  # замкнений шматок: знак об'єму надійніший за recalc (той помиляється на тонких дошках)
+            if any(len(e.link_faces) != 2 for f in isl for e in f.edges): continue
+            c = sum((f.calc_center_median() for f in isl), Vector()) / len(isl); vol = 0.0
+            for f in isl:
+                vv = [v.co - c for v in f.verts]
+                for k in range(1, len(vv) - 1): vol += vv[0].dot(vv[k].cross(vv[k + 1]))
+            if vol < 0:
+                for f in isl: f.normal_flip()
+        bm.normal_update()
+        kd = KDTree(len(bm.verts))
+        for v in bm.verts: kd.insert(v.co, v.index)
+        kd.balance()
+        for isl in flat:
+            vs = {v.index for f in isl for v in f.verts}; n0 = isl[0].normal.copy()
+            c = sum((bm.verts[i].co for i in vs), Vector()) / len(vs); acc = 0.0
+            for i in vs:
+                for (_co, j, _d) in kd.find_range(bm.verts[i].co, 1e-4):
+                    if j in vs: continue
+                    for g2 in bm.verts[j].link_faces: acc += (g2.calc_center_median() - c).dot(n0)
+            if acc > 1e-6:
+                for f in isl: f.normal_flip()
+        bm.to_mesh(me); bm.free()
         o = bpy.data.objects.new(name, me); coll.objects.link(o); return o
+MATS = {}
+def mat_of(t):
+    if t not in MATS:
+        m = bpy.data.materials.new('BR_' + t); m.use_nodes = True
+        b = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); a = m.node_tree.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'Col'
+        m.node_tree.links.new(a.outputs['Color'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = 0.85; b.inputs['Metallic'].default_value = 0.0
+        if t == 'leaf': m.use_backface_culling = False
+        MATS[t] = m
+    return MATS[t]
 
 def TR(pos=(0, 0, 0), rot=(0, 0, 0), scl=(1, 1, 1)):
     if isinstance(scl, (int, float)): scl = (scl, scl, scl)
     if isinstance(rot, (int, float)): rot = (0, 0, rot)
     return Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4() @ Matrix.Diagonal((scl[0], scl[1], scl[2], 1.0))
 
-def box(g, size, pos, col, rot=(0, 0, 0), M=None, jit=0.05):
+def box(g, size, pos, col, rot=(0, 0, 0), M=None, jit=0.05, tex=None):
     """коробка size з центром у pos"""
     x, y, z = size[0] / 2, size[1] / 2, size[2] / 2
     V = [(-x, -y, -z), (x, -y, -z), (x, y, -z), (-x, y, -z), (-x, -y, z), (x, -y, z), (x, y, z), (-x, y, z)]
     F = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
-    m = TR(pos, rot); g.add(V, F, col, (M @ m) if M is not None else m, jit=jit)
-def cyl(g, r0, r1, h, pos, col, n=12, rot=(0, 0, 0), M=None, smooth=True, top=None, phase=0.0, jit=0.04):
+    m = TR(pos, rot); g.add(V, F, col, (M @ m) if M is not None else m, jit=jit, tex=tex)
+def cyl(g, r0, r1, h, pos, col, n=12, rot=(0, 0, 0), M=None, smooth=True, top=None, phase=0.0, jit=0.04, tex=None):
     """зрізаний конус уздовж +z від pos (центр основи); r1=0 — конус; top — колір верхньої кришки"""
     V = []; F = []; cols = []
+    c0 = col(0) if callable(col) else col; tc = tex or tex_of(c0); T = TEXT[tc]
+    rep = max(1, round(math.tau * max(r0, r1) / T)); vh = h / T
     for k in range(n):
         a = phase + k / n * math.tau; V.append((r0 * math.cos(a), r0 * math.sin(a), 0))
     if r1 > 1e-6:
         for k in range(n):
             a = phase + k / n * math.tau; V.append((r1 * math.cos(a), r1 * math.sin(a), h))
         side = [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)]
+        uvs = [[(k / n * rep, 0), ((k + 1) / n * rep, 0), ((k + 1) / n * rep, vh), (k / n * rep, vh)] for k in range(n)]
     else:
         V.append((0, 0, h)); side = [(k, (k + 1) % n, n) for k in range(n)]
+        uvs = [[(k / n * rep, 0), ((k + 1) / n * rep, 0), ((k + 0.5) / n * rep, vh)] for k in range(n)]
     m = TR(pos, rot); m = (M @ m) if M is not None else m
-    g.add(V, side, col, m, smooth=smooth, jit=jit)
+    g.add(V, side, col, m, smooth=smooth, jit=jit, tex=tex, uvs=uvs)
     # кришки — окремими вершинами (щоб ребро лишалось гострим)
     cap = [(r0 * math.cos(phase + k / n * math.tau), r0 * math.sin(phase + k / n * math.tau), 0) for k in range(n)]
-    g.add(cap, [tuple(reversed(range(n)))], col if not callable(col) else col(0), m, jit=jit)
+    g.add(cap, [tuple(reversed(range(n)))], c0, m, jit=jit, tex=tex)
     if r1 > 1e-6:
         cap = [(r1 * math.cos(phase + k / n * math.tau), r1 * math.sin(phase + k / n * math.tau), h) for k in range(n)]
-        g.add(cap, [tuple(range(n))], top if top is not None else (col if not callable(col) else col(0)), m, jit=jit)
-def beam(g, p0, p1, t, col, M=None, t2=None, jit=0.05):
+        g.add(cap, [tuple(range(n))], top if top is not None else c0, m, jit=jit, tex=tex)
+def beam(g, p0, p1, t, col, M=None, t2=None, jit=0.05, tex=None):
     """брус перерізом t×t2 між двома точками"""
     p0 = Vector(p0); p1 = Vector(p1); d = p1 - p0; L = d.length
     if L < 1e-6: return
@@ -102,8 +197,8 @@ def beam(g, p0, p1, t, col, M=None, t2=None, jit=0.05):
     x, y, z = t / 2, (t2 or t) / 2, L / 2
     V = [(-x, -y, -z), (x, -y, -z), (x, y, -z), (-x, y, -z), (-x, -y, z), (x, -y, z), (x, y, z), (-x, y, z)]
     F = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
-    g.add(V, F, col, (M @ m) if M is not None else m, jit=jit)
-def ico(g, r, pos, col, scl=(1, 1, 1), sub=1, M=None, smooth=False, jitter=0.0, rot=(0, 0, 0), jit=0.07):
+    g.add(V, F, col, (M @ m) if M is not None else m, jit=jit, tex=tex)
+def ico(g, r, pos, col, scl=(1, 1, 1), sub=1, M=None, smooth=False, jitter=0.0, rot=(0, 0, 0), jit=0.07, tex=None):
     bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r)
     V = [];
     for v in bm.verts:
@@ -111,30 +206,62 @@ def ico(g, r, pos, col, scl=(1, 1, 1), sub=1, M=None, smooth=False, jitter=0.0, 
         if jitter: p *= 1 + (RNG.random() - 0.5) * 2 * jitter
         V.append(tuple(p))
     F = [tuple(v.index for v in f.verts) for f in bm.faces]; bm.free()
-    m = TR(pos, rot, scl); g.add(V, F, col, (M @ m) if M is not None else m, smooth=smooth, jit=jit)
-def prism(g, w, d, h, pos, col, rot=(0, 0, 0), M=None, ends=None, jit=0.05):
+    if tex is None and not callable(col) and tex_of(col) == 'stone': tex = 'rock'      # брила — скеля, а не мурована стіна
+    m = TR(pos, rot, scl); g.add(V, F, col, (M @ m) if M is not None else m, smooth=smooth, jit=jit, tex=tex)
+def prism(g, w, d, h, pos, col, rot=(0, 0, 0), M=None, ends=None, jit=0.05, tex=None):
     """двосхилий дах: гребінь уздовж y, ширина w (x), довжина d (y), висота h; pos — центр основи"""
     x, y = w / 2, d / 2
     V = [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0), (0, -y, h), (0, y, h)]
     m = TR(pos, rot); m = (M @ m) if M is not None else m
-    g.add(V, [(0, 3, 2, 1), (0, 4, 5, 3), (1, 2, 5, 4)], col, m, jit=jit)
+    if tex is None:
+        tc = tex_of(col); tex = 'wood' if tc == 'wood' else 'thatch' if tc == 'thatch' else 'fabric' if tc == 'fabric' else 'roof'
+    T = TEXT[tex]; sl = math.hypot(x, h) / T
+    uvs = [None, [(-y / T, 0), (-y / T, sl), (y / T, sl), (y / T, 0)], [(-y / T, 0), (y / T, 0), (y / T, sl), (-y / T, sl)]]   # схили: u — вздовж гребеня, v — від карниза вгору
+    g.add(V, [(0, 3, 2, 1), (0, 4, 5, 3), (1, 2, 5, 4)], col, m, jit=jit, tex=tex, uvs=uvs)
     g.add(V, [(0, 1, 4), (2, 3, 5)], ends if ends is not None else col, m, jit=jit)
-def loft(g, rings, col, M=None, smooth=False, caps=True, jit=0.05):
+def loft(g, rings, col, M=None, smooth=False, caps=True, jit=0.05, tex=None):
     """rings — список кілець (однакова кількість точок); col(i_ring, i_edge) або колір"""
     K = len(rings[0]); V = [p for r in rings for p in r]; F = []; cols = []
     for i in range(len(rings) - 1):
         for k in range(K):
             F.append((i * K + k, i * K + (k + 1) % K, (i + 1) * K + (k + 1) % K, (i + 1) * K + k)); cols.append((i, k))
-    g.add(V, F, (lambda n: col(*cols[n])) if callable(col) else col, M, smooth=smooth, jit=jit)
+    g.add(V, F, (lambda n: col(*cols[n])) if callable(col) else col, M, smooth=smooth, jit=jit, tex=tex)
     if caps:
         c0 = col(0, 0) if callable(col) else col
-        g.add(rings[0], [tuple(range(K))], c0, M, jit=jit); g.add(rings[-1], [tuple(reversed(range(K)))], c0, M, jit=jit)
-def tri(g, a, b, c, th, col, M=None, jit=0.04):
+        g.add(rings[0], [tuple(range(K))], c0, M, jit=jit, tex=tex); g.add(rings[-1], [tuple(reversed(range(K)))], c0, M, jit=jit, tex=tex)
+def tri(g, a, b, c, th, col, M=None, jit=0.04, tex=None):
     """тонка трикутна пластина (вітрило, прапор)"""
     a = Vector(a); b = Vector(b); c = Vector(c); n = (b - a).cross(c - a).normalized() * (th / 2)
     V = [a - n, b - n, c - n, a + n, b + n, c + n]
-    g.add([tuple(p) for p in V], [(0, 2, 1), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)], col, M, jit=jit)
+    g.add([tuple(p) for p in V], [(0, 2, 1), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)], col, M, jit=jit, tex=tex)
 def ringc(n, r, z=0.0, ph=0.0): return [(r * math.cos(ph + k / n * math.tau), r * math.sin(ph + k / n * math.tau), z) for k in range(n)]
+# картка з гілкою (атлас leaves.webp, 2×2): 0 — листяна гілка, 1 — хвойна лапа, 2 — пальмовий лист, 3 — папороть.
+# Гілка в плитці росте знизу-з-центру вгору: основа картки — base, кінець — tip. cross — друга картка навхрест (обʼєм з усіх боків).
+TILE = {0: (0.0, 0.5), 1: (0.5, 0.5), 2: (0.0, 0.0), 3: (0.5, 0.0)}
+def card(g, base, tip, width, tile, col, cross=True, segs=1, droop=0.0, side=None, jit=0.1):
+    base = Vector(base); tip = Vector(tip); d = tip - base; L = d.length
+    if L < 1e-6: return
+    dn = d / L
+    w = Vector(side) if side is not None else dn.cross(Vector((0, 0, 1)))
+    if w.length < 0.05: w = dn.cross(Vector((1, 0, 0)))
+    w.normalize(); u0, v0 = TILE[tile]; e = 0.006
+    for wv in ([w, dn.cross(w).normalized()] if cross else [w]):
+        V = []; F = []; UV = []
+        for i in range(segs + 1):
+            t = i / segs; p = base + d * t + Vector((0, 0, -droop * L * t * t))
+            V.append(tuple(p - wv * width / 2)); V.append(tuple(p + wv * width / 2))
+        for i in range(segs):
+            F.append((2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2)); t0 = i / segs; t1 = (i + 1) / segs
+            UV.append([(u0 + e, v0 + e + t0 * (0.5 - 2 * e)), (u0 + 0.5 - e, v0 + e + t0 * (0.5 - 2 * e)), (u0 + 0.5 - e, v0 + e + t1 * (0.5 - 2 * e)), (u0 + e, v0 + e + t1 * (0.5 - 2 * e))])
+        g.add(V, F, col, None, smooth=True, jit=jit, tex='leaf', uvs=UV)
+def crown(g, c, R, n, cols, tile=0, zs=0.85, size=1.0, zmin=-0.35):
+    """крона: n гілок-карток від центру назовні (рівномірно по сфері, більше вгору)"""
+    c = Vector(c)
+    for k in range(n):
+        z = 1 - (1 - zmin) * (k + 0.5) / n; ph = k * 2.39996 + RNG.random() * 0.6
+        r = math.sqrt(max(0.0, 1 - z * z)); d = Vector((r * math.cos(ph), r * math.sin(ph), z * zs)).normalized()
+        L = R * (0.95 + RNG.random() * 0.3) * size
+        card(g, c + d * R * 0.1, c + d * (R * 0.1 + L), L * 0.98, tile, cols[int(RNG.random() * len(cols))])
 
 # ── моделі ────────────────────────────────────────────────────
 MODELS = {}   # name -> (Geo, kind, foot-радіус або None)
@@ -357,12 +484,13 @@ def _(g):
     box(g, (1.5, 1.2, 1.1), (2.4, 0, 0.5), P['khaki']); box(g, (1.6, 1.3, 0.1), (2.4, 0, 1.08), P['dmetal'])
 
 def bush(g, n, col_a, col_b, berries=None, s=1.0):
-    for k in range(n):
-        a = k / n * math.tau + RNG.random(); r = (0.5 if n > 1 else 0) * s * (0.6 + RNG.random() * 0.6); rr = (0.55 + RNG.random() * 0.3) * s
-        ico(g, rr, (r * math.cos(a), r * math.sin(a), rr * 0.5), mixc(col_a, col_b, RNG.random()), (1, 1, 0.78), sub=1, jitter=0.14, rot=(0, 0, RNG.random() * 3))
+    for k in range(n * 2 + 1):
+        a = k / (n * 2 + 1) * math.tau + RNG.random(); up = 0.55 + RNG.random() * 0.9; d = Vector((math.cos(a), math.sin(a), up)).normalized(); L = (1.15 + RNG.random() * 0.45) * s
+        card(g, (0, 0, 0.05), Vector((0, 0, 0.05)) + d * L, L * 1.05, 0, mixc(col_a, col_b, RNG.random()))
         if berries:
-            for j in range(4):
-                b = RNG.random() * math.tau; ico(g, 0.07 * s, (r * math.cos(a) + rr * 0.8 * math.cos(b), r * math.sin(a) + rr * 0.8 * math.sin(b), rr * (0.5 + RNG.random() * 0.4)), berries, sub=0, jit=0)
+            for j in range(2):
+                p = Vector((0, 0, 0.05)) + d * L * (0.5 + RNG.random() * 0.35) + Vector((RNG.random() - 0.5, RNG.random() - 0.5, RNG.random() - 0.3)) * 0.3
+                ico(g, 0.07 * s, tuple(p), berries, sub=0, jit=0, tex='flat')
 @model('L_bush1')
 def _(g): bush(g, 4, P['leaf'], P['lleaf'])
 @model('L_bush2')
@@ -486,25 +614,88 @@ def cabin(g, roof):
 def _(g): cabin(g, lin('#4f8f4a'))
 @model('L_cabin_r', 'wall', 2.6)
 def _(g): cabin(g, P['dred'])
+# ── будинки села: фахверк / камінь / сарай / ратуша — стіни й дах із текстурами, двері на фасаді −y ──
+GLASS = lin('#32465a'); TILE_R = lin('#a2523a'); TILE_D = lin('#6e4a3c'); SHUT = [lin('#3f6a52'), lin('#7a3a32'), lin('#3d5a7a')]
+def window(g, x, y, z, ny, shut=None, w=0.85, h=1.0):
+    """вікно на стіні y=const (ny = ±1 — куди дивиться)"""
+    box(g, (w, 0.1, h), (x, y + ny * 0.02, z), GLASS, jit=0, tex='flat'); box(g, (w + 0.2, 0.16, 0.1), (x, y + ny * 0.05, z - h / 2 - 0.04), P['lwood'])
+    box(g, (0.07, 0.14, h), (x, y + ny * 0.05, z), P['lwood']); box(g, (w, 0.14, 0.07), (x, y + ny * 0.05, z), P['lwood'])
+    if shut is not None:
+        for sx in (-1, 1): box(g, (0.34, 0.08, h + 0.06), (x + sx * (w / 2 + 0.2), y + ny * 0.06, z), shut, tex='wood')
+def house(g, L, W, H, wall, roof, rh=2.3, frame=True, plinth=True, chim=True, wtex=None, rtex='roof', floors=1, shut=None, door=True):
+    z0 = 0.4 if plinth else 0.0; DW = P['dwood']
+    if plinth: box(g, (L + 0.3, W + 0.3, 0.7), (0, 0, 0.1), P['dstone'], tex='stone')
+    box(g, (L, W, H), (0, 0, z0 + H / 2), wall, jit=0.03, tex=wtex)
+    if frame:
+        for x in (-L / 2, L / 2):
+            for y in (-W / 2, W / 2): beam(g, (x, y, z0), (x, y, z0 + H), 0.24, DW)
+        zs = [z0 + 0.12, z0 + H - 0.12] + ([z0 + H / 2] if floors > 1 else [])
+        for y in (-W / 2 - 0.03, W / 2 + 0.03):
+            for z in zs: beam(g, (-L / 2, y, z), (L / 2, y, z), 0.18, DW)
+            for x in (-L * 0.42, L * 0.42): beam(g, (x, y, z0), (x * 0.72, y, z0 + H / floors), 0.12, DW)
+        for x in (-L / 2 - 0.03, L / 2 + 0.03):
+            for z in zs: beam(g, (x, -W / 2, z), (x, W / 2, z), 0.18, DW)
+            beam(g, (x, -W / 2, z0 + 0.2), (x, 0, z0 + H - 0.2), 0.12, DW); beam(g, (x, W / 2, z0 + 0.2), (x, 0, z0 + H - 0.2), 0.12, DW)
+            beam(g, (x, 0, z0 + H), (x, 0, z0 + H + rh * 0.8), 0.12, DW)
+    prism(g, W + 1.1, L + 1.0, rh, (0, 0, z0 + H - 0.06), roof, rot=(0, 0, math.pi / 2), ends=wall, tex=rtex)
+    for sy in (-1, 1): beam(g, (-L / 2 - 0.5, sy * (W / 2 + 0.52), z0 + H - 0.04), (L / 2 + 0.5, sy * (W / 2 + 0.52), z0 + H - 0.04), 0.12, DW)   # карнизна дошка
+    fl_h = H / floors
+    if door:
+        dx = -L * 0.2
+        box(g, (1.05, 0.14, 2.0), (dx, -W / 2 - 0.03, z0 + 1.0), DW); box(g, (1.3, 0.2, 0.16), (dx, -W / 2 - 0.05, z0 + 2.06), P['lwood']); ico(g, 0.05, (dx + 0.36, -W / 2 - 0.13, z0 + 1.0), P['gold'], sub=0, tex='flat')
+        box(g, (1.6, 0.9, 0.24), (dx, -W / 2 - 0.5, z0 - 0.1), P['stone'], tex='stone')
+    for fl in range(floors):
+        zc = z0 + fl * fl_h + min(1.5, fl_h * 0.56)
+        xs = [L * 0.22] + ([-L * 0.2] if fl > 0 or not door else [])
+        for x in xs: window(g, x, -W / 2, zc, -1, shut)
+        for x in (-L * 0.22, L * 0.22): window(g, x, W / 2, zc, 1, shut)
+    if chim:
+        cz = z0 + H + rh * 0.45
+        box(g, (0.75, 0.75, rh * 0.9 + 0.5), (L * 0.27, W * 0.16, cz), P['stone'], tex='stone'); box(g, (0.92, 0.92, 0.16), (L * 0.27, W * 0.16, cz + rh * 0.45 + 0.3), P['dstone'], tex='stone')
+    return (L * 0.27, W * 0.16, z0 + H + rh * 0.9 + 0.5)
+CHIM = {'L_cabin_g': (1.2, 0.6, 4.25), 'L_cabin_r': (1.2, 0.6, 4.25)}     # димарі (локальні координати) — звідки йде дим
+@model('L_house_a', 'wall', 3.4)
+def _(g): CHIM['L_house_a'] = house(g, 6.4, 4.8, 2.9, P['cream'], TILE_R, shut=SHUT[0])
+@model('L_house_b', 'wall', 3.0)
+def _(g): CHIM['L_house_b'] = house(g, 5.6, 4.4, 2.7, P['lstone'], P['hay'], rh=2.7, frame=False, wtex='stone', rtex='thatch', shut=SHUT[1])
+@model('L_house_c', 'wall', 3.2)
+def _(g): CHIM['L_house_c'] = house(g, 5.8, 4.6, 5.3, P['white'], TILE_D, rh=2.4, floors=2, shut=SHUT[2])
+@model('L_barn', 'wall', 3.9)
+def _(g):
+    house(g, 7.6, 5.6, 3.5, P['wood'], lin('#5c4a3c'), rh=2.9, frame=False, plinth=False, chim=False, wtex='wood', rtex='wood', door=False)
+    for sx in (-1, 1):                                                       # ворота на торці, навхрест оббиті дошкою
+        box(g, (0.12, 1.5, 2.9), (3.84, sx * 0.78, 1.45), P['dwood'], tex='wood')
+        beam(g, (3.92, sx * 0.1, 0.15), (3.92, sx * 1.45, 2.75), 0.1, P['lwood']); beam(g, (3.92, sx * 1.45, 0.15), (3.92, sx * 0.1, 2.75), 0.1, P['lwood'])
+    box(g, (0.14, 3.3, 0.2), (3.86, 0, 3.0), P['lwood']); box(g, (0.12, 0.9, 0.9), (3.84, 0, 4.4), P['dwood'], tex='wood')
+    for x in (-2.6, 0, 2.6): beam(g, (x, -2.83, 0), (x, -2.83, 3.5), 0.16, P['dwood']); beam(g, (x, 2.83, 0), (x, 2.83, 3.5), 0.16, P['dwood'])
+@model('L_hall', 'wall', 4.6)
+def _(g):
+    CHIM['L_hall'] = house(g, 8.6, 5.8, 5.6, P['cream'], TILE_R, rh=2.8, floors=2, shut=SHUT[2])
+    # вежа з годинником на розі
+    box(g, (2.6, 2.6, 9.4), (-4.3, -1.9, 4.7), P['lstone'], tex='stone'); box(g, (2.9, 2.9, 0.3), (-4.3, -1.9, 9.45), P['dstone'], tex='stone')
+    cyl(g, 2.1, 0.0, 3.0, (-4.3, -1.9, 9.6), TILE_D, n=4, phase=math.pi / 4, smooth=False, tex='roof'); beam(g, (-4.3, -1.9, 12.5), (-4.3, -1.9, 13.4), 0.06, P['dmetal'])
+    cyl(g, 0.62, 0.62, 0.08, (-4.3, -3.24, 7.6), P['white'], n=14, rot=(math.pi / 2, 0, 0), smooth=False, tex='flat', jit=0)
+    beam(g, (-4.3, -3.3, 7.6), (-4.3, -3.3, 8.05), 0.05, P['black'], tex='flat'); beam(g, (-4.3, -3.3, 7.6), (-4.02, -3.3, 7.6), 0.05, P['black'], tex='flat')
+    for z in (3.2, 5.6): window(g, -4.3, -3.2, z, -1, None, w=0.7, h=1.1)
 @model('L_searock', 'wall', 1.6)
 def _(g):
     ico(g, 1.6, (0, 0, 0.3), P['dstone'], (1.2, 1.0, 1.25), sub=1, jitter=0.2); ico(g, 1.0, (1.5, 0.6, 0.0), P['stone'], (1, 1, 1.1), sub=1, jitter=0.2)
     ico(g, 0.7, (-1.3, -0.8, -0.1), P['dstone'], sub=1, jitter=0.2); ico(g, 0.9, (0, 0, 1.75), P['moss'], (1.1, 0.9, 0.35), sub=1, jitter=0.15)
 @model('L_flowers_r')
 def _(g):
-    for k in range(7):
-        a = RNG.random() * math.tau; r = RNG.random() * 0.75; x, y = r * math.cos(a), r * math.sin(a); h = 0.3 + RNG.random() * 0.2
-        beam(g, (x, y, -0.05), (x, y, h), 0.035, P['dleaf'], jit=0); ico(g, 0.1, (x, y, h + 0.04), P['red'] if k % 3 else P['yellow'], (1, 1, 0.6), sub=0, jit=0.06)
+    for k in range(8):
+        a = RNG.random() * math.tau; r = RNG.random() * 0.85; x, y = r * math.cos(a), r * math.sin(a); h = 0.3 + RNG.random() * 0.2
+        beam(g, (x, y, -0.05), (x, y, h), 0.014, P['dleaf'], jit=0, tex='flat'); ico(g, 0.05, (x, y, h + 0.02), P['red'] if k % 3 else P['yellow'], (1, 1, 0.55), sub=0, smooth=True, jit=0.06, tex='flat')
 @model('L_flowers_w')
 def _(g):
-    for k in range(7):
-        a = RNG.random() * math.tau; r = RNG.random() * 0.75; x, y = r * math.cos(a), r * math.sin(a); h = 0.28 + RNG.random() * 0.2
-        beam(g, (x, y, -0.05), (x, y, h), 0.035, P['dleaf'], jit=0); ico(g, 0.1, (x, y, h + 0.04), P['white'] if k % 3 else P['pink'], (1, 1, 0.6), sub=0, jit=0.04)
+    for k in range(8):
+        a = RNG.random() * math.tau; r = RNG.random() * 0.85; x, y = r * math.cos(a), r * math.sin(a); h = 0.28 + RNG.random() * 0.2
+        beam(g, (x, y, -0.05), (x, y, h), 0.014, P['dleaf'], jit=0, tex='flat'); ico(g, 0.05, (x, y, h + 0.02), P['white'] if k % 3 else P['pink'], (1, 1, 0.55), sub=0, smooth=True, jit=0.04, tex='flat')
 @model('L_flowers_p')
 def _(g):
-    for k in range(7):
-        a = RNG.random() * math.tau; r = RNG.random() * 0.75; x, y = r * math.cos(a), r * math.sin(a); h = 0.3 + RNG.random() * 0.25
-        beam(g, (x, y, -0.05), (x, y, h), 0.035, P['dleaf'], jit=0); ico(g, 0.1, (x, y, h + 0.04), P['purple'] if k % 3 else P['sky'], (1, 1, 0.6), sub=0, jit=0.06)
+    for k in range(8):
+        a = RNG.random() * math.tau; r = RNG.random() * 0.85; x, y = r * math.cos(a), r * math.sin(a); h = 0.3 + RNG.random() * 0.25
+        beam(g, (x, y, -0.05), (x, y, h), 0.014, P['dleaf'], jit=0, tex='flat'); ico(g, 0.05, (x, y, h + 0.02), P['purple'] if k % 3 else P['sky'], (1, 1, 0.55), sub=0, smooth=True, jit=0.06, tex='flat')
 @model('L_grass')
 def _(g):
     for k in range(9):
@@ -513,28 +704,33 @@ def _(g):
         tri(g, (x - 0.07, y, -0.05), (x + 0.07, y, -0.05), (x + tx, y + ty, h), 0.03, mixc(P['leaf'], P['lleaf'], RNG.random()), jit=0.05)
 
 
-# ── власні дерева ──
-def trunk(g, h, r, col=None, lean=0.0):
-    cyl(g, r * 1.25, r * 0.7, h, (0, 0, -0.3), col or P['bark'], n=7, rot=(lean, 0, 0))
+# ── власні дерева: стовбур із корою + крона з карток-гілок (атлас листя), а не «кульки» ──
+def trunk(g, h, r, col=None, lean=0.0, top=0.55):
+    cyl(g, r * 1.25, r * top, h, (0, 0, -0.3), col or BARK, n=8, rot=(lean, 0, 0), tex='bark')
+def limbs(g, z0, pts, t=0.16, col=None):
+    for (x, y, z) in pts: beam(g, (0, 0, z0), (x, y, z), t, col or BARK, tex='bark')
 def tree_round(g, cols, s=1.0):
-    trunk(g, 3.0 * s, 0.26 * s)
-    for (x, y, z, r) in ((0, 0, 3.9, 1.75), (1.05, 0.3, 3.2, 1.2), (-0.9, 0.55, 3.3, 1.25), (0.1, -1.0, 3.25, 1.15), (0.1, 0.2, 5.0, 1.15)):
-        ico(g, r * s, (x * s, y * s, z * s), cols[int(RNG.random() * len(cols))], (1, 1, 0.86), sub=1, jitter=0.13, rot=(0, 0, RNG.random() * 3))
+    trunk(g, 3.6 * s, 0.26 * s); limbs(g, 2.9 * s, [(0.9 * s, 0.3 * s, 4.3 * s), (-0.8 * s, 0.5 * s, 4.2 * s), (0.1 * s, -0.9 * s, 4.1 * s)], 0.15 * s)
+    crown(g, (0, 0, 4.2 * s), 2.0 * s, 17, cols)
 def tree_tall(g, cols, s=1.0):
-    trunk(g, 3.4 * s, 0.22 * s)
-    for (z, r, sz) in ((3.6, 1.35, 1.25), (5.3, 1.05, 1.3), (6.7, 0.7, 1.2)):
-        ico(g, r * s, (0, 0, z * s), cols[int(RNG.random() * len(cols))], (1, 1, sz), sub=1, jitter=0.12, rot=(0, 0, RNG.random() * 3))
+    trunk(g, 5.6 * s, 0.22 * s, top=0.4)
+    crown(g, (0, 0, 4.0 * s), 1.55 * s, 10, cols, zs=1.0); crown(g, (0, 0, 5.9 * s), 1.3 * s, 9, cols, zs=1.15)
 def tree_big(g, cols):
-    trunk(g, 3.6, 0.42); beam(g, (0, 0, 2.6), (1.5, 0.4, 4.2), 0.3, P['bark']); beam(g, (0, 0, 2.4), (-1.4, -0.5, 4.0), 0.28, P['bark'])
-    for (x, y, z, r) in ((0, 0, 5.6, 2.3), (1.9, 0.5, 4.8, 1.6), (-1.8, -0.6, 4.7, 1.65), (0.3, 1.7, 4.6, 1.5), (-0.2, -1.8, 4.5, 1.45), (0.9, -0.5, 6.8, 1.5), (-0.9, 0.6, 6.6, 1.4)):
-        ico(g, r, (x, y, z), cols[int(RNG.random() * len(cols))], (1, 1, 0.84), sub=1, jitter=0.13, rot=(0, 0, RNG.random() * 3))
+    trunk(g, 4.4, 0.42); limbs(g, 2.6, [(1.7, 0.4, 4.6), (-1.6, -0.5, 4.4), (0.3, 1.5, 4.9), (-0.2, -1.6, 4.7)], 0.26)
+    crown(g, (0, 0, 5.4), 2.9, 26, cols)
 def pine(g, h, n, col_a, col_b, snow=None):
-    trunk(g, h * 0.45, 0.2, P['bark'])
+    cyl(g, 0.26, 0.05, h * 0.98, (0, 0, -0.3), BARK, n=7, tex='bark')
     for k in range(n):
-        t = k / (n - 1) if n > 1 else 0; z = h * (0.2 + 0.62 * t); r = (1.55 - 1.0 * t) * h / 6.5
-        cyl(g, r, 0, h * 0.42 * (1 - t * 0.25), (0, 0, z), mixc(col_a, col_b, t), n=7, phase=RNG.random(), smooth=False)
-        if snow: cyl(g, r * 0.62, 0, h * 0.42 * (1 - t * 0.25) * 0.64, (0, 0, z + h * 0.42 * (1 - t * 0.25) * 0.37), snow, n=7, phase=RNG.random(), smooth=False, jit=0.02)
-GREENS = [P['leaf'], P['lleaf'], lin('#6dbb42')]; DGREENS = [P['dleaf'], P['leaf'], lin('#4a9a36')]
+        t = k / (n - 1) if n > 1 else 0; z = h * (0.2 + 0.66 * t); r = (2.0 - 1.45 * t) * h / 6.5; m = 7 if t < 0.5 else 6; ph = RNG.random() * 3
+        c = mixc(col_a, col_b, t)
+        if snow: c = mixc(c, snow, 0.3 + 0.3 * t)
+        for j in range(m):
+            a = ph + j / m * math.tau; d = Vector((math.cos(a), math.sin(a), -0.5)).normalized()
+            card(g, (0, 0, z), Vector((0, 0, z)) + d * r, r * 1.05, 1, c, cross=False, side=(-math.sin(a), math.cos(a), 0))
+    c = mixc(col_b, snow, 0.55) if snow else col_b
+    card(g, (0, 0, h * 0.72), (0, 0, h * 1.04), h * 0.2, 1, c)
+BARK = lin('#75604a')
+GREENS = [lin('#5a9634'), lin('#6aa63a'), lin('#77b040')]; DGREENS = [lin('#3f7d2c'), lin('#4a8a32'), lin('#57963a')]
 @model('L_tree_a', 'tree', 1.0)
 def _(g): tree_round(g, GREENS)
 @model('L_tree_b', 'tree', 1.0)
@@ -542,51 +738,60 @@ def _(g): tree_round(g, DGREENS, 1.15)
 @model('L_tree_c', 'tree', 0.9)
 def _(g): tree_tall(g, GREENS)
 @model('L_tree_d', 'tree', 0.9)
-def _(g): tree_tall(g, [lin('#7fc64a'), lin('#9ad452'), P['lleaf']], 0.9)
+def _(g): tree_tall(g, [lin('#7fb646'), lin('#8fc24e'), lin('#9ccb58')], 0.9)
 @model('L_tree_big', 'tree', 1.4)
 def _(g): tree_big(g, DGREENS)
 @model('L_tree_or', 'tree', 1.0)
-def _(g): tree_round(g, [lin('#f08a2c'), lin('#f5a93a'), lin('#e56a2a')])
+def _(g): tree_round(g, [lin('#e0802c'), lin('#eb9a36'), lin('#d4652a')])
 @model('L_tree_ye', 'tree', 0.9)
-def _(g): tree_tall(g, [lin('#f6c945'), lin('#f1b434'), lin('#e9d65a')])
+def _(g): tree_tall(g, [lin('#e6bb40'), lin('#e0a932'), lin('#d9c852')])
 @model('L_tree_re', 'tree', 1.0)
-def _(g): tree_round(g, [lin('#d8473a'), lin('#e5603a'), lin('#c2363a')], 0.92)
+def _(g): tree_round(g, [lin('#c8443a'), lin('#d65a38'), lin('#b23636')], 0.92)
 @model('L_tree_pk', 'tree', 1.0)
-def _(g): tree_round(g, [lin('#f6a6c4'), lin('#f9bfd3'), lin('#ee8fb4')], 0.9)
+def _(g): tree_round(g, [lin('#eea0be'), lin('#f4b8ce'), lin('#e68bb0')], 0.9)
 @model('L_birch', 'tree', 0.7)
 def _(g):
-    cyl(g, 0.2, 0.12, 5.2, (0, 0, -0.3), P['white'], n=7)
-    for (z, a) in ((0.9, 0.4), (1.8, 2.6), (2.7, 4.4), (3.5, 1.4)): box(g, (0.2, 0.05, 0.1), (0.17 * math.cos(a), 0.17 * math.sin(a), z), P['black'], rot=(0, 0, a + math.pi / 2), jit=0)
-    for (x, y, z, r) in ((0, 0, 5.2, 1.1), (0.7, 0.2, 4.4, 0.85), (-0.6, -0.3, 4.3, 0.9), (0.1, 0.1, 6.2, 0.75)):
-        ico(g, r, (x, y, z), [lin('#9ad452'), lin('#b5df63'), P['lleaf']][int(RNG.random() * 3)], (1, 1, 0.95), sub=1, jitter=0.13, rot=(0, 0, RNG.random() * 3))
+    cyl(g, 0.2, 0.09, 6.0, (0, 0, -0.3), lin('#e9e6dc'), n=8, tex='bark')
+    cols = [lin('#8fc24e'), lin('#a3cf5a'), lin('#7fb646')]
+    crown(g, (0, 0, 4.4), 1.35, 9, cols, zs=1.0, size=0.9); crown(g, (0, 0, 5.8), 1.0, 7, cols, zs=1.2, size=0.9)
 @model('L_pine_a', 'tree', 0.9)
-def _(g): pine(g, 7.0, 4, lin('#2f7a3a'), lin('#3f9648'))
+def _(g): pine(g, 7.4, 5, lin('#2f6a36'), lin('#3f8644'))
 @model('L_pine_b', 'tree', 0.8)
-def _(g): pine(g, 5.2, 3, lin('#2a6e3a'), lin('#3a8a44'))
+def _(g): pine(g, 5.6, 4, lin('#2a6236'), lin('#3a7c40'))
 @model('L_pine_c', 'tree', 1.0)
-def _(g): pine(g, 8.6, 5, lin('#27683a'), lin('#3a8f4c'))
+def _(g): pine(g, 9.2, 6, lin('#275c36'), lin('#3a8048'))
 @model('L_pine_s', 'tree', 0.9)
-def _(g): pine(g, 6.6, 4, lin('#2d7040'), lin('#3d8a4c'), snow=P['white'])
+def _(g): pine(g, 7.0, 5, lin('#2d6640'), lin('#3d7e4c'), snow=lin('#f3f5f8'))
 @model('L_palm', 'tree', 0.6)
 def _(g):
     pts = [(0, 0, -0.3), (0.25, 0, 1.3), (0.7, 0, 2.8), (1.3, 0, 4.2), (2.0, 0, 5.4)]
-    for i in range(4): beam(g, pts[i], pts[i + 1], 0.34 - i * 0.04, mixc(P['wood'], P['lwood'], i / 4))
+    for i in range(4): beam(g, pts[i], pts[i + 1], 0.34 - i * 0.04, mixc(lin('#7a6248'), lin('#9a8060'), i / 4), tex='bark')
     top = Vector(pts[-1])
-    for k in range(7):
-        a = k / 7 * math.tau + 0.2; d = Vector((math.cos(a), math.sin(a), 0)); sdv = Vector((-math.sin(a), math.cos(a), 0)) * 0.42
-        p1 = top + d * 1.5 + Vector((0, 0, 0.45)); p2 = top + d * 2.9 + Vector((0, 0, -0.5))
-        c = mixc(P['leaf'], P['lleaf'], RNG.random())
-        tri(g, top, p1 + sdv, p1 - sdv, 0.05, c); tri(g, p1 + sdv, p2, p1 - sdv, 0.05, shade(c, 0.9))
-    for (x, y) in ((0.2, 0.15), (-0.15, 0.2), (0.05, -0.25)): ico(g, 0.18, (top.x + x, top.y + y, top.z - 0.25), P['dwood'], sub=0)
+    for k in range(10):
+        a = k / 10 * math.tau + 0.2; up = 0.55 if k % 2 == 0 else 0.15; d = Vector((math.cos(a), math.sin(a), up)).normalized()
+        card(g, top, top + d * 3.3, 1.5, 2, mixc(lin('#5a9634'), lin('#7fb646'), RNG.random()), cross=False, segs=3, droop=0.42 if k % 2 == 0 else 0.3, side=(-math.sin(a), math.cos(a), 0))
+    for (x, y) in ((0.2, 0.15), (-0.15, 0.2), (0.05, -0.25)): ico(g, 0.18, (top.x + x, top.y + y, top.z - 0.25), P['dwood'], sub=0, tex='bark')
+@model('L_fern')
+def _(g):
+    for k in range(6):
+        a = k / 6 * math.tau + RNG.random() * 0.5; d = Vector((math.cos(a), math.sin(a), 0.85 + RNG.random() * 0.4)).normalized(); L = 1.15 + RNG.random() * 0.35
+        card(g, (0, 0, -0.05), Vector((0, 0, -0.05)) + d * L, L * 1.0, 3, mixc(lin('#5a9634'), lin('#77b040'), RNG.random()), cross=False, segs=2, droop=0.35, side=(-math.sin(a), math.cos(a), 0))
 @model('L_dead', 'tree', 0.5)
 def _(g):
-    beam(g, (0, 0, -0.3), (0.2, 0.1, 3.4), 0.34, P['bark']); beam(g, (0.12, 0.05, 2.0), (1.4, 0.3, 3.6), 0.18, P['bark']); beam(g, (0.14, 0.06, 2.6), (-1.1, -0.4, 4.2), 0.16, P['bark'])
-    beam(g, (0.2, 0.1, 3.3), (0.5, -0.6, 4.8), 0.14, P['bark']); beam(g, (1.0, 0.24, 3.1), (1.5, 1.0, 4.1), 0.1, P['bark'])
+    D = lin('#74685c')                                                      # сухе вибілене дерево
+    beam(g, (0, 0, -0.3), (0.2, 0.1, 3.4), 0.34, D, tex='bark'); beam(g, (0.12, 0.05, 2.0), (1.4, 0.3, 3.6), 0.18, D, tex='bark'); beam(g, (0.14, 0.06, 2.6), (-1.1, -0.4, 4.2), 0.16, D, tex='bark')
+    beam(g, (0.2, 0.1, 3.3), (0.5, -0.6, 4.8), 0.14, D, tex='bark'); beam(g, (1.0, 0.24, 3.1), (1.5, 1.0, 4.1), 0.1, D, tex='bark')
 @model('L_cactus', 'tree', 0.5)
 def _(g):
-    c = lin('#4f9a52'); cyl(g, 0.42, 0.36, 2.6, (0, 0, -0.2), c, n=8); ico(g, 0.37, (0, 0, 2.4), c, sub=1)
-    beam(g, (0, 0, 1.0), (0.85, 0, 1.0), 0.32, c); beam(g, (0.85, 0, 0.9), (0.85, 0, 1.9), 0.32, c); beam(g, (0, 0, 1.5), (-0.7, 0, 1.5), 0.28, c); beam(g, (-0.7, 0, 1.4), (-0.7, 0, 2.2), 0.28, c)
-    ico(g, 0.12, (0.85, 0, 2.0), P['pink'], sub=0)
+    c = lin('#4c8a50'); c2 = lin('#5a9a58')
+    def limb(p, r, hgt, col):                                              # стовбур-циліндр із заокругленою верхівкою
+        cyl(g, r, r * 0.92, hgt, p, col, n=10, tex='flat', jit=0.03); ico(g, r * 0.93, (p[0], p[1], p[2] + hgt), col, (1, 1, 0.8), sub=1, smooth=True, tex='flat', jit=0.03)
+    limb((0, 0, -0.2), 0.4, 2.7, c)
+    for (sx, z0, L, hgt, r) in ((1, 1.0, 0.82, 1.0, 0.25), (-1, 1.5, 0.7, 0.8, 0.22)):
+        cyl(g, r, r, L, (0, 0, z0), c2, n=8, rot=(0, sx * math.pi / 2, 0), tex='flat', jit=0.03); ico(g, r * 1.02, (sx * L, 0, z0), c2, sub=1, smooth=True, tex='flat', jit=0.03)
+        limb((sx * L, 0, z0), r, hgt, c2)
+    ico(g, 0.1, (0.82, 0, 2.2), P['pink'], sub=0, tex='flat'); ico(g, 0.09, (0.1, 0.1, 2.85), P['yellow'], sub=0, tex='flat')
+del MODELS['L_cactus']                                                  # кактуси прибрано з острова (не в стилі)
 @model('L_rock_a', 'rock', 1.1)
 def _(g): ico(g, 1.2, (0, 0, 0.35), P['stone'], (1.2, 0.95, 0.85), sub=1, jitter=0.2); ico(g, 0.6, (1.1, 0.5, 0.1), P['dstone'], sub=1, jitter=0.2)
 @model('L_rock_b', 'rock', 0.6)
@@ -598,14 +803,66 @@ def _(g):
 @model('L_rock_snow', 'rock', 1.6)
 def _(g): ico(g, 1.7, (0, 0, 0.6), P['dstone'], (1.2, 1.0, 1.05), sub=1, jitter=0.2); ico(g, 1.2, (0.1, 0, 1.75), P['white'], (1.2, 1.05, 0.42), sub=1, jitter=0.12, jit=0.02)
 
+# ── власні ящики, бочка й стара вежа (додані в кінець і з відновленням RNG, щоб решта моделей не змінилась) ──
+_rs = RNG.getstate()
+CR_B = lin('#8c6d4a'); CR_F = lin('#6b5237'); CR_L = lin('#9a7b55')
+def crate_at(g, s, M):
+    """дерев'яний ящик з ребром s; M — матриця (основа в z=0)"""
+    k = s / 0.78
+    box(g, (0.72 * k, 0.72 * k, 0.75 * k), (0, 0, 0.375 * k), CR_B, M=M, tex='wood')
+    for sx in (-1, 1):
+        for sy in (-1, 1): box(g, (0.08 * k, 0.08 * k, 0.78 * k), (sx * 0.35 * k, sy * 0.35 * k, 0.39 * k), CR_F, M=M, tex='wood')
+    for i in range(4):
+        R = M @ TR(rot=(0, 0, i * math.pi / 2)); y = -0.365 * k
+        for z in (0.05, 0.725): box(g, (0.62 * k, 0.04 * k, 0.09 * k), (0, y, z * k), CR_F, M=R, tex='wood')
+        beam(g, (-0.3 * k, y, 0.1 * k), (0.3 * k, y, 0.68 * k), 0.045 * k, CR_F, M=R, tex='wood')
+    for i in range(4): box(g, (0.185 * k, 0.78 * k, 0.03 * k), ((-0.2925 + i * 0.195) * k, 0, 0.775 * k), CR_L, M=M, tex='wood')
+@model('L_crate', 'low', 0.4)
+def _(g): crate_at(g, 0.78, TR())
+@model('L_crates_a', 'low', 0.44)
+def _(g):
+    crate_at(g, 0.5, TR((-0.23, 0.02, 0), (0, 0, 0.12))); crate_at(g, 0.42, TR((0.27, -0.06, 0), (0, 0, -0.35)))
+@model('L_crates_b', 'low', 0.48)
+def _(g):
+    crate_at(g, 0.5, TR((-0.24, 0.1, 0), (0, 0, 0.1))); crate_at(g, 0.48, TR((0.26, -0.12, 0), (0, 0, -0.2))); crate_at(g, 0.44, TR((-0.02, 0.0, 0.5), (0, 0, 0.6)))
+@model('L_barrel', 'low', 0.4)
+def _(g):
+    body = lin('#74473a'); rib = lin('#57352c'); n = 12
+    prof = [(0.37, 0.0), (0.39, 0.03), (0.37, 0.06), (0.37, 0.33), (0.39, 0.36), (0.37, 0.39), (0.37, 0.63), (0.39, 0.66), (0.37, 0.69), (0.37, 0.96), (0.39, 0.99), (0.37, 1.0)]
+    rings = [[(r * math.cos(k / n * math.tau), r * math.sin(k / n * math.tau), z) for k in range(n)] for (r, z) in prof]
+    loft(g, rings, lambda i, k: rib if i in (0, 1, 3, 4, 6, 7, 9, 10) else body, smooth=True, tex='metal')
+    cyl(g, 0.045, 0.045, 0.025, (0.2, 0.08, 1.0), P['dmetal'], n=6, tex='metal')
+@model('L_keep', 'wall', 1.83)
+def _(g):
+    n = 10; ph = -0.6 * math.pi; ca = math.cos(math.pi / n)
+    cyl(g, 1.95, 1.85, 0.45, (0, 0, -0.3), P['dstone'], n=n, smooth=False, phase=ph)
+    cyl(g, 1.7, 1.45, 5.9, (0, 0, 0.15), P['stone'], n=n, smooth=False, phase=ph)
+    cyl(g, 1.45, 1.72, 0.35, (0, 0, 5.75), P['dstone'], n=n, smooth=False, phase=ph)       # консоль під парапетом
+    cyl(g, 1.72, 1.72, 0.45, (0, 0, 6.1), P['stone'], n=n, smooth=False, phase=ph, top=P['dstone'])
+    for k in range(0, n, 2):                                                               # зубці
+        a = ph + (k + 0.5) / n * math.tau; r = 1.72 * ca - 0.17
+        box(g, (0.75, 0.34, 0.5), (r * math.cos(a), r * math.sin(a), 6.8), P['stone'], rot=(0, 0, a + math.pi / 2))
+    rz = lambda z: (1.7 - 0.25 * (z - 0.15) / 5.9) * ca
+    box(g, (0.85, 0.12, 1.55), (0, -rz(0.9), 0.9), P['dwood']); box(g, (1.1, 0.2, 0.2), (0, -rz(1.78), 1.78), P['lstone'])
+    for (k, z) in ((2, 3.0), (7, 3.4), (4, 4.6), (9, 4.8)):                                # бійниці
+        a = ph + (k + 0.5) / n * math.tau; r = rz(z)
+        box(g, (0.18, 0.05, 0.7), (r * math.cos(a), r * math.sin(a), z), P['black'], rot=(0, 0, a + math.pi / 2), jit=0, tex='flat')
+@model('L_bridge', 'none', 0.2)
+def _(g):
+    # дерев'яний міст на палях: уздовж x, довжина 13.05 м, ширина 4.1 м, верх настилу на z = 1.52 (як у старого моста набору ×4.065)
+    L = 13.05; n = 43; st = L / n
+    for i in range(n):
+        box(g, (st - 0.02, 4.0, 0.1), (-L / 2 + st * (i + 0.5), 0, 1.47), mixc(CR_B, CR_L, RNG.random() * 0.8), rot=(0, 0, (RNG.random() - 0.5) * 0.02), tex='wood')
+    for y in (-1.5, 0.0, 1.5): beam(g, (-6.4, y, 1.31), (6.4, y, 1.31), 0.22, CR_F, tex='wood')
+    for x in (-4.2, 0.0, 4.2):
+        for y in (-1.75, 1.75): cyl(g, 0.17, 0.15, 4.2, (x, y, -2.6), P['dwood'], n=7, top=P['lwood'])
+        beam(g, (x, -1.95, 1.12), (x, 1.95, 1.12), 0.18, CR_F, tex='wood')
+    for y in (-1.9, 1.9): beam(g, (-6.45, y, 1.59), (6.45, y, 1.59), 0.14, CR_F, tex='wood')        # низький бортик (не поручні — по мосту ходять)
+    for sx in (-1, 1): box(g, (0.52, 4.0, 0.08), (sx * (L / 2 + 0.23), 0, 1.415), CR_B, rot=(0, sx * 0.24, 0), tex='wood')   # з'їзди на берег
+RNG.setstate(_rs)
+
 # ── сцена: матеріал, колекція набору ──
-for m in list(bpy.data.materials):
-    if m.name == 'BR_Own': bpy.data.materials.remove(m)
-MAT = bpy.data.materials.new('BR_Own'); MAT.use_nodes = True
-_b = next(n for n in MAT.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
-_a = MAT.node_tree.nodes.new('ShaderNodeVertexColor'); _a.layer_name = 'Col'
-MAT.node_tree.links.new(_a.outputs['Color'], _b.inputs['Base Color'])
-_b.inputs['Roughness'].default_value = 0.85; _b.inputs['Metallic'].default_value = 0.0
+MAT = mat_of('flat')
 for o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)
 SC = bpy.context.scene; SC.name = 'BR_Island3'
 KIT3 = bpy.data.collections.new('BR_Kit3'); SC.collection.children.link(KIT3)

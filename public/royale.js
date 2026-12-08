@@ -210,7 +210,7 @@ function rlResize3d() {
   const cam = RV.camera, pos = new THREE.Vector3(), look = new THREE.Vector3(), p = new THREE.Vector3();
   const dk = document.getElementById('rl-dock'), dr = dk && dk.offsetParent ? dk.getBoundingClientRect() : null;
   const dockPx = dr && dr.height ? Math.max(0, r.bottom - dr.top) : 0;
-  const yTop = 0.95, yBot = -1 + 2 * (dockPx * 0.55 + 6) / h, yMid = (yTop + yBot) / 2;
+  const yTop = 0.95, yBot = -1 + 2 * (dockPx + 10) / h, yMid = (yTop + yBot) / 2;   // низ кадру — над доком: нижній ряд клітинок і букви колонок видно повністю
   const span = (hz) => { rlCamPose(0, hz, 1, pos, look); cam.position.copy(pos); cam.lookAt(look); cam.updateMatrixWorld(true);
     let y0 = 9, y1 = -9, xm = 0;
     for (const [x, z] of [[-RL_HALF - 8, -RL_HALF - 7], [RL_HALF + 8, -RL_HALF - 7], [-RL_HALF - 8, RL_HALF + 8], [RL_HALF + 8, RL_HALF + 8]]) { p.set(x, 1, z).project(cam); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); xm = Math.max(xm, Math.abs(p.x)); }
@@ -231,9 +231,10 @@ function rlResize3d() {
 }
 function rlLoop() {
   RV.raf = 0;
-  if (!RV.ready || rlPhase === 'idle') return;
+  if (!RV.ready || rlPhase === 'idle') { BR3.sndLoop('br-amb', 0, 0.5); return; }
   const shootout = document.getElementById('royale-shootout');
   const paused = shootout && shootout.classList.contains('visible');
+  BR3.sndLoop('br-amb', !paused && rlDom.stage && rlDom.stage.offsetParent ? 0.035 : 0, 0.8);   // атмосфера острова (прибій, птахи, вітер) — поки лобі на екрані
   const now = performance.now(), dt = Math.min(0.05, (now - (RV.last || now)) / 1000); RV.last = now;
   if (!paused) { RV.t += dt; rlStep3d(dt); RV.R.render(RV.scene, RV.camera); rlDrawLabels(); rlDrawMinimap(); }
   RV.raf = requestAnimationFrame(rlLoop);
@@ -1115,7 +1116,16 @@ function royDeclareWinner(f) {
 function royToggleTestForm() {
   if (!rlEnsureDom() || !rlDom.testForm) return;
   rlDom.testForm.classList.toggle('rl-open');
+  const rb = document.getElementById('rl-roam-btn'); if (rb) rb.style.display = RL_IS_LOCAL ? '' : 'none';   // «Побегать по карте» — лише на локальному сервері
   rlSyncControls();
+}
+// «прогулянка по острову» (лише локально): від першої особи з того місця, куди дивиться камера лобі; гра в лобі не змінюється
+const RL_IS_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+if (RL_IS_LOCAL) document.documentElement.classList.add('kp-local');   // показує швидку кнопку «Побегать по карте» поруч з олівцем
+function royRoam() {
+  if (!RL_IS_LOCAL || !window.RSO || !RSO.sandbox || rlPhase === 'shootout' || typeof RV === 'undefined' || !RV.ready) return;
+  if (rlDom && rlDom.testForm) rlDom.testForm.classList.remove('rl-open');
+  RSO.sandbox({ x: RV.cam.x, z: RV.cam.z });
 }
 function rlTestMsg(s) { if (rlDom && rlDom.testMsg) rlDom.testMsg.textContent = s; }
 function rlAddNicks(nicks) {
