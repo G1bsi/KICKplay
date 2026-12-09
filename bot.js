@@ -6,6 +6,7 @@ import http from 'http';
 import crypto from 'crypto';
 import zlib from 'zlib';
 import { createPlayRelay } from './ws-play.js';
+import { createGuessBook, normCmd } from './guesses.js';
 const MP_ENABLED = process.env.MP !== '0';   // мультиплеєр фіналу Батл Рояля (фіналісти грають самі); MP=0 — вимкнути
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +73,7 @@ const TENANTS = parseStreamers().map((c, i) => ({
   savedWinners: [], savedChatgameWinners: [],
   chatClients: [],        // SSE-підключення панелі цього стрімера (живий чат)
   kick: newKickState(),   // стан звʼязку з чатом — лампочка BOT STATUS у панелі
+  guesses: createGuessBook(),   // «!даст 15000» з чату — їх читає віджет трекера через /api/guesses
 }));
 {
   const bad = TENANTS.filter(t => !t.password);
@@ -447,6 +449,27 @@ const server = http.createServer((req, res) => {
         reconnects: T.kick.reconnects, error: T.kick.lastError || null, accepting: T.accepting, players: T.players.length,
       })),
     }));
+    return;
+  }
+
+  // Прогнози з чату («!даст 15000») для віджета трекера бонусок — публічно, лише читання.
+  // Віджет живе на іншому домені (GitHub Pages), тому CORS відкритий. У відповіді тільки
+  // нік і число з чату; вікно часу й слово задає той, хто питає (див. guesses.js).
+  //   GET /api/guesses?channel=<канал>&cmd=даст&since=<мс>&until=<мс>
+  if (req.url === '/api/guesses' || req.url.startsWith('/api/guesses?')) {
+    const q = new URL(req.url, 'http://x').searchParams;
+    const ch = (q.get('channel') || '').trim().toLowerCase().replace(/^@/, '');
+    const GT = ch ? TENANTS.find(t => t.channel === ch || t.id === ch) : (TENANTS.length === 1 ? TENANTS[0] : null);
+    const head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' };
+    if (req.method !== 'GET') { res.writeHead(405, head); res.end('{"ok":false,"error":"method"}'); return; }
+    if (!GT) { res.writeHead(404, head); res.end('{"ok":false,"error":"unknown channel"}'); return; }
+    const since = Number(q.get('since')) || 0;
+    const until = Number(q.get('until')) || Infinity;
+    const cmd = normCmd(q.get('cmd'));
+    const guesses = GT.guesses.list({ cmd, since, until });
+    res.writeHead(200, head);
+    // now — годинник бота: модерка бере з нього since/until, щоб не залежати від годинника ПК
+    res.end(JSON.stringify({ ok: true, now: Date.now(), live: GT.kick.subscribed, cmd, count: guesses.length, guesses }));
     return;
   }
 
@@ -1272,6 +1295,9 @@ async function connect(T) {
     // Привʼязка гравця перестрілки: у повідомленні є 4-значний код зі
     // сторінки гравця → реле привʼязує його сокет до цього ніка
     try { playRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
+
+    // Прогноз для віджета трекера: «!даст 15000» (чат-ботів не слухаємо)
+    try { if (!CHAT_BOTS.has(username.toLowerCase())) T.guesses.note(username, content); } catch (e) { /* не валить чат */ }
 
     const lower = content.toLowerCase();
 
