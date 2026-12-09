@@ -247,6 +247,16 @@ function buildBoxes() {
     const b = protoBox(key), c = Math.cos(rot), sn = Math.sin(rot);
     if (b.isEmpty()) continue;   // моделі немає в наборі (нема чого обходити) — інакше коробка з NaN «з'їдала» координати ботів
     if (kd === 'wall') {
+      // велика карта: точний слід стін із вокселів моделі (BR3.Walk.rects) — бот не заходить у стіну, а «невидимих стін» під дахом і на ґанку немає
+      const rc = wk.rects(key);
+      if (rc) {
+        for (const r of rc) {
+          const lx = (r[0] + r[1]) / 2, lz = (r[2] + r[3]) / 2, w = (r[1] - r[0]) * s, d = (r[3] - r[2]) * s;
+          G.boxes.push({ t: 'wall', x: x + (lx * c + lz * sn) * s, z: z + (-lx * sn + lz * c) * s, w, d, c, sn, rot,
+            ax: (Math.abs(c) * w + Math.abs(sn) * d) / 2, az: (Math.abs(sn) * w + Math.abs(c) * d) / 2, h: y + b.max.y * s, dead: false, hp: 1e9 });
+        }
+        continue;
+      }
       // будинок, намет, вежа: коробка повернута разом із моделлю — без «невидимих кутів» довкола
       const lx = (b.min.x + b.max.x) / 2, lz = (b.min.z + b.max.z) / 2, w = (b.max.x - b.min.x) * s * 0.9, d = (b.max.z - b.min.z) * s * 0.9;
       G.boxes.push({ t: 'wall', x: x + (lx * c + lz * sn) * s, z: z + (-lx * sn + lz * c) * s, w, d, c, sn, rot,
@@ -632,6 +642,13 @@ function hearK(x, z, far) {
   const d = Math.hypot(x - lx, z - lz); if (d <= ref) return wide;
   const k = 1 - (d - ref) / (far || 120); return k <= 0 ? 0 : k * k * wide;
 }
+// 1 поруч зі слухачем → 0 на відстані far (без поправки на висоту камери): трясіння екрана від вибуху
+function nearK(x, z, far) {
+  if (!G) return 1;
+  const C = G.cam; let lx, lz, ref = 8;
+  if (C.fpsNow && C.fpsOf) { lx = C.fpsOf.x; lz = C.fpsOf.z; } else { lx = C.look.x; lz = C.look.z; ref = Math.max(8, C.pos.distanceTo(C.look) * 0.5); }
+  const d = Math.hypot(x - lx, z - lz); return d <= ref ? 1 : Math.max(0, 1 - (d - ref) / far);
+}
 function sndAt(name, vol, rate, gap, x, z, far) { const k = hearK(x, z, far); if (k > 0.03) BR3.snd(name, vol * k, rate, gap); }
 function muzzleFx(f, pos, dir) { if (fpView(f)) return; W.fx.muzzle(pos, dir); }   // від першої особи спалах — на зброї в руках (vmDraw), а не куля світла перед очима
 function muzzle(f, out) {
@@ -1009,8 +1026,8 @@ function shoot(f, dt) {
   }
 }
 // влучання видно: над ціллю спливає червоне число урону, сама ціль смикається й на мить червоніє
-function hitFx(T, dmg, kind, dir) {
-  (G.pops || (G.pops = [])).push({ x: T.x, y: T.y, z: T.z, t: G.t, v: Math.max(1, Math.round(dmg)), head: kind === 'head', zone: kind === 'zone' });
+function hitFx(T, dmg, kind, dir, by) {
+  (G.pops || (G.pops = [])).push({ x: T.x, y: T.y, z: T.z, t: G.t, v: Math.max(1, Math.round(dmg)), head: kind === 'head', zone: kind === 'zone', by: by || null });
   if (G.pops.length > 80) G.pops.splice(0, G.pops.length - 80);
   if (kind !== 'zone') { T.jolt = 0.22; T.joltX = dir ? dir.x : 0; T.joltZ = dir ? dir.z : 0; }
 }
@@ -1020,7 +1037,7 @@ function damage(T, dmg, by, kind, dir) {
   const rest = alive().filter(f => f !== T);
   if (!rest.length) return;
   T.hp -= dmg; T.heat += 0.5; if (by) by.dmg += dmg;
-  T.hitT = G.t; T.hurtBy = by || null; hitFx(T, dmg, kind, dir);
+  T.hitT = G.t; T.hurtBy = by || null; hitFx(T, dmg, kind, dir, by);
   if (T.hp <= 0 && T.local && G.sandbox) sbxRespawn(T, by, kind);
   else if (T.hp <= 0) kill(T, by, kind, dir);
   else if (G.t - (T.hitReactAt || -9) > 0.9) { T.hitReactAt = G.t; T.hitReactT = 0.3; }   // смикнувся від кулі (анімація HitReact)
@@ -1077,7 +1094,8 @@ function stepNades(dt) {
 }
 function explode(at, power, by) {
   mpEvent(['x', +at.x.toFixed(2), +at.y.toFixed(2), +at.z.toFixed(2), power]);
-  W.fx.boom(at, power); sndAt('br-boom', 0.8, 0.9 + rnd() * 0.2, 50, at.x, at.z, 280);
+  { const s0 = W.fx.shake; W.fx.boom(at, power); W.fx.shake = s0 + (W.fx.shake - s0) * nearK(at.x, at.z, 40); }   // далекий вибух екран не трясе
+  sndAt('br-boom', 0.8, 0.9 + rnd() * 0.2, 50, at.x, at.z, 280);
   const R = 5.4 * power;
   // хто в радіусі — шкода (стіни глушать)
   const al = alive();
@@ -1091,7 +1109,7 @@ function explode(at, power, by) {
   for (const v of victims) {
     const f = v.f; if (!f.alive) continue;
     const rest = alive().filter(o => o !== f); if (!rest.length) break;
-    f.hp -= v.dmg; if (by && by !== f) by.dmg += v.dmg; hitFx(f, v.dmg, 'boom', null);
+    f.hp -= v.dmg; if (by && by !== f) by.dmg += v.dmg; hitFx(f, v.dmg, 'boom', null, by);
     if (f.hp <= 0) {
       const dir = new THREE.Vector3(f.x - at.x, 0, f.z - at.z); const L = dir.length() || 1; dir.multiplyScalar(1 / L);
       kill(f, by, 'boom', null, dir.multiplyScalar(Math.max(8, 26 - L * 3)).setY(12 + rnd() * 6));
@@ -1410,6 +1428,7 @@ function drawLabels() {
     G.pops = G.pops.filter(p => G.t - p.t < 0.9);
     c.textAlign = 'center'; c.textBaseline = 'middle';
     for (const p of G.pops) {
+      if (fpMe && p.by !== fpMe) continue;   // граєш сам — лише твої влучання
       const a = (G.t - p.t) / 0.9;
       if (!Lb.project(W.camera, _lv.set(p.x, p.y + 2.3 + a * 1.1, p.z), _lp)) continue;
       c.globalAlpha = 1 - a * a;
@@ -1528,10 +1547,11 @@ function mpConnect() {
   ws.onclose = () => { MP.ws = null; if (G) setTimeout(mpConnect, Math.min(5000, 600 * (++MP.retry))); };
 }
 function mpFighterList() { return G.fighters.map((f, i) => ({ nick: f.nick, idx: i, col: '#' + f.col.getHexString(), hp: Math.round(f.hp) })); }
-function mpRoster() { if (G) mpSend({ t: 'roster', key: MP.key || undefined, phase: G.phase === 'lobby' ? 'wait' : G.phase === 'outro' ? 'end' : 'fight', finalists: mpFighterList() }); }
+function mpRoster() { if (G) mpSend({ t: 'roster', key: MP.key || undefined, phase: G.phase === 'lobby' ? 'wait' : G.phase === 'outro' ? 'end' : 'fight', map: SO_BIG ? 'big' : 'island', finalists: mpFighterList() }); }
 function mpMap() {
   const r2 = v => Math.round(v * 100) / 100;
-  G.mapMsg = { t: 'map', cx: CX, cz: CZ, ar: WIDE ? AR * 1.42 : AR, hr: (WIDE ? AR * 1.42 : AR) + HUMAN_OUT,
+  // big — яку карту вантажити сторінці гравця; sq — пів-сторони квадратного поля широкого фіналу (0 — звичайне коло ar)
+  G.mapMsg = { t: 'map', big: SO_BIG ? 1 : 0, sq: WIDE ? +AR.toFixed(2) : 0, cx: CX, cz: CZ, ar: WIDE ? AR * 1.42 : AR, hr: (WIDE ? AR * 1.42 : AR) + HUMAN_OUT,
     bx: (G.boxes || []).filter(b => !b.dead && !b.soft).map(b => [r2(b.x), r2(b.z), r2(b.w), r2(b.d), b.t === 'crate' ? b.id : -1, r2(b.h), b.rot ? +b.rot.toFixed(3) : 0]),   // перешкоди — гравець рахує зіткнення в себе так само
     crates: G.crates.map(c => [+c.x.toFixed(2), +c.y.toFixed(2), +c.z.toFixed(2), +c.rot.toFixed(3), c.s]), finalists: mpFighterList() };
   mpSend(G.mapMsg);
@@ -1574,10 +1594,9 @@ function mpLobbyRender() {
   const rows = G.fighters.map(f => { const on = MP.joined.has(f.nick.toLowerCase());
     return '<div class="sf-mp-p' + (on ? ' on' : '') + '" style="--pc:#' + f.col.getHexString() + '"><i></i><span>' + esc(f.nick) + '</span><b>' + (on ? 'в игре' : 'бот') + '</b></div>'; }).join('');
   const n = G.fighters.filter(f => MP.joined.has(f.nick.toLowerCase())).length;
-  el.innerHTML = (SO_BIG ? '<div class="sf-mp-card"><div class="sf-mp-k">ФИНАЛ</div><div class="sf-mp-h">На большой карте за финалистов играют боты (игра по ссылке пока работает только на острове). Сам сыграть можешь ты — кнопка ниже.</div>' :
-  '<div class="sf-mp-card"><div class="sf-mp-k">ФИНАЛ · ИГРАЙ САМ</div>' +
+  el.innerHTML = '<div class="sf-mp-card"><div class="sf-mp-k">ФИНАЛ · ИГРАЙ САМ</div>' +
     '<div class="sf-mp-t">Финалисты, заходите:</div><button type="button" class="sf-mp-link' + (copied ? ' ok' : '') + '" id="sf-mp-link" title="Нажми, чтобы скопировать ссылку"><span>' + esc(link) + '</span><em>' + (copied ? 'скопировано' : 'нажми — скопируется') + '</em></button>' +
-    '<div class="sf-mp-h">Открой ссылку и напиши в чат код, который она покажет. Кто не зашёл — за того играет бот.</div>') +
+    '<div class="sf-mp-h">Открой ссылку и напиши в чат код, который она покажет. Кто не зашёл — за того играет бот.</div>' +
     '<div class="sf-mp-list">' + rows + '</div>' +
     '<button type="button" class="sf-mp-me' + (selfOn() ? ' on' : '') + '" id="sf-mp-me" title="Ты тоже выходишь в финал и играешь с этой страницы: WASD, мышь, G — граната"><i></i><span>Я тоже играю</span><b>' + (selfOn() ? 'да' : 'нет') + '</b></button>' +
     '<button type="button" class="sf-mp-go" id="sf-mp-go">СТАРТ' + (n ? ' · игроков ' + n : ' · все боты') + '</button></div>';
@@ -1586,11 +1605,6 @@ function mpLobbyRender() {
   if ($('sf-mp-link')) $('sf-mp-link').onclick = mpCopyLink;
 }
 function mpOpenLobby() {
-  if (SO_BIG) {   // сторінка гравця /play поки знає лише острів: на великій карті посилання не роздаємо — інакше гравець бачив би не ту карту
-    if (MP.ws) { try { MP.ws.onclose = null; MP.ws.close(); } catch (e) {} MP.ws = null; }
-    MP.joined = new Set(); MP.inputs.clear();
-    G.phase = 'lobby'; mpLobbyRender(); return;
-  }
   mpNewKey();   // новий фінал — нове посилання
   mpConnect();
   G.phase = 'lobby';

@@ -56,10 +56,11 @@ function onMsg(m) {
   } else if (m.t === 'bound') {
     nick = m.nick; try { localStorage.setItem(TOKEN_KEY, m.token); } catch (e) {}
     $('p-nick').textContent = '@' + nick;
-    screen('scr-wait'); init3d();
+    screen('scr-wait');   // карту вантажимо, щойно прийде склад фіналу (у ньому — яка карта)
   } else if (m.t === 'roster') {
     phase = m.phase; finalists = m.finalists || [];
     if (!nick) { renderFinals(finalists); return; }
+    if (phase !== 'off') { setMap(m.map === 'big'); init3d(); }
     if (phase === 'off') { $('p-off-t').textContent = 'Финал закончился. Спасибо за игру!'; screen('scr-off'); return; }
     if (phase === 'wait') { screen('scr-wait'); return; }
     if ((phase === 'fight' || phase === 'end') && mapMsg) screen('scr-game');
@@ -82,7 +83,11 @@ function renderFinals(list) {
 const V3 = (x, y, z) => new THREE.Vector3(x || 0, y || 0, z || 0);
 let W = null, loadP = null;
 let hmap = null;
+// яка карта у фіналі: острів 160×160 чи велика 1×1 км (каже стрімер у складі фіналу й у карті бою); інша карта, ніж уже завантажена, — перезавантаження
+let BIG = false, mapSet = false;
+function setMap(big) { if (mapSet && loadP && BIG !== !!big) { location.reload(); return; } BIG = !!big; mapSet = true; }
 function ground(x, z) {
+  if (BIG && W && W.walk) return Math.max(W.walk.floor(x, z), -0.3);   // велика карта: дороги й тротуари — теж опора (як у стрімера)
   const H = hmap; if (!H) return 0;
   const fx = (x + H.e) / H.step, fz = (z + H.e) / H.step, n = H.n;
   const i = Math.max(0, Math.min(n - 2, Math.floor(fx))), j = Math.max(0, Math.min(n - 2, Math.floor(fz)));
@@ -94,20 +99,24 @@ function setLoad(k, t) { const b = $('p-load-bar'); if (b) b.style.width = Math.
 function init3d() {
   if (loadP) return loadP;
   if (typeof THREE === 'undefined' || !window.BR3) return Promise.resolve(false);
-  let done = 0; const parts = 3 + BR3.loadIsland.parts, tick = () => setLoad(++done / parts);
-  setLoad(0.05, 'загружаем остров…');
-  loadP = Promise.all([BR3.loadKit().then(x => (tick(), x)), BR3.loadIsland(tick), BR3.loadGLB('soldier3.glb').then(x => (tick(), x)),
+  const big = BIG, loadMap = big ? BR3.loadBig : BR3.loadIsland;
+  let done = 0; const parts = 3 + loadMap.parts, tick = () => setLoad(++done / parts);
+  setLoad(0.05, 'загружаем карту…');
+  loadP = Promise.all([BR3.loadKit().then(x => (tick(), x)), loadMap(tick), BR3.loadGLB('soldier3.glb').then(x => (tick(), x)),
     BR3.loadGLB('fpgun2.glb').then(x => (tick(), x), () => (tick(), null))]).then(([kit, isl, sold, gun]) => {
     const cv = $('p-cv');
     const R = BR3.makeRenderer(cv, { dpr: TOUCH ? 1.25 : 1.5 });
     if (TOUCH) R.shadowMap.enabled = false;
     R.toneMappingExposure = 0.95;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 900);
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.5, big ? (TOUCH ? 1100 : 1900) : 900);
     const L = BR3.lights(scene, 60); L.hemi.intensity = 0.6; L.sun.intensity = 1.2; L.sun.color.set(0xfff0d0);
     BR3.focusSun(L.sun, 0, 0, 46);
     // той самий острів, що на стрімі: рельєф, реквізит, вода, небо (спільна збірка з brcore.js)
-    const I = BR3.buildIsland(scene, isl, { grid: false, sun: L.sun, shadows: !TOUCH, lite: TOUCH, fogNear: 150, fogFar: 560 });
+    const I = BR3.buildIsland(scene, isl, big
+      ? { grid: false, sun: L.sun, shadows: !TOUCH, lite: TOUCH, chunk: 96, farSmall: TOUCH ? 120 : 200, fogNear: TOUCH ? 220 : 350, fogFar: TOUCH ? 950 : 1450 }
+      : { grid: false, sun: L.sun, shadows: !TOUCH, lite: TOUCH, fogNear: 150, fogFar: 560 });
+    if (big && BR3.ZU.uWFar) BR3.ZU.uWFar.value.set((TOUCH ? 220 : 350) * 0.8, TOUCH ? 950 : 1450);
     hmap = I.hmap;
     const protos = I.protos;
     const wall = BR3.zoneWall(false); wall.visible = false; scene.add(wall);
@@ -117,12 +126,12 @@ function init3d() {
     // кільце під ногами (свій — яскравіше)
     const ringGeo = new THREE.RingGeometry(0.7, 0.95, 32).rotateX(-Math.PI / 2);
     const nm = BR3.nadeModel(), nadeGeo = nm.geo.clone().scale(1.15, 1.15, 1.15), nadeMat = nm.mat;   // власна «лимонка» (brcore.js)
-    W = { walk: new BR3.Walk(I), shots: new BR3.Shots(I), R, scene, camera, L, isl: I, protos, clips, sold, fx, labels, wall, ringGeo, nadeGeo, nadeMat, nades: [], fighters: [], crates: [], camPos: V3(), camLook: V3(), camInit: false };
+    W = { big, sunX: 1e9, sunZ: 1e9, walk: new BR3.Walk(I, big ? { solid: true, slope: 1.1 } : undefined), shots: new BR3.Shots(I), R, scene, camera, L, isl: I, protos, clips, sold, fx, labels, wall, ringGeo, nadeGeo, nadeMat, nades: [], fighters: [], crates: [], camPos: V3(), camLook: V3(), camInit: false };
     // зброя в кадрі — спільна зі стрімом (BR3.ViewModel): HK416 з руками бійця й коліматором
     try { W.vm = gun ? new BR3.ViewModel(gun, sold) : null; } catch (e) { console.warn('[play] зброя в кадрі', e); W.vm = null; }
     document.body.classList.toggle('vm', !!W.vm);
     if (BR3.sndInit) BR3.sndInit();
-    setLoad(1, 'остров загружен — ждём старт');
+    setLoad(1, 'карта загружена — ждём старт');
     window.addEventListener('resize', resize); resize();
     if (pendingMap) { const pm = pendingMap; pendingMap = null; onMap(pm); }
     requestAnimationFrame(loop);
@@ -153,7 +162,8 @@ function onMap(m) {
   mapMsg = m;
   m.bo = (m.bx || []).map(b => { const o = { x: b[0], z: b[1], w: b[2], d: b[3], id: b[4], h: b[5] == null ? 1e9 : b[5], dead: false }; if (b[6]) { o.c = Math.cos(b[6]); o.sn = Math.sin(b[6]); } return o; });
   if (nick && (phase === 'fight' || phase === 'end')) screen('scr-game');
-  if (!W) { pendingMap = m; return; }
+  setMap(!!m.big);
+  if (!W) { pendingMap = m; init3d(); return; }
   // старих прибрати
   W.fighters.forEach(f => { W.scene.remove(f.obj); W.scene.remove(f.ring); });
   W.crates.forEach(o => W.scene.remove(o));
@@ -184,7 +194,8 @@ function onMap(m) {
   });
   W.camInit = false;
   { const mf = W.fighters[myIdx]; if (mf && W.vm) W.vm.tint.value.setHSL(BR3.hue(mf.nick) / 360, 0.85, 0.36); }
-  if (m.cx != null) BR3.focusSun(W.L.sun, m.cx, m.cz, 46);   // тіні — навколо поля бою
+  if (m.cx != null && !m.sq) BR3.focusSun(W.L.sun, m.cx, m.cz, 46);   // тіні — навколо поля бою (на широкому полі їдуть за камерою, див. loop)
+  W.sunX = W.sunZ = 1e9;
 }
 function play(f, name, once) {
   const clip = W.clips[name]; if (!clip || f.actName === name) return;
@@ -248,16 +259,15 @@ function avatarHtml(n) {
 let rosterEls = null, rosterT = 0;
 function renderRoster() {
   if (!W || !W.fighters.length) return;
-  if (!rosterEls) {
-    rosterEls = W.fighters.map((f, i) => {
-      const el = document.createElement('div'); el.className = 'sf-pt' + (f.me ? ' me' : ''); el.style.setProperty('--pc', BR3.cssOf(f.nick));
-      el.innerHTML = '<div class="sf-pt-av">' + avatarHtml(f.nick) + '</div><em></em><i><b></b></i>'; return el;
-    });
-  }
+  if (!rosterEls) rosterEls = new Array(W.fighters.length);
+  const mk = i => { const f = W.fighters[i], el = document.createElement('div'); el.className = 'sf-pt' + (f.me ? ' me' : ''); el.style.setProperty('--pc', BR3.cssOf(f.nick));
+    el.innerHTML = '<div class="sf-pt-av">' + avatarHtml(f.nick) + '</div><em></em><i><b></b></i>'; return el; };
   const list = W.fighters.map((f, i) => ({ f, i })).sort((a, b) => (b.f.alive - a.f.alive) || ((b.f.kills || 0) - (a.f.kills || 0)) || (a.i - b.i));
-  const half = Math.ceil(list.length / 2), Lh = $('pl-roster-l'), Rh = $('pl-roster-r');
+  const MAXR = 8, half = Math.min(MAXR, Math.ceil(list.length / 2)), Lh = $('pl-roster-l'), Rh = $('pl-roster-r');
   list.forEach(({ f, i }, k) => {
-    const el = rosterEls[i], box = k < half ? Lh : Rh;
+    const box = k < half ? Lh : k < half + MAXR ? Rh : null;
+    if (!box) { const o = rosterEls[i]; if (o && o.parentNode) o.parentNode.removeChild(o); return; }
+    const el = rosterEls[i] || (rosterEls[i] = mk(i));
     if (el.parentNode !== box) box.appendChild(el);
     el.style.order = k; el.classList.toggle('dead', !f.alive);
     el.querySelector('b').style.width = Math.max(0, Math.min(100, f.hp)) + '%';
@@ -341,7 +351,7 @@ function loop() {
   for (let i = states.length - 1; i > 0; i--) { if (states[i - 1].at <= rt) { a = states[i - 1]; b = states[i]; break; } }
   const k = b.at > a.at ? Math.max(0, Math.min(1, (rt - a.at) / (b.at - a.at))) : 1;
   const latest = states[states.length - 1];
-  let aliveN = 0;
+  let aliveN = 0; const many = W.fighters.length > 24;
   W.fighters.forEach((f, i) => {
     const A = a.f[i], B = b.f[i]; if (!A || !B) return;
     f.x = A[0] + (B[0] - A[0]) * k; f.y = A[1] + (B[1] - A[1]) * k; f.z = A[2] + (B[2] - A[2]) * k; f.yaw = lerpAng(A[3], B[3], k);
@@ -354,10 +364,11 @@ function loop() {
     }
     f.lx = f.x; f.lz = f.z;
     const an = ANIMS[B[6]] || 'Idle'; play(f, an, an === 'Death' || an === 'HitReact');
-    f.mixer.update(dt);
+    const cd = many ? Math.hypot(f.x - W.camera.position.x, f.z - W.camera.position.z) : 0;
+    if (cd < 140) f.mixer.update(dt);
     f.obj.position.set(f.x, f.y, f.z); f.obj.rotation.set(0, f.yaw, 0); f.obj.scale.set(1, f.cs, 1);
-    f.ring.visible = f.alive && !f.me; f.ring.position.set(f.x, ground(f.x, f.z) + 0.08, f.z);
-    f.obj.visible = !(f.me && f.alive && fpsOn());            // від першої особи себе не бачимо
+    f.ring.visible = f.alive && !f.me && cd < 200; f.ring.position.set(f.x, ground(f.x, f.z) + 0.08, f.z);
+    f.obj.visible = !(f.me && f.alive && fpsOn()) && cd < 330;   // від першої особи себе не бачимо; дуже далеких не малюємо
   });
   const dead = new Set(b.cr || []); W.crates.forEach((g, i) => { g.visible = !dead.has(i); });
   const ns = b.n || [];
@@ -396,6 +407,7 @@ function loop() {
   { const live = phase === 'fight' && !endShown; let st = 0;
     if (live && zoneNow && me && me.alive) { const edge = zoneNow[2] - Math.hypot(view.px - zoneNow[0], view.pz - zoneNow[1]); st = edge < 0 ? 0.5 : Math.max(0, 1 - edge / 9) * 0.3; }
     BR3.sndLoop('br-amb', live ? 0.05 : 0, 0.8); BR3.sndLoop('br-storm', st, 0.35); }
+  if (mapMsg && mapMsg.sq) { const cp = fpsOn() ? W.camera.position : W.camLook; if (Math.hypot(cp.x - W.sunX, cp.z - W.sunZ) > 14) { W.sunX = cp.x; W.sunZ = cp.z; BR3.focusSun(W.L.sun, cp.x, cp.z, 46); } }
   radar(me);
   document.body.classList.toggle('fps', fpsOn());
   labels(me);
@@ -454,7 +466,7 @@ function fpsStep(dt, me) {
   if (jumpReq && act) view.jn = (view.jn + 1) % 100000;   // стрімеру — «натиснув стрибок» (чи вийде стрибнути, він вирішує за тими самими правилами)
   jumpReq = false;
   BR3.fpMove(PST, c, sdt, W.walk, M && M.bo);
-  if (M && M.cx != null) { const lim = M.hr || M.ar - 0.3, ad = Math.hypot(PST.x - M.cx, PST.z - M.cz); if (ad > lim) { PST.x = M.cx + (PST.x - M.cx) / ad * lim; PST.z = M.cz + (PST.z - M.cz) / ad * lim; } }   // за поле бою вибігти можна — назад жене зона
+  if (M && M.cx != null) { const lim = M.sq ? M.sq - 0.3 : M.hr || M.ar - 0.3, ad = M.sq ? Math.max(Math.abs(PST.x - M.cx), Math.abs(PST.z - M.cz)) : Math.hypot(PST.x - M.cx, PST.z - M.cz); if (ad > lim) { PST.x = M.cx + (PST.x - M.cx) / ad * lim; PST.z = M.cz + (PST.z - M.cz) / ad * lim; } }   // за поле бою вибігти можна — назад жене зона
   view.px = PST.x; view.pz = PST.z; view.gy = PST.gy; view.jy = PST.jy; view.jvy = PST.jvy;
   view.py += PST.shift; view.py += (view.gy - view.py) * Math.min(1, dt * 16);
   hist.push({ t: now, x: PST.x, z: PST.z }); if (hist.length > 120) hist.shift();
@@ -596,7 +608,7 @@ function radar(me) {
   x.fillStyle = 'rgba(10,14,24,0.6)'; x.fillRect(0, 0, S, S);
   x.strokeStyle = 'rgba(255,255,255,0.08)'; x.lineWidth = 1; for (const q of [0.33, 0.66]) { x.beginPath(); x.arc(R, R, (R - 4) * q, 0, 7); x.stroke(); }
   const M = mapMsg, Z = zoneNow; let out = false;
-  if (M && M.cx != null) { const c = to(M.cx, M.cz); x.strokeStyle = 'rgba(255,255,255,0.3)'; x.setLineDash([4, 4]); x.beginPath(); x.arc(c[0], c[1], M.ar * k, 0, 7); x.stroke(); x.setLineDash([]); }
+  if (M && M.cx != null && !M.sq) { const c = to(M.cx, M.cz); x.strokeStyle = 'rgba(255,255,255,0.3)'; x.setLineDash([4, 4]); x.beginPath(); x.arc(c[0], c[1], M.ar * k, 0, 7); x.stroke(); x.setLineDash([]); }
   if (Z) {
     const c = to(Z[0], Z[1]); out = Math.hypot(view.px - Z[0], view.pz - Z[1]) > Z[2];
     x.fillStyle = 'rgba(160,110,255,0.12)'; x.strokeStyle = out ? '#ff6b5a' : '#b48cff'; x.lineWidth = 2; x.beginPath(); x.arc(c[0], c[1], Math.max(1, Z[2] * k), 0, 7); x.fill(); x.stroke();
@@ -646,7 +658,7 @@ function labels(me) {
     if (!f.alive || (fps && f.me)) continue;
     if (!L.project(W.camera, V3(f.x, f.y + 2.3, f.z), _P)) continue;
     if (fps) { const d = Math.hypot(f.x - view.px, f.z - view.pz); if (seenInSight(f)) f.seenT = now; if (now - (f.seenT || -1e9) > 500) continue; L.pill(_P.x, _P.y, f.nick, { fs: 11, dot: f.col, hp: f.hp / 100, a: Math.max(0.35, 1 - d / 50) }); }
-    else L.pill(_P.x, _P.y, f.me ? 'ТЫ' : f.nick, { fs: f.me ? 13 : 11, dot: f.col, hp: f.hp / 100, border: f.me ? '#53fc18' : null });
+    else if (W.fighters.length <= 24 || f.me || Math.hypot(f.x - W.camLook.x, f.z - W.camLook.z) < 45) L.pill(_P.x, _P.y, f.me ? 'ТЫ' : f.nick, { fs: f.me ? 13 : 11, dot: f.col, hp: f.hp / 100, border: f.me ? '#53fc18' : null });
   }
 }
 // хіт-маркер: сервер підтвердив влучання гравця

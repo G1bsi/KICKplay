@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261210v';
+const V = '20261210z';
 const BASE = '/assets/models/br/';
 const cache = {};
 // текстура бійця: матеріал у грі власний (колір гравця в шейдері), тож карту кольору беремо з матеріалу моделі
@@ -1294,7 +1294,7 @@ function Walk(I, opt) {
   const H = this.H = I.hmap, kinds = I.kinds || {}, fields = {};
   opt = this.opt = opt || {};
   this.kinds = kinds; this.P = { y: 0, block: false, high: 0 }; this.P2 = { y: 0, block: false, high: 0 };
-  this.G = wkGround(I, H);
+  this.G = wkGround(I, H); this.fields = fields;
   const GC = this.GC = 4, GN = this.GN = Math.ceil(2 * H.e / GC) + 1, grid = this.grid = new Array(GN * GN).fill(null);
   this.n = 0;
   for (const p of I.place) {
@@ -1309,6 +1309,44 @@ function Walk(I, opt) {
   }
 }
 Walk.prototype.kind = function (key) { return wkKind(key, this.kinds); };
+// Суцільний слід будівлі на рівні тіла (лише з opt.solid): прямокутники [x0, x1, z0, z1] у координатах моделі.
+// Стіни беруться з тих самих вокселів, що не пускають гравця, а все, куди знадвору не дійти (кімнати), вважається суцільним.
+// Це коробки для ботів, їхньої сітки шляхів і променів: рамка всієї моделі тут не годиться — під звисом даху, на ґанку
+// чи у внутрішньому куті Г-подібного будинку вона давала «невидиму стіну», а зменшена на 10 % пускала бота в стіну великого цеху.
+Walk.prototype.rects = function (key) {
+  const F = this.fields[key]; if (!F || !F.col) return null;
+  if (F.rects) return F.rects;
+  const nx = F.nx, nz = F.nz, W = nx + 2, Hn = nz + 2, g = new Uint8Array(W * Hn), st = [0];
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const m = (j * nx + i) * WK_NB;
+    for (let b = 0; b < WK_NB; b++) { const t = F.col[m + b]; if (t > WK_STEP && F.y0 + b * WK_BIN < WK_HEAD) { g[(j + 1) * W + i + 1] = 1; break; } }
+  }
+  g[0] = 2;   // заливка знадвору (рамка в одну клітинку довкола — вільна)
+  while (st.length) {
+    const c = st.pop(), ci = c % W, cj = (c - ci) / W;
+    if (ci > 0 && !g[c - 1]) { g[c - 1] = 2; st.push(c - 1); } if (ci < W - 1 && !g[c + 1]) { g[c + 1] = 2; st.push(c + 1); }
+    if (cj > 0 && !g[c - W]) { g[c - W] = 2; st.push(c - W); } if (cj < Hn - 1 && !g[c + W]) { g[c + W] = 2; st.push(c + W); }
+  }
+  // розкладаємо слід на кілька найбільших прямокутників (хата — один, Г-подібний будинок — два, силос — до восьми);
+  // смужки в одну клітинку (підвіконня, наличники) не беремо — це не перешкода
+  const out = [], hh = new Int32Array(W), sk = new Int32Array(W + 1), cell = F.cell, cut = cell * 0.25;
+  for (let n = 0; n < 8; n++) {
+    let best = 0, bi0 = 0, bi1 = 0, bj0 = 0, bj1 = 0; hh.fill(0);
+    for (let j = 0; j < Hn; j++) {
+      let top = 0;
+      for (let i = 0; i <= W; i++) {
+        if (i < W) hh[i] = g[j * W + i] !== 2 ? hh[i] + 1 : 0;
+        const h = i < W ? hh[i] : 0;
+        while (top && hh[sk[top - 1]] >= h) { const k = sk[--top], l = top ? sk[top - 1] + 1 : 0, a = hh[k] > 1 && i - l > 1 ? hh[k] * (i - l) : 0; if (a > best) { best = a; bi0 = l; bi1 = i - 1; bj1 = j; bj0 = j - hh[k] + 1; } }
+        sk[top++] = i;
+      }
+    }
+    if (best < 2 || best * cell * cell < 0.08) break;
+    for (let j = bj0; j <= bj1; j++) for (let i = bi0; i <= bi1; i++) g[j * W + i] = 2;
+    out.push([F.x0 + (bi0 - 1.5) * cell + cut, F.x0 + (bi1 - 0.5) * cell - cut, F.z0 + (bj0 - 1.5) * cell + cut, F.z0 + (bj1 - 0.5) * cell - cut]);
+  }
+  return (F.rects = out);
+};
 // рельєф без моделей (метри); floor — те саме, але не глибше, ніж «по груди»
 Walk.prototype.raw = function (x, z) {
   const H = this.H, fx = (x + H.e) / H.step, fz = (z + H.e) / H.step, n = H.n;

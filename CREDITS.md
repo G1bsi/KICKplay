@@ -57,7 +57,8 @@
 процедурні текстури цегли, асфальту, профнастилу й бетону — `tools/br_textures_extra.py`.
 Окремий набір `bigmap_ext.glb` (`K_S_*`) — моделі зі [Sketchfab](https://sketchfab.com), ліцензія
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Змінено: зменшено текстури, прибрано землю/траву зі сцен, змінено масштаб,
-обʼєднано в одну модель.
+обʼєднано в одну модель;
+відкриті ворота й двері (`S_barn`, `S_factory`, `S_hangar`) закрито площинами з фасаду тієї ж моделі — `tools/br_ext_plugs.py`.
 
 - **Old Russian House** — автор vodum_games (`S_ruhouse1`). https://sketchfab.com/3d-models/5545835e67164fb49900a9aee589feee
 - **Soviet Panel Brutal building (Baked)** — автор narighillya (`S_panel5`, один із двох будинків). https://sketchfab.com/3d-models/deb2133873534b8ebec4c97e5c7f6c3b
