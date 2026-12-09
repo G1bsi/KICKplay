@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261210s';
+const V = '20261210t';
 const BASE = '/assets/models/br/';
 const cache = {};
 // текстура бійця: матеріал у грі власний (колір гравця в шейдері), тож карту кольору беремо з матеріалу моделі
@@ -38,6 +38,9 @@ const SND = ['br-shot', 'br-shot2', 'br-boom', 'br-zap', 'br-chute', 'br-land', 
   'br-step1', 'br-step2', 'br-step3', 'br-step4', 'br-magout', 'br-magin', 'br-bolt', 'br-empty', 'br-hurt', 'br-heart', 'br-whiz', 'br-ping', 'br-jland', 'br-pin', 'br-ads', 'br-kill'];
 // фонові петлі: назва → довжина петлі, с (див. KPS.loop)
 const LOOPS = { 'br-amb': 26, 'br-storm': 9 };
+// Загальна гучність режиму на сторінці стрімера (лобі й фінал): два стрімери сказали, що гучно (2026-12-10) — удвічі тихіше.
+// Сторінка гравця /play лишається як була: там гравець чує лише свій бій.
+const SND_K = /\/play(\.html)?\/?$/.test(location.pathname) ? 1 : 0.5;
 let sndLoaded = false;
 function sndInit() { if (sndLoaded || !window.KPS) return; sndLoaded = true; SND.forEach(n => KPS.load(n)); }
 const lastSnd = {};
@@ -46,12 +49,13 @@ function snd(name, vol, rate, minGap, pan) {
   const now = performance.now();
   if (minGap && lastSnd[name] && now - lastSnd[name] < minGap) return;
   lastSnd[name] = now;
-  KPS.play(name, vol == null ? 0.7 : vol, rate || 1, pan || 0);
+  KPS.play(name, (vol == null ? 0.7 : vol) * SND_K, rate || 1, pan || 0);
 }
 // фонова петля (атмосфера острова, гул бурі): одна на назву; гучність міняємо плавно
 const loops = {};
 function sndLoop(name, vol, smooth) {
   if (!window.KPS || !KPS.loop) return;
+  vol *= SND_K;
   let h = loops[name];
   if (!h) { if (!(vol > 0)) return; h = loops[name] = KPS.loop(name, 0, LOOPS[name]); }
   if (Math.abs(h.vol - vol) > 0.004) h.set(vol, smooth || 0.4);
