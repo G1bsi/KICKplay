@@ -10,7 +10,11 @@
 
 const RL_COLS = 'ABCDEFGHIJ';
 const RL_N = 10;                        // 10×10 клітинок
-const RL_CELL = 16;                     // світових одиниць на клітинку (острів 160×160, blender/br_island3.py)
+// карта: острів 160×160 (типово) або велика 1×1 км (прототип; ?map=big чи localStorage.brMap = 'big', кнопка в тестовій панелі на локалці)
+const RL_BIG = (() => { try { const m = /[?&]map=(big|island)\b/.exec(location.search); return m ? m[1] === 'big' : localStorage.getItem('brMap') === 'big'; } catch (e) { return false; } })();
+const RL_CELL = RL_BIG ? 102.4 : 16;    // світових одиниць на клітинку (острів — blender/br_island3.py, велика карта — blender/br_bigmap.py)
+const RL_K = RL_CELL / 16;              // у скільки разів карта більша за острів: на це множаться всі «картові» відстані лобі (на острові = 1)
+const RL_ZMIN = RL_BIG ? 0.02 : 0.17;   // найближчий зум камери лобі
 const RL_HALF = RL_N * RL_CELL / 2;      // пів-сторони поля
 const RL_SAVE_KEY = 'royaleState';
 const RL_MIN_RADIUS = 0.5;
@@ -115,7 +119,7 @@ function rlEnsureDom() {
 // ══════════════════════════ 3D-ОСТРІВ (MOBA-подача) ══════════════════════════
 // Острів зібрано в Blender (blender/br_island3.py → models/br/island3.glb + island_kit3.glb + island3.json, будинки й техніка —
 // зі старого island_kit.glb): рельєф із вершинними кольорами, дерева/будинки/табір — інстансами набору (BR3.buildIsland). Бійці — анімований мультяшний солдат
-// (models/br/soldier.glb: Idle, Run, Death, Wave…), під ногами — кольорове коло гравця, над головою — нік і смужка.
+// (models/br/soldier3.glb — боєць із текстурою й HK416 зі Sketchfab на нашому скелеті, blender/br_soldier3.py; анімації Idle, Run, Death, Wave…), під ногами — кольорове коло гравця, над головою — нік і смужка.
 // Камера — зверху під кутом, як у MOBA: колесо — зум, тягнути мишею — рух, мінімапа зліва внизу.
 const RV = { ready: false, loading: null, vis: new Map(), t: 0, last: 0, raf: 0, cam: { x: 0, z: 2, zoom: 1, tx: 0, tz: 2, tzoom: 1, focus: null, fp: null },
   plane: null, missiles: [], zoneAnim: null, redK: 0, redTarget: 0, red: null, drag: null };
@@ -156,17 +160,18 @@ function rl3dInit() {
   if (RV.ready) return Promise.resolve(true);
   if (RV.loading) return RV.loading;
   if (typeof THREE === 'undefined' || !window.BR3 || !THREE.SkeletonUtils) return Promise.resolve(false);
-  RV.loading = Promise.all([BR3.loadKit(), BR3.loadIsland(), BR3.loadGLB('soldier.glb')]).then(([kit, isl, sold]) => {
+  RV.loading = Promise.all([BR3.loadKit(), (RL_BIG ? BR3.loadBig() : BR3.loadIsland()), BR3.loadGLB('soldier3.glb')]).then(([kit, isl, sold]) => {
     const host = rlDom.stage;
     const cv = document.createElement('canvas'); cv.className = 'rl-cv'; host.insertBefore(cv, host.firstChild);
     const R = BR3.makeRenderer(cv, { dpr: 1.5 });
     R.toneMappingExposure = 0.95;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(32, 1, 1, 1600);
-    const L = BR3.lights(scene, 150, 4096);
-    L.hemi.intensity = 0.55; L.sun.intensity = 1.2; L.sun.color.set(0xfff0d0); BR3.focusSun(L.sun, 0, 0, 122);
+    const camera = new THREE.PerspectiveCamera(32, 1, RL_BIG ? 2 : 1, 1600 * RL_K);
+    const L = BR3.lights(scene, RL_BIG ? 700 : 150, 4096);
+    L.hemi.intensity = 0.55; L.sun.intensity = 1.2; L.sun.color.set(0xfff0d0); BR3.focusSun(L.sun, 0, 0, RL_BIG ? 600 : 122);
     // острів: рельєф (сітка, шторм, червона зона), реквізит інстансами, вода, небо — спільна збірка з brcore.js
-    const I = BR3.buildIsland(scene, isl, { grid: true, sun: L.sun, fogNear: 330, fogFar: 780 });
+    const I = BR3.buildIsland(scene, isl, RL_BIG ? { grid: true, sun: L.sun, chunk: 96, farSmall: 200, fogNear: 1600, fogFar: 2700 } : { grid: true, sun: L.sun, fogNear: 330, fogFar: 780 });
+    if (RL_BIG) BR3.ZU.uGridW.value = 0.45;
     // фінал б'ється прямо на острові — йому потрібні моделі, розстановка й типи колайдерів
     RV.isl = I; RV.hmap = I.hmap; RV.foot = I.foot; RV.terrain = I.terrain; RV.protos = I.protos; RV.place = I.place; RV.props = I.props; RV.kinds = I.kinds;
     RV.wall = BR3.zoneWall(true); RV.wall.visible = false; scene.add(RV.wall);
@@ -191,7 +196,7 @@ function rl3dInit() {
     host.addEventListener('mouseleave', () => { rlUnhover(); RV.drag = null; });
     host.addEventListener('mousedown', e => { if (e.target === RV.cv || e.target.classList.contains('br-labels')) RV.drag = { x: e.clientX, y: e.clientY, cx: RV.cam.tx, cz: RV.cam.tz, moved: false }; });
     window.addEventListener('mouseup', () => { RV.drag = null; });
-    host.addEventListener('wheel', e => { e.preventDefault(); RV.cam.tzoom = Math.max(0.17, Math.min(1, RV.cam.tzoom * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
+    host.addEventListener('wheel', e => { e.preventDefault(); RV.cam.tzoom = Math.max(RL_ZMIN, Math.min(1, RV.cam.tzoom * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
     window.addEventListener('resize', rlResize3d);
     rlResize3d();
     rlSnapMinimap();
@@ -213,13 +218,13 @@ function rlResize3d() {
   const yTop = 0.95, yBot = -1 + 2 * (dockPx + 10) / h, yMid = (yTop + yBot) / 2;   // низ кадру — над доком: нижній ряд клітинок і букви колонок видно повністю
   const span = (hz) => { rlCamPose(0, hz, 1, pos, look); cam.position.copy(pos); cam.lookAt(look); cam.updateMatrixWorld(true);
     let y0 = 9, y1 = -9, xm = 0;
-    for (const [x, z] of [[-RL_HALF - 8, -RL_HALF - 7], [RL_HALF + 8, -RL_HALF - 7], [-RL_HALF - 8, RL_HALF + 8], [RL_HALF + 8, RL_HALF + 8]]) { p.set(x, 1, z).project(cam); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); xm = Math.max(xm, Math.abs(p.x)); }
+    for (const [x, z] of [[-RL_HALF - 8 * RL_K, -RL_HALF - 7 * RL_K], [RL_HALF + 8 * RL_K, -RL_HALF - 7 * RL_K], [-RL_HALF - 8 * RL_K, RL_HALF + 8 * RL_K], [RL_HALF + 8 * RL_K, RL_HALF + 8 * RL_K]]) { p.set(x, 1, z).project(cam); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); xm = Math.max(xm, Math.abs(p.x)); }
     return { y0, y1, xm }; };
-  let lo = 40, hi = 1000, homeZ = 2;
+  let lo = 40 * RL_K, hi = 1000 * RL_K, homeZ = 2;
   for (let it = 0; it < 30; it++) {
     const D = (lo + hi) / 2; RV.Dfit = D;
     // зсув погляду так, щоб середина острова припала на середину вільної зони
-    let a = -70, b = 100;
+    let a = -70 * RL_K, b = 100 * RL_K;
     for (let k = 0; k < 22; k++) { const m = (a + b) / 2, S = span(m); if ((S.y0 + S.y1) / 2 < yMid) a = m; else b = m; }
     const hz = (a + b) / 2, S = span(hz);
     if (S.xm <= 0.96 && S.y1 <= yTop && S.y0 >= yBot) { hi = D; homeZ = hz; } else lo = D;
@@ -254,20 +259,28 @@ const _rlV = new THREE.Vector3(), _rlV2 = new THREE.Vector3(), _rlP = { x: 0, y:
 const RL_PITCH = 0.98;   // ~56° вниз
 function rlCamPose(cx, cz, zoom, out, look) {
   const D = (RV.Dfit || 230) * zoom;
-  look.set(cx, 1, cz);
-  out.set(cx, 1 + Math.sin(RL_PITCH) * D, cz + Math.cos(RL_PITCH) * D);
+  const ly = RL_BIG && zoom < 0.999 ? (RV.cam.ly || 1) : 1;   // велика карта: зблизька дивимось на висоту рельєфу, а не на рівень моря
+  look.set(cx, ly, cz);
+  out.set(cx, ly + Math.sin(RL_PITCH) * D, cz + Math.cos(RL_PITCH) * D);
   return D;
 }
 function rlCamera(dt) {
   const C = RV.cam, k = Math.min(1, dt * 5);
   const F = C.focus ? RV.vis.get(C.focus) : null;
-  if (F) { C.tx = F.x; C.tz = F.z + 1; C.tzoom = 0.2; }
-  const lim = (RL_HALF + 5) * (1 - C.tzoom) + 4;
-  C.tx = Math.max(-lim, Math.min(lim, C.tx)); C.tz = Math.max(-lim, Math.min(Math.max(lim + 6, (RV.homeZ == null ? 2 : RV.homeZ) + 1), C.tz));
+  if (F) { C.tx = F.x; C.tz = F.z + (RL_BIG ? 0.5 : 1); C.tzoom = RL_BIG ? 0.024 : 0.2; }
+  const lim = (RL_HALF + 5 * RL_K) * (1 - C.tzoom) + 4 * RL_K;
+  C.tx = Math.max(-lim, Math.min(lim, C.tx)); C.tz = Math.max(-lim, Math.min(Math.max(lim + 6 * RL_K, (RV.homeZ == null ? 2 : RV.homeZ) + 1), C.tz));
   C.x += (C.tx - C.x) * k; C.z += (C.tz - C.z) * k; C.zoom += (C.tzoom - C.zoom) * k;
+  if (RL_BIG) { const w = rlClamp((0.8 - C.zoom) / 0.5, 0, 1), ty = 1 + Math.max(0, rlGround(C.x, C.z)) * w; C.ly = C.ly == null ? ty : C.ly + (ty - C.ly) * k; }
   const pos = _rlV, look = _rlV2;
-  rlCamPose(C.x, C.z, C.zoom, pos, look);
-  const sh = RV.fx.shake;
+  const D = rlCamPose(C.x, C.z, C.zoom, pos, look);
+  if (RL_BIG) {
+    // туман і далека вода — від дистанції камери (згори видно всю карту, зблизька — глибина); тіні різкіші там, куди дивимось
+    const f = RV.scene.fog; f.near = Math.max(350, D * 1.1); f.far = f.near + 1100; BR3.ZU.uWFar.value.set(f.near * 0.8, f.far);
+    const half = Math.max(60, Math.min(600, D * 0.7));
+    if (!RV.sunD || Math.abs(half - RV.sunD) > RV.sunD * 0.1 || Math.hypot(C.x - RV.sunX, C.z - RV.sunZ) > RV.sunD * 0.25) { RV.sunD = half; RV.sunX = C.x; RV.sunZ = C.z; BR3.focusSun(RV.L.sun, C.x, C.z, half); }
+  }
+  const sh = RV.fx.shake * (RV.sk || 1);
   if (sh > 0) { pos.x += (Math.random() - 0.5) * sh * 1.4; pos.y += (Math.random() - 0.5) * sh; pos.z += (Math.random() - 0.5) * sh * 1.4; }
   RV.camera.position.copy(pos); RV.camera.lookAt(look);
 }
@@ -276,13 +289,16 @@ function rlCamera(dt) {
 function rlSpotIn(c, r, nick) {
   const x0 = rlWX(c), z0 = rlWZ(r), others = [];
   RV.vis.forEach(v => { if (!v.dead && v.c === c && v.r === r && v.nick !== nick) others.push(v); });
+  // будівлі поруч із клітинкою — один раз на клітинку (на великій карті їх тисячі)
+  const fk = c * 16 + r, fc = RV.footC || (RV.footC = {}), fm = RL_BIG ? 2.5 : 0.8, md0 = 3.5 * RL_K;
+  const FL = fc[fk] || (fc[fk] = RV.foot.filter(f => Math.abs(f[0] - x0) < RL_CELL * 0.5 + f[2] + 3 && Math.abs(f[1] - z0) < RL_CELL * 0.5 + f[2] + 3));
   let best = null, bestS = -1e9;
   for (let k = 0; k < 26; k++) {
     const x = x0 + (Math.random() - 0.5) * RL_CELL * 0.84, z = z0 + (Math.random() - 0.5) * RL_CELL * 0.84;
     let s = 0;
-    for (const f of RV.foot) { const d = Math.hypot(x - f[0], z - f[1]) - f[2]; if (d < 0.8) s -= (0.8 - d) * 5; }
+    for (const f of FL) { const d = Math.hypot(x - f[0], z - f[1]) - f[2]; if (d < fm) s -= (fm - d) * 5; }
     let md = 99; for (const o of others) md = Math.min(md, Math.hypot(x - o.tx, z - o.tz));
-    s += Math.min(md, 3.5) * 1.6;
+    s += Math.min(md, md0) * 1.6 / RL_K;
     if (rlGround(x, z) < 0.15) s -= 5;
     if (s > bestS) { bestS = s; best = { x, z }; }
   }
@@ -293,11 +309,11 @@ function rlVisAdd(p, drop) {
   const col = BR3.colorOf(p.nick);
   const uni = new THREE.Color().setHSL(BR3.hue(p.nick) / 360, 0.85, 0.36);   // форма — насиченіша й темніша за нік
   const o = THREE.SkeletonUtils.clone(RV.soldier.scene);
-  const mat = rlSoldierMat(uni);
+  const mat = rlSoldierMat(uni); mat.map = BR3.soldMap(RV.soldier);
   let head = null;
   let skel = null;
   o.traverse(n => { if (n.isMesh) { n.material = mat; n.castShadow = true; n.frustumCulled = false; if (n.isSkinnedMesh) skel = n.skeleton; } if (n.isBone && /^Head$/.test(n.name)) head = n; });
-  o.scale.setScalar(RL_SOLDIER_S);
+  o.scale.setScalar(RL_SOLDIER_S * (RV.sk || 1));
   RV.scene.add(o);
   const mixer = new THREE.AnimationMixer(o);
   const v = { nick: p.nick, num: p.num, c: p.col, r: p.row, tx: sp.x, tz: sp.z, x: sp.x, z: sp.z, y: rlStand(sp.x, sp.z), yaw: (Math.random() - 0.5) * 1.2,
@@ -305,7 +321,7 @@ function rlVisAdd(p, drop) {
   // кістки (43 матриці + завантаження в текстуру) — лише коли поза справді змінилась: при 300+ гравцях це ~5 мс на кадр
   if (skel) { const up = skel.update; skel.update = function () { if (v.pose) { v.pose = false; up.call(skel); } }; }
   if (drop) {
-    v.mode = 'chute'; v.y += 30 + Math.random() * 8; v.drop = 1;
+    v.mode = 'chute'; v.y += (30 + Math.random() * 8) * RL_K; v.drop = 1;
     const cm = rlSoldierMat(uni); cm.side = THREE.DoubleSide;
     v.chute = new THREE.Mesh(RV.chuteGeo, cm); v.chute.scale.setScalar(0.01); o.add(v.chute); v.chute.position.set(0, 1.55, 0);
     BR3.snd && BR3.snd('br-chute', 0.3, 1, 150);
@@ -346,7 +362,7 @@ function rlSync3d(initial) {
     if (on && !v.crown && v.head) { v.crown = new THREE.Mesh(RV.crownGeo, RV.crownMat); v.crown.position.set(0, 0.62, 0); v.crown.scale.setScalar(1.35); v.head.add(v.crown); }
     if (!on && v.crown) { v.crown.parent && v.crown.parent.remove(v.crown); v.crown = null; }
   });
-  if (w && RV.cam.focus !== w.nick) { RV.cam.focus = w.nick; RV.fx.confetti(new THREE.Vector3(w.x, w.y + 4, w.z), 140, 10); }
+  if (w && RV.cam.focus !== w.nick) { RV.cam.focus = w.nick; RV.fx.confetti(new THREE.Vector3(w.x, w.y + 4 * (RV.sk || 1), w.z), 140, 10); }
   if (!w) RV.cam.focus = null;
   rlKick();
 }
@@ -358,12 +374,12 @@ function rlVisDie(v, cause, quiet) {
   if (v.drop) { v.y = rlStand(v.x, v.z); v.drop = 0; }
   rlPlay(v, 'Death', true);
   if (quiet) { v.act.time = v.act.getClip().duration; v.mixer.update(0); v.pose = true; return; }
-  let dx = (Math.random() - 0.5), dz = (Math.random() - 0.5), k = 4, up = 7;
+  let dx = (Math.random() - 0.5), dz = (Math.random() - 0.5), k = 4, up = 7; const sk = v.gk = RV.sk || 1;
   if (cause && cause.from) {
     dx = v.x - cause.from.x; dz = v.z - cause.from.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-    if (cause.kind === 'boom') { k = Math.max(9, 26 - L * 1.2); up = 15 + Math.random() * 7; } else { k = 7; up = 8; }
+    if (cause.kind === 'boom') { k = Math.max(9, 26 - L / sk * 1.2); up = 15 + Math.random() * 7; } else { k = 7; up = 8; }
   }
-  v.vx = dx * k; v.vz = dz * k; v.vy = up; v.air = true; v.spin = (Math.random() - 0.5) * 12;
+  v.vx = dx * k * sk; v.vz = dz * k * sk; v.vy = up * sk; v.air = true; v.spin = (Math.random() - 0.5) * 12;
   v.yaw = Math.atan2(-dx, -dz);   // падає навзнак від удару
 }
 
@@ -372,6 +388,9 @@ function rlStep3d(dt) {
   const t = RV.t;
   BR3.ZU.uTime.value = t;
   RV.isl.step(dt, RV.camera);
+  // велика карта: фігурки здалеку великі (як фішки на мапі), зблизька — справжнього зросту; на острові sk = 1
+  const sk = RL_BIG ? Math.max(1 / RL_SOLDIER_S, RL_K * Math.pow(Math.min(1, RV.cam.zoom), 0.8)) : 1, skCh = sk !== RV.sk;
+  RV.sk = sk; RV.fx.S = sk;
   // зона
   const Z = RV.zoneAnim;
   let zc = null;
@@ -384,7 +403,7 @@ function rlStep3d(dt) {
   if (zc) {
     const X = rlWX(zc.cx), Zz = rlWZ(zc.cy), Rr = zc.radius * RL_CELL;
     BR3.ZU.uZone.value.set(X, Zz, Rr, 1);
-    RV.wall.visible = true; RV.wall.position.set(X, -3, Zz); RV.wall.scale.set(Rr * Math.SQRT2, 36, Rr * Math.SQRT2);
+    RV.wall.visible = true; RV.wall.position.set(X, -3 * RL_K, Zz); RV.wall.scale.set(Rr * Math.SQRT2, 36 * RL_K, Rr * Math.SQRT2);
   } else { BR3.ZU.uZone.value.w = 0; RV.wall.visible = false; }
   BR3.ZU.uGrid.value = 1; BR3.ZU.uZoneSq.value = 1;
   RV.redK += (RV.redTarget - RV.redK) * Math.min(1, dt * 5);
@@ -394,8 +413,8 @@ function rlStep3d(dt) {
   for (let i = RV.missiles.length - 1; i >= 0; i--) {
     const m = RV.missiles[i]; m.t += dt;
     const k = Math.min(1, Math.max(0, m.t) / m.dur);
-    m.mesh.position.set(m.x + m.dx * (1 - k), m.gy + 60 * (1 - k * k), m.z + m.dz * (1 - k));
-    if (m.t > 0 && Math.random() < 0.9) RV.fx.trail(_rlTmp.copy(m.mesh.position).add(new THREE.Vector3(0, 2.5, 0)));
+    m.mesh.position.set(m.x + m.dx * (1 - k), m.gy + 60 * RL_K * (1 - k * k), m.z + m.dz * (1 - k));
+    if (m.t > 0 && Math.random() < 0.9) RV.fx.trail(_rlTmp.copy(m.mesh.position).add(new THREE.Vector3(0, 2.5 * sk, 0)));
     if (k >= 1) {
       RV.scene.remove(m.mesh); RV.missiles.splice(i, 1);
       const at = new THREE.Vector3(m.x, m.gy, m.z);
@@ -407,7 +426,7 @@ function rlStep3d(dt) {
   if (RV.plane.visible) {
     const P = RV.planeFly; P.t += dt; const k = P.t / P.dur;
     if (k >= 1) RV.plane.visible = false;
-    else { RV.plane.position.set(P.ax + (P.bx - P.ax) * k, 78, P.az + (P.bz - P.az) * k); RV.plane.rotation.set(0, P.yaw, Math.sin(RV.t * 0.8) * 0.06); RV.plane.scale.setScalar(1.15); }
+    else { RV.plane.position.set(P.ax + (P.bx - P.ax) * k, 78 * RL_K, P.az + (P.bz - P.az) * k); RV.plane.rotation.set(0, P.yaw, Math.sin(RV.t * 0.8) * 0.06); RV.plane.scale.setScalar(1.15 * RL_K); }
   } else if (!rlJoinLocked && rlPhase === 'playing' && Object.keys(rlPlayers).length && RV.t - (RV.planeAt || -99) > 26) rlFlyPlane();
   // бійці
   let ri = 0, fresh = 0;
@@ -415,13 +434,13 @@ function rlStep3d(dt) {
   for (const v of RV.list) {
     if (v.dead) {
       if (v.air) {
-        v.vy -= 30 * dt; v.x += v.vx * dt; v.z += v.vz * dt; v.y += v.vy * dt;
+        v.vy -= 30 * (v.gk || 1) * dt; v.x += v.vx * dt; v.z += v.vz * dt; v.y += v.vy * dt;
         const gy = rlStand(v.x, v.z);
-        if (v.y <= gy) { v.y = gy; if (v.vy < -6) { v.vy = -v.vy * 0.25; v.vx *= 0.5; v.vz *= 0.5; RV.fx.dust(new THREE.Vector3(v.x, gy, v.z), 0.5); } else { v.air = false; v.vy = 0; } }
+        if (v.y <= gy) { v.y = gy; if (v.vy < -6 * (v.gk || 1)) { v.vy = -v.vy * 0.25; v.vx *= 0.5; v.vz *= 0.5; RV.fx.dust(new THREE.Vector3(v.x, gy, v.z), 0.5); } else { v.air = false; v.vy = 0; } }
       }
     } else if (v.mode === 'chute') {
       const gy = rlStand(v.x, v.z);
-      v.y -= dt * (10 + Math.sin(t * 2 + v.num) * 1.4); v.yaw += dt * 0.5;
+      v.y -= dt * (10 + Math.sin(t * 2 + v.num) * 1.4) * RL_K; v.yaw += dt * 0.5;
       if (v.chute) { const c = Math.min(1, v.chute.scale.x + dt * 3); v.chute.scale.setScalar(c); v.chute.rotation.z = Math.sin(t * 2 + v.num) * 0.08; }
       if (v.y <= gy) {
         v.y = gy; v.mode = 'stand'; v.drop = 0; v.yaw = (Math.random() - 0.5) * 1.2;
@@ -433,11 +452,11 @@ function rlStep3d(dt) {
       const dx = v.tx - v.x, dz = v.tz - v.z, d = Math.hypot(dx, dz);
       if (d > 0.3) {
         // швидка перебіжка: база 22 од./с (~пів секунди на клітинку), на далеку відстань — розгін, тож навіть через увесь острів ≈ 2 с
-        const vel = Math.max(22, d * 1.7), sp = Math.min(d, dt * vel);
+        const vel = Math.max(22 * RL_K, d * 1.7), sp = Math.min(d, dt * vel);
         v.x += dx / d * sp; v.z += dz / d * sp; v.y = rlStand(v.x, v.z);
         const want = Math.atan2(dx, dz); let a = want - v.yaw; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; v.yaw += a * Math.min(1, dt * 14);
         if (v.mode !== 'run') { v.mode = 'run'; rlPlay(v, 'Run'); }
-        if (v.act) v.act.timeScale = Math.min(2.4, Math.max(1.4, vel / 16));   // ноги встигають за швидкістю
+        if (v.act) v.act.timeScale = Math.min(2.4, Math.max(1.4, vel / (16 * RL_K)));   // ноги встигають за швидкістю
       } else if (v.mode === 'run') { v.mode = 'stand'; rlPlay(v, 'Idle'); }
       if (v.crown && v.actName !== 'Wave') rlPlay(v, 'Wave');
       if (!v.crown && v.actName === 'Wave' && v.mode === 'stand') rlPlay(v, 'Idle');
@@ -447,9 +466,10 @@ function rlStep3d(dt) {
     if (!crowd || (v.dead ? RV.t - v.diedT < 2.5 : v.mode !== 'stand' || (RV.fr + v.num) % 3 === 0)) { v.mixer.update(v.mdt); v.mdt = 0; v.pose = true; }
     if (v.px !== v.x || v.py !== v.y || v.pz !== v.z || v.pyaw !== v.yaw) { v.px = v.x; v.py = v.y; v.pz = v.z; v.pyaw = v.yaw; v.pose = true; }
     v.obj.position.set(v.x, v.y, v.z); v.obj.rotation.set(0, v.yaw, 0);
+    if (skCh) { v.obj.scale.setScalar(RL_SOLDIER_S * sk); v.pose = true; }
     // кільце
     if (!v.dead || RV.t - v.diedT < 1.2) {
-      const gy = rlStand(v.x, v.z) + 0.07, sc = v.dead ? 1 - (RV.t - v.diedT) / 1.2 : (v.mode === 'chute' ? 0.6 + 0.4 * Math.sin(t * 6) : 1);
+      const gy = rlStand(v.x, v.z) + 0.07 + (sk - 1) * 0.1, sc = sk * (v.dead ? 1 - (RV.t - v.diedT) / 1.2 : (v.mode === 'chute' ? 0.6 + 0.4 * Math.sin(t * 6) : 1));
       _rlQ.identity(); _rlS.set(sc, 1, sc); _rlTmp.set(v.x, gy, v.z);
       RV.rings.setMatrixAt(ri, _rlM4.compose(_rlTmp, _rlQ, _rlS)); RV.rings.setColorAt(ri, v.dead ? BR3.C.red : v.col); ri++;
     }
@@ -458,21 +478,21 @@ function rlStep3d(dt) {
   RV.fx.step(dt, RV.camera);
   const W = RV.cam.focus ? RV.vis.get(RV.cam.focus) : null;
   if (W) {
-    RV.spot.intensity += (2.2 - RV.spot.intensity) * Math.min(1, dt * 2); RV.spot.position.set(W.x, W.y + 22, W.z + 4); RV.spot.target.position.set(W.x, W.y, W.z);
-    if (RV.t - (RV.lastConf || 0) > 2.2) { RV.lastConf = RV.t; RV.fx.confetti(new THREE.Vector3(W.x, W.y + 5, W.z), 50, 12); }
+    RV.spot.intensity += (2.2 - RV.spot.intensity) * Math.min(1, dt * 2); RV.spot.distance = 60 * sk; RV.spot.position.set(W.x, W.y + 22 * sk, W.z + 4 * sk); RV.spot.target.position.set(W.x, W.y, W.z);
+    if (RV.t - (RV.lastConf || 0) > 2.2) { RV.lastConf = RV.t; RV.fx.confetti(new THREE.Vector3(W.x, W.y + 5 * sk, W.z), 50, 12); }
   } else RV.spot.intensity *= 0.9;
   rlCamera(dt);
   { const c = RV.camera; c.updateMatrixWorld(); _rlFrM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); _rlFr.setFromProjectionMatrix(_rlFrM);
     const bodies = RV.list.length > 150;   // натовп: тіла вибитих зникають через 10 с (інакше після кожної зони малюються сотні лежачих солдатів)
     for (const v of RV.list) {
       if (bodies && v.dead && RV.t - v.diedT > 10) { v.obj.visible = false; continue; }
-      _rlSph.center.set(v.x, v.y + (v.mode === 'chute' ? 2.5 : 1), v.z); _rlSph.radius = v.mode === 'chute' ? 6 : 4; v.obj.visible = _rlFr.intersectsSphere(_rlSph);
+      _rlSph.center.set(v.x, v.y + (v.mode === 'chute' ? 2.5 : 1) * sk, v.z); _rlSph.radius = (v.mode === 'chute' ? 6 : 4) * sk; v.obj.visible = _rlFr.intersectsSphere(_rlSph);
     } }
 }
 const _rlFr = new THREE.Frustum(), _rlFrM = new THREE.Matrix4(), _rlSph = new THREE.Sphere();
 function rlFlyPlane() {
   RV.planeAt = RV.t;
-  const a = Math.random() * Math.PI * 2, R = 160;
+  const a = Math.random() * Math.PI * 2, R = RL_HALF * 2;
   const ax = Math.cos(a) * R, az = Math.sin(a) * R;
   RV.planeFly = { ax, az, bx: -ax, bz: -az, t: 0, dur: 14, yaw: Math.atan2(-ax - ax, -az - az) };
   RV.plane.visible = true; BR3.snd('br-plane', 0.3, 1, 1000);
@@ -484,11 +504,18 @@ function rlDrawLabels() {
   c.textAlign = 'center'; c.textBaseline = 'middle';
   c.font = '800 16px Unbounded, Manrope, sans-serif';
   c.lineJoin = 'round';
-  for (let i = 0; i < RL_N; i++) {
-    const x = rlWX(i), z = rlWZ(i);
-    for (const [px, pz, s] of [[x, -RL_HALF - 3, RL_COLS[i]], [x, RL_HALF + 3, RL_COLS[i]], [-RL_HALF - 3, z, String(i + 1)], [RL_HALF + 3, z, String(i + 1)]]) {
-      if (!Lb.project(cam, _rlV.set(px, Math.max(0.6, rlGround(px, pz)) + 0.4, pz), P)) continue;
-      c.lineWidth = 4; c.strokeStyle = 'rgba(10,20,30,0.55)'; c.strokeText(s, P.x, P.y); c.fillStyle = 'rgba(255,255,255,0.92)'; c.fillText(s, P.x, P.y);
+  // підпис кожної клітинки (A1…J10) у її куті — глядачам легше назвати місце в чаті; розмір шрифту — від масштабу карти на екрані
+  {
+    const cs = rlWX(1) - rlWX(0); let px = 0;
+    if (Lb.project(cam, _rlV.set(0, 0.5, 0), P)) { const x0 = P.x; if (Lb.project(cam, _rlV.set(cs, 0.5, 0), P)) px = Math.abs(P.x - x0); }
+    if (px > 30) {
+      c.font = '700 ' + Math.round(Math.max(10, Math.min(22, px * 0.19))) + 'px Unbounded, Manrope, sans-serif'; c.lineWidth = 3;
+      for (let r = 0; r < RL_N; r++) for (let q = 0; q < RL_N; q++) {
+        const wx = rlWX(q) - cs * 0.28, wz = rlWZ(r) - cs * 0.34;
+        if (!Lb.project(cam, _rlV.set(wx, Math.max(0.6, rlGround(wx, wz)) + 0.4, wz), P)) continue;
+        const s = rlCoordName(q, r);
+        c.strokeStyle = 'rgba(10,20,30,0.45)'; c.strokeText(s, P.x, P.y); c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillText(s, P.x, P.y);
+      }
     }
   }
   const alive = RV.list.filter(v => !v.dead);
@@ -498,12 +525,12 @@ function rlDrawLabels() {
   for (const v of RV.list) {
     if (v.dead) {
       const age = RV.t - (v.diedT || 0); if (age > 3) continue;
-      if (Lb.project(cam, _rlV.set(v.x, v.y + 3, v.z), P)) items.push({ x: P.x, y: P.y - age * 10, z: P.z, v, dead: 1, a: Math.max(0, 1 - age / 3) });
+      if (Lb.project(cam, _rlV.set(v.x, v.y + 3 * (RV.sk || 1), v.z), P)) items.push({ x: P.x, y: P.y - age * 10, z: P.z, v, dead: 1, a: Math.max(0, 1 - age / 3) });
       continue;
     }
     const recent = (now - (rlRecent.get(v.nick) || 0)) < 5000 || v.mode === 'chute';
     if (many && !recent && hover !== v.c + ',' + v.r && !v.crown) continue;
-    if (Lb.project(cam, _rlV.set(v.x, v.y + 2.75 * RL_SOLDIER_S, v.z), P)) items.push({ x: P.x, y: P.y, z: P.z, v });
+    if (Lb.project(cam, _rlV.set(v.x, v.y + 2.75 * RL_SOLDIER_S * (RV.sk || 1), v.z), P)) items.push({ x: P.x, y: P.y, z: P.z, v });
   }
   items.sort((a, b) => b.z - a.z);
   const fs = Math.round(Math.max(10, Math.min(14, 13 / Math.sqrt(RV.cam.zoom))));
@@ -525,7 +552,7 @@ function rlDrawLabels() {
 }
 
 // ── мінімапа (знімок острова згори + сітка, зона, гравці, рамка камери) ──
-const RL_MM = 2 * (RL_HALF + 13);       // сторона знімка мінімапи у світових одиницях
+const RL_MM = 2 * (RL_HALF + 13 * RL_K);       // сторона знімка мінімапи у світових одиницях
 function rlMinimapInit(host) {
   let mm = document.getElementById('rl-minimap');
   if (!mm) {
@@ -546,8 +573,8 @@ function rlMinimapInit(host) {
 }
 function rlSnapMinimap() {
   // один кадр згори ортокамерою → картинка мінімапи (RL_MM × RL_MM од.)
-  const S = 384, M = RL_MM / 2, cam = new THREE.OrthographicCamera(-M, M, M, -M, 1, 400);
-  cam.position.set(0, 200, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0);
+  const S = 384, M = RL_MM / 2, cam = new THREE.OrthographicCamera(-M, M, M, -M, 1, 400 * RL_K);
+  cam.position.set(0, 200 * RL_K, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0);
   const g = BR3.ZU.uGrid.value; BR3.ZU.uGrid.value = 0;
   const old = { w: RV.R.domElement.width, h: RV.R.domElement.height }, fog = RV.scene.fog; RV.scene.fog = null;
   RV.R.setSize(S, S, false); RV.R.render(RV.scene, cam);
@@ -568,7 +595,7 @@ function rlDrawMinimap() {
   x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 1;
   for (let i = 0; i <= RL_N; i++) { const p = toX(-RL_HALF + i * RL_CELL); x.beginPath(); x.moveTo(p, toY(-RL_HALF)); x.lineTo(p, toY(RL_HALF)); x.stroke(); x.beginPath(); x.moveTo(toX(-RL_HALF), p); x.lineTo(toX(RL_HALF), p); x.stroke(); }
   x.font = '700 9px Manrope, sans-serif'; x.fillStyle = 'rgba(255,255,255,0.85)'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  for (let i = 0; i < RL_N; i++) { x.fillText(RL_COLS[i], toX(rlWX(i)), toY(-RL_HALF - 6)); x.fillText(String(i + 1), toX(-RL_HALF - 6.5), toY(rlWZ(i))); }
+  for (let i = 0; i < RL_N; i++) { x.fillText(RL_COLS[i], toX(rlWX(i)), toY(-RL_HALF - 6 * RL_K)); x.fillText(String(i + 1), toX(-RL_HALF - 6.5 * RL_K), toY(rlWZ(i))); }
   // зона
   const zc = RV.zc;
   if (zc) { const h = zc.radius * RL_CELL; x.strokeStyle = '#b48cff'; x.lineWidth = 2; x.strokeRect(toX(rlWX(zc.cx) - h), toY(rlWZ(zc.cy) - h), 2 * h * k, 2 * h * k); }
@@ -581,7 +608,7 @@ function rlDrawMinimap() {
   // рамка камери (перетин променів з площиною y=1)
   const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => {
     const r = new THREE.Raycaster(); r.setFromCamera({ x: a, y: b }, RV.camera);
-    const o = r.ray.origin, d = r.ray.direction; const t = d.y < -0.01 ? (1 - o.y) / d.y : 400;
+    const o = r.ray.origin, d = r.ray.direction; const t = d.y < -0.01 ? (1 - o.y) / d.y : 400 * RL_K;
     return [toX(o.x + d.x * t), toY(o.z + d.z * t)];
   });
   x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 1.5; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.stroke();
@@ -594,18 +621,25 @@ function rlMouseMove(e) {
   if (RV.drag) {
     const D = RV.drag, dx = e.clientX - D.x, dy = e.clientY - D.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) D.moved = true;
-    const k = 0.26 * RV.cam.zoom * (1100 / Math.max(600, RV.w));
+    const k = 0.26 * RL_K * RV.cam.zoom * (1100 / Math.max(600, RV.w));
     RV.cam.tx = D.cx - dx * k; RV.cam.tz = D.cz - dy * k * 1.25; RV.cam.focus = null;
     return;
   }
   const r = rlDom.stage.getBoundingClientRect();
   _rlM.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   _rlRay.setFromCamera(_rlM, RV.camera);
-  const hit = _rlRay.intersectObject(RV.terrain, false)[0];
-  if (!hit) { rlUnhover(); return; }
-  const c = Math.floor((hit.point.x + RL_HALF) / RL_CELL), rr = Math.floor((hit.point.z + RL_HALF) / RL_CELL);
+  const hp = RL_BIG ? rlRayGround(_rlRay.ray) : (_rlRay.intersectObject(RV.terrain, false)[0] || {}).point;
+  if (!hp) { rlUnhover(); return; }
+  const c = Math.floor((hp.x + RL_HALF) / RL_CELL), rr = Math.floor((hp.z + RL_HALF) / RL_CELL);
   if (c < 0 || rr < 0 || c >= RL_N || rr >= RL_N) { rlUnhover(); return; }
   rlHoverCell(c, rr, true);
+}
+// велика карта: промінь миші → рельєф кроками по карті висот (сітка рельєфу там надто велика для перебору трикутників на кожен рух миші)
+function rlRayGround(ray) {
+  const o = ray.origin, d = ray.direction; if (d.y > -0.01) return null;
+  const tEnd = (o.y + 15) / -d.y;
+  for (let t = Math.max(0, (o.y - 60) / -d.y); t <= tEnd; t += 2.5) { const x = o.x + d.x * t, z = o.z + d.z * t; if (o.y + d.y * t <= rlGround(x, z)) return { x, z }; }
+  return { x: o.x + d.x * tEnd, z: o.z + d.z * tEnd };
 }
 function rlHoverCell(c, r, showTip) {
   if (!rlDom || isNaN(c) || isNaN(r)) return;
@@ -616,7 +650,7 @@ function rlHoverCell(c, r, showTip) {
   BR3.ZU.uHover.value.set(c, r);
   const here = Object.values(rlPlayers).filter(p => p.col === c && p.row === r && !p.removed);
   here.forEach(p => { const row = document.getElementById('rl-row-' + p.num); if (row) row.classList.add('rl-hl'); });
-  if (!showTip || !rlDom.tip || !RV.ready) return;
+  if (!showTip || !rlDom.tip || !RV.ready || !here.length) return;   // порожня клітинка — без картки (координата й так підписана на карті)
   const alive = here.filter(p => p.alive).sort((a, b) => a.num - b.num);
   const dead = here.filter(p => !p.alive);
   rlDom.tip.innerHTML = rlTipHtml(c, r, alive, dead);
@@ -642,7 +676,6 @@ function rlTipHtml(c, r, alive, dead) {
   const st = red ? 'red' : (rlZone && !rlInZone(c, r)) ? 'storm' : 'safe';
   const stTxt = red ? 'Красная зона' : st === 'storm' ? 'За зоной' : rlZone ? 'В зоне' : 'Безопасно';
   let h = '<div class="rt-top rt-' + st + '">' +
-    '<div class="rt-cell"><b>' + rlEsc(RL_COLS[c]) + '</b><span>' + (r + 1) + '</span></div>' +
     '<div class="rt-meta"><div class="rt-st"><i></i>' + stTxt + '</div>' +
     '<div class="rt-cnt">' + (alive.length ? '<b>' + alive.length + '</b> ' + rlPlural(alive.length) : 'никого нет') + (dead.length ? '<s>✕ ' + dead.length + '</s>' : '') + '</div></div></div>';
   if (!alive.length && !dead.length) return h;
@@ -862,7 +895,7 @@ function rlRenderHud() {
 function rlFinalAvailable() {
   if (rlPhase !== 'playing' || rlRedBusy) return 0;
   if (rlPendingFight) return rlPendingFight.filter(f => rlPlayers[f.nick] && rlPlayers[f.nick].alive).length;
-  return 0;
+  return rlZoneBusy ? 0 : rlAlive().length;   // достроковий фінал: стрімер може почати його будь-коли, не чекаючи останньої клітинки
 }
 function rlSyncControls() {
   const playing = rlPhase === 'playing' && !rlRedBusy;
@@ -877,7 +910,7 @@ function rlSyncControls() {
   }
   if (rlDom.fightBtn) {
     const n = rlFinalAvailable();
-    rlDom.fightBtn.classList.toggle('rl-on', n >= 2);
+    rlDom.fightBtn.classList.toggle('rl-on', n >= 2 && !!rlPendingFight);   // підсвітка — лише коли фінал «назрів» сам
     rlDom.fightBtn.disabled = n < 2;
     if (rlDom.fightN) rlDom.fightN.textContent = n >= 2 ? n : '';
   }
@@ -925,7 +958,7 @@ function rlFxZoneKills(players) {
       if (v.dead) return;
       const dx = v.x - X, dz = v.z - Zz, d = Math.hypot(dx, dz) || 1;
       const m = Math.max(Math.abs(dx), Math.abs(dz)) || 1, ex = X + dx / m * R, ez = Zz + dz / m * R;   // точка на квадратній стіні
-      const from = new THREE.Vector3(ex, rlStand(ex, ez) + 16, ez), to = new THREE.Vector3(v.x, v.y + 2.5, v.z);
+      const from = new THREE.Vector3(ex, rlStand(ex, ez) + 16 * RL_K, ez), to = new THREE.Vector3(v.x, v.y + 2.5 * (RV.sk || 1), v.z);
       if (i < 70) RV.fx.zap(from, to);
       rlVisDie(v, { kind: 'zap', from: new THREE.Vector3(ex, 0, ez) });
       if (i < 8) BR3.snd('br-zap', 0.55, 0.9 + Math.random() * 0.3, 70);
@@ -1028,7 +1061,7 @@ function royaleRedZone() {
       // частина ракет — точно в бійців у зоні (щоб удар виглядав влучним)
       let x = rlWX(cx) + (rlFloat() - 0.5) * 2 * radius * RL_CELL * 0.9 + a, z = rlWZ(cy) + (rlFloat() - 0.5) * 2 * radius * RL_CELL * 0.9 + d;
       const tgt = hit[k] && RV.vis.get(hit[k].nick);
-      if (tgt && k < N - 3) { x = tgt.x + (Math.random() - 0.5) * 3; z = tgt.z + (Math.random() - 0.5) * 3; }
+      if (tgt && k < N - 3) { const j = 3 * (RV.sk || 1); x = tgt.x + (Math.random() - 0.5) * j; z = tgt.z + (Math.random() - 0.5) * j; }
       rlLaunchMissile(x, z, 0.75 + k * 0.11, at => impacts.push(at));
     }
     rlRedLater(() => {
@@ -1055,10 +1088,10 @@ function royaleRedZone() {
 }
 function rlLaunchMissile(x, z, dur, onHit) {
   if (!RV.ready) { onHit && onHit(new THREE.Vector3(x, 0, z)); return; }
-  const m = new THREE.Mesh(RV.missileGeo, RV.missileMat); m.scale.setScalar(2.2); m.rotation.x = Math.PI; m.castShadow = true;
+  const m = new THREE.Mesh(RV.missileGeo, RV.missileMat); m.scale.setScalar(2.2 * (RV.sk || 1)); m.rotation.x = Math.PI; m.castShadow = true;
   const gy = rlStand(x, z);
   RV.scene.add(m);
-  RV.missiles.push({ mesh: m, x, z, gy, dx: (Math.random() - 0.5) * 30, dz: -20 - Math.random() * 10, t: -Math.random() * 0.15, dur, onHit });
+  RV.missiles.push({ mesh: m, x, z, gy, dx: (Math.random() - 0.5) * 30 * RL_K, dz: (-20 - Math.random() * 10) * RL_K, t: -Math.random() * 0.15, dur, onHit });
 }
 
 // ── Фінал / переможець ───────────────────────────────────────
@@ -1083,10 +1116,17 @@ function rlPrepareFight(finalists, msg) {
 }
 function royLaunchFight() {
   if (rlPhase !== 'playing' || rlRedBusy) return;
-  let finalists;
+  let finalists, early = false;
   if (rlPendingFight) {
     finalists = rlPendingFight.map(f => { const p = rlPlayers[f.nick]; return p && p.alive ? { nick: p.nick, col: p.col, row: p.row, startHP: f.startHP || 100 } : null; }).filter(Boolean);
-  } else return;
+  } else {
+    // достроковий фінал (зона ще більша за клітинку): б'ються всі живі; питаємо, щоб не запустити випадковим кліком
+    if (rlZoneBusy) return;
+    const al = rlAlive(); if (al.length < 2) return;
+    if (!confirm('Начать финал сейчас? Бойцов: ' + al.length)) return;
+    finalists = al.map(p => ({ nick: p.nick, col: p.col, row: p.row, startHP: 100 }));
+    rlJoinLocked = true; early = true;
+  }
   if (typeof isBlacklisted === 'function') {
     const clean = finalists.filter(f => !isBlacklisted(f.nick));
     if (clean.length && clean.length < finalists.length) {
@@ -1108,8 +1148,10 @@ function royLaunchFight() {
     // у клітинці нікого (усі за зоною / у червоній зоні) — фінал там, де стоять бійці, а не в порожній клітинці
     let center = { x: rlWX(z.cx), z: rlWZ(z.cy) };
     const P = Object.values(pos);
-    if (P.length && !finalists.some(f => rlInZone(f.col, f.row))) center = { x: P.reduce((a, p) => a + p.x, 0) / P.length, z: P.reduce((a, p) => a + p.z, 0) / P.length };
-    window.RSO.start(finalists, { onWinner: (f) => royDeclareWinner(f), center, pos });
+    if (P.length && (!finalists.some(f => rlInZone(f.col, f.row)) || (early && !rlZone))) center = { x: P.reduce((a, p) => a + p.x, 0) / P.length, z: P.reduce((a, p) => a + p.z, 0) / P.length };
+    // достроковий фінал іде на всій поточній зоні (ціла карта, 5×5…): бійці лишаються там, де стоять
+    const area = early ? { x: rlWX(z.cx), z: rlWZ(z.cy), half: z.radius * RL_CELL } : null;
+    window.RSO.start(finalists, { onWinner: (f) => royDeclareWinner(f), center, pos, area });
   } catch (e) {
     rlPhase = 'playing'; rlSyncControls();
     rlStatus('Ошибка запуска финала: ' + (e && e.message ? e.message : e));
@@ -1141,6 +1183,13 @@ function royToggleTestForm() {
 // «прогулянка по острову» (лише локально): від першої особи з того місця, куди дивиться камера лобі; гра в лобі не змінюється
 const RL_IS_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 if (RL_IS_LOCAL) document.documentElement.classList.add('kp-local');   // показує швидку кнопку «Побегать по карте» поруч з олівцем
+// перемикач карти (лише локально, прототип): острів ↔ велика карта 1×1 км; сторінка перезавантажується, гра в лобі зберігається
+function royToggleMap() {
+  if (!RL_IS_LOCAL) return;
+  try { localStorage.setItem('brMap', RL_BIG ? 'island' : 'big'); } catch (e) {}
+  location.href = location.pathname;
+}
+{ const b = document.getElementById('rl-map-btn'); if (b) { b.style.display = RL_IS_LOCAL ? '' : 'none'; b.textContent = RL_BIG ? 'Карта: большая 1×1 км · вернуть остров' : 'Карта: остров · включить большую 1×1 км'; } }
 function royRoam() {
   if (!RL_IS_LOCAL || !window.RSO || !RSO.sandbox || rlPhase === 'shootout' || typeof RV === 'undefined' || !RV.ready) return;
   if (rlDom && rlDom.testForm) rlDom.testForm.classList.remove('rl-open');

@@ -15,9 +15,14 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261209j';
+const V = '20261210s';
 const BASE = '/assets/models/br/';
 const cache = {};
+// текстура бійця: матеріал у грі власний (колір гравця в шейдері), тож карту кольору беремо з матеріалу моделі
+function soldMap(g) {
+  if (g._map === undefined) { let t = null; g.scene.traverse(n => { if (n.isMesh && n.material && n.material.map) t = n.material.map; }); g._map = t; }
+  return g._map;
+}
 function loadGLB(name) {
   return cache[name] || (cache[name] = new Promise((res, rej) => new THREE.GLTFLoader().load(BASE + name + '?v=' + V, res, undefined, rej)));
 }
@@ -73,9 +78,10 @@ const ZU = {
   uTime: { value: 0 }, uZone: { value: new THREE.Vector4(0, 0, 999, 0) },       // cx, cz, r, увімк
   uRed: { value: new THREE.Vector4(0, 0, 0, 0) },                               // cx, cz, r, сила
   uGrid: { value: 0 }, uHover: { value: new THREE.Vector2(-9, -9) }, uZoneSq: { value: 0 },   // uZoneSq=1 — зона й червона зона квадратні (лобі)
-  uCell: { value: 16 }, uHalf: { value: 80 },                                    // сітка: клітинка й пів-сторони поля (з island3.json)
+  uCell: { value: 16 }, uHalf: { value: 80 }, uGridW: { value: 0.07 },                                    // сітка: клітинка й пів-сторони поля (з island3.json)
   uFog: { value: new THREE.Color(0.40, 0.68, 0.91) },                            // колір обрію: туман сцени, небо й далека вода — один
   uSun: { value: new THREE.Vector3(-0.5, 0.8, 0.33).normalize() },
+  uWFar: { value: new THREE.Vector2(260, 640) },                                 // де далека вода зливається з обрієм (велика карта рухає це разом із туманом)
 };
 const GLSL_NOISE = [
   'float brHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
@@ -123,7 +129,7 @@ function zonePatch(sh, o) {
     '  det = (det - 0.5) * 1.25 + 0.5;',
     '  det *= mix(vec3(1.0), dM * 2.0, 0.6 * (1.0 - max(vSplat.x, vSplat.w)));',
     '  diffuseColor.rgb *= det * 2.0; }'].join('\n'));
-  sh.fragmentShader = ['varying vec3 vWPos;', (o.splat ? 'uniform sampler2D tGrass, tForest, tDirt, tSand, tRock, tSnow; varying vec4 vSplat; varying float vForest; varying vec3 vWN;' : ''), 'uniform float uTime; uniform vec4 uZone; uniform vec4 uRed; uniform float uGrid; uniform vec2 uHover; uniform float uZoneSq; uniform float uCell; uniform float uHalf;',
+  sh.fragmentShader = ['varying vec3 vWPos;', (o.splat ? 'uniform sampler2D tGrass, tForest, tDirt, tSand, tRock, tSnow; varying vec4 vSplat; varying float vForest; varying vec3 vWN;' : ''), 'uniform float uTime; uniform vec4 uZone; uniform vec4 uRed; uniform float uGrid; uniform vec2 uHover; uniform float uZoneSq; uniform float uCell; uniform float uHalf; uniform float uGridW;',
     GLSL_NOISE,
     'float zd(vec2 p, vec2 c, float r) { vec2 d = abs(p - c); return uZoneSq > 0.5 ? max(d.x, d.y) - r : length(p - c) - r; }'].join('\n') + '\n' +
     fs.replace('#include <tonemapping_fragment>', [
@@ -136,7 +142,7 @@ function zonePatch(sh, o) {
         '  vec2 gq = (vWPos.xz + uHalf) / uCell;',
         '  vec2 g = abs(fract(gq + 0.5) - 0.5) * uCell;',
         '  vec2 fw = fwidth(vWPos.xz) * 1.2;',
-        '  float ln = 1.0 - min(smoothstep(0.07, 0.07 + fw.x, g.x), smoothstep(0.07, 0.07 + fw.y, g.y));',
+        '  float ln = 1.0 - min(smoothstep(uGridW, uGridW + fw.x, g.x), smoothstep(uGridW, uGridW + fw.y, g.y));',
         '  col = mix(col, vec3(1.0), ln * 0.36 * smoothstep(-1.0, -0.2, vWPos.y));',
         '  vec2 cell = floor(gq);',
         '  if (cell.x == uHover.x && cell.y == uHover.y) col = mix(col, vec3(1.0, 0.92, 0.45), 0.26);',
@@ -179,8 +185,10 @@ function zoneMat(opts) {
 // текстури острова (Poly Haven, CC0; зведені до «множника» — tools/br_textures.py): рельєф t_*, поверхні споруд p_*, атлас листя
 const TEXS = {};
 const TEX_LIST = ['t_grass.jpg', 't_forest.jpg', 't_rock.jpg', 't_sand.jpg', 't_dirt.jpg', 't_snow.jpg', 'p_wood.jpg', 'p_bark.jpg', 'p_stone.jpg', 'p_plaster.jpg', 'p_metal.jpg', 'p_roof.jpg',
-  'p_fabric.jpg', 'p_thatch.jpg', 'p_rockface.jpg', 'leaves.webp'];
-const CLASS_TEX = { wood: 'p_wood', bark: 'p_bark', stone: 'p_stone', rock: 'p_rockface', plaster: 'p_plaster', metal: 'p_metal', roof: 'p_roof', fabric: 'p_fabric', thatch: 'p_thatch', grass: 't_grass', leaf: 'leaves' };
+  'p_fabric.jpg', 'p_thatch.jpg', 'p_rockface.jpg', 'leaves.webp', 'p_brick.jpg', 'p_asphalt.jpg', 'p_corr.jpg', 'p_concrete.jpg', 'p_paving.jpg', 'p_glass.jpg'];
+// p_brick / p_asphalt / p_corr / p_concrete / p_paving — процедурні (tools/br_textures_extra.py), для великої карти
+const CLASS_TEX = { wood: 'p_wood', bark: 'p_bark', stone: 'p_stone', rock: 'p_rockface', plaster: 'p_plaster', metal: 'p_metal', roof: 'p_roof', fabric: 'p_fabric', thatch: 'p_thatch', grass: 't_grass', leaf: 'leaves',
+  brick: 'p_brick', asphalt: 'p_asphalt', corr: 'p_corr', concrete: 'p_concrete', paving: 'p_paving', glass: 'p_glass', dirt: 't_dirt' };
 function loadTex() {
   return cache.__tex || (cache.__tex = Promise.all(TEX_LIST.map(f => new Promise(res => new THREE.TextureLoader().load(BASE + 'tex/' + f + '?v=' + V, t => {
     const n = f.replace(/\..*$/, '');
@@ -192,11 +200,11 @@ function loadTex() {
 // вода: прозора мілина (видно дно), бірюза → синь із глибиною, рухома піна вздовж берега, відблиски; далеко — тане в обрії
 function waterMat(hTex, e) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: ZU.uTime, uH: { value: hTex }, uE: { value: e }, uZone: ZU.uZone, uZoneSq: ZU.uZoneSq, uFog: ZU.uFog },
+    uniforms: { uTime: ZU.uTime, uH: { value: hTex }, uE: { value: e }, uZone: ZU.uZone, uZoneSq: ZU.uZoneSq, uFog: ZU.uFog, uWFar: ZU.uWFar },
     transparent: true,
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: [
-      'uniform float uTime; uniform sampler2D uH; uniform float uE; uniform vec4 uZone; uniform float uZoneSq; uniform vec3 uFog; varying vec3 vW;',
+      'uniform float uTime; uniform sampler2D uH; uniform float uE; uniform vec4 uZone; uniform float uZoneSq; uniform vec3 uFog; uniform vec2 uWFar; varying vec3 vW;',
       GLSL_NOISE,
       'void main(){',
       '  vec2 uv = (vW.xz + uE) / (2.0 * uE);',
@@ -218,7 +226,7 @@ function waterMat(hTex, e) {
       '  float a = max(mix(0.5, 0.97, smoothstep(0.0, 0.55, depth)), foam); a = max(a, 0.5 + 0.45 * graz * graz);',
       '  vec2 zq = abs(vW.xz - uZone.xy); float zdd = uZoneSq > 0.5 ? max(zq.x, zq.y) : length(vW.xz - uZone.xy);',
       '  if (uZone.w > 0.5 && zdd > uZone.z) { c = mix(c, vec3(0.16, 0.07, 0.42) * (0.7 + 0.6 * n1), 0.78); a = max(a, 0.9); }',
-      '  float far = smoothstep(260.0, 640.0, length(vW.xz - cameraPosition.xz));',
+      '  float far = smoothstep(uWFar.x, uWFar.y, length(vW.xz - cameraPosition.xz));',
       '  c = mix(c, uFog, far); a = max(a, far);',
       '  gl_FragColor = vec4(c, a);',
       '  #include <tonemapping_fragment>',
@@ -573,6 +581,50 @@ class Fx {
     this.ground = ground || (() => 0);
     this.rings = [];
     this.scene = scene; this.shake = 0;
+    this.S = 1;   // масштаб ефектів (лобі великої карти: фігурки здалеку великі — і пил/вибухи теж)
+    this.soft = this.softPool(scene, 700);
+  }
+  // М'які клуби (дим, пил, вогонь): плоскі «хмарки» обличчям до камери з розмитими краями — замість гранчастих куль,
+  // які зблизька (від першої особи) виглядали сірою брилою. aFx = (прозорість, поворот, частка «світіння»).
+  softPool(scene, cap) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const x = cv.getContext('2d');
+    let sd = 7; const rn = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    for (let i = 0; i < 70; i++) {   // хмарка з багатьох плям різної яскравості: нерівний край, грудкувата середина, згори світліша
+      const a = rn() * 6.283, d = Math.sqrt(rn()) * 66, r = 20 + rn() * 34, cx = 128 + Math.cos(a) * d, cy = 128 + Math.sin(a) * d;
+      const sh = Math.round(Math.max(90, Math.min(255, 178 - (cy - 128) * 0.7 + (rn() - 0.5) * 90))), c = 'rgba(' + sh + ',' + sh + ',' + sh + ',';
+      const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, c + '0.5)'); g.addColorStop(0.5, c + '0.24)'); g.addColorStop(1, c + '0)');
+      x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+    }
+    const tex = new THREE.CanvasTexture(cv); tex.premultiplyAlpha = false;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null } }]), fog: true, transparent: true, depthWrite: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+      vertexShader: ['attribute vec3 aFx;', 'varying vec2 vUv;', 'varying vec3 vCol;', 'varying vec2 vA;', 'varying float vDepth;', 'void main() {',
+        '  vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
+        '  float sc = length(instanceMatrix[0].xyz), cr = cos(aFx.y), sr = sin(aFx.y);',
+        '  c.xy += vec2(position.x * cr - position.y * sr, position.x * sr + position.y * cr) * sc * 2.6;',   // розмита пляма займає ~3/4 квадрата — тож квадрат трохи більший за «радіус»
+        '  vUv = uv; vA = vec2(aFx.x, aFx.z); vDepth = -c.z;',
+        '  #ifdef USE_INSTANCING_COLOR', '  vCol = instanceColor;', '  #else', '  vCol = vec3(1.0);', '  #endif',
+        '  gl_Position = projectionMatrix * c;', '}'].join('\n'),
+      fragmentShader: ['uniform sampler2D map;', 'varying vec2 vUv;', 'varying vec3 vCol;', 'varying vec2 vA;', 'varying float vDepth;',
+        '#ifdef USE_FOG', 'uniform vec3 fogColor;', '#ifdef FOG_EXP2', 'uniform float fogDensity;', '#else', 'uniform float fogNear;', 'uniform float fogFar;', '#endif', '#endif',
+        'void main() {',
+        '  vec4 t = texture2D(map, vUv);',
+        '  float a = clamp((t.a - 0.06) * 1.7, 0.0, 1.0) * vA.x;',
+        '  if (a < 0.004) discard;',
+        '  vec3 col = vCol * (0.4 + 0.85 * t.r);',   // грудки світліші й темніші — клуб не виглядає рівною плямою
+        '  #ifdef USE_FOG', '  #ifdef FOG_EXP2', '  float ff = 1.0 - exp(-fogDensity * fogDensity * vDepth * vDepth);', '  #else', '  float ff = smoothstep(fogNear, fogFar, vDepth);', '  #endif',
+        '  col = mix(col, fogColor * (1.0 - vA.y), ff);', '  #endif',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '  #include <encodings_fragment>',
+        '  gl_FragColor = vec4(gl_FragColor.rgb * a, a * (1.0 - vA.y));',
+        '}'].join('\n') });
+    mat.uniforms.map.value = tex;
+    const geo = new THREE.PlaneGeometry(1, 1), fxA = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3); fxA.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aFx', fxA);
+    const im = new THREE.InstancedMesh(geo, mat, cap); im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.renderOrder = 5;
+    for (let i = 0; i < cap; i++) { im.setMatrixAt(i, ZERO); im.setColorAt(i, new THREE.Color(1, 1, 1)); }
+    scene.add(im);
+    return { im, cap, list: [], k: 0, fx: fxA, soft: true };
   }
   pool(scene, geo, mat, cap) {
     const im = new THREE.InstancedMesh(geo, mat, cap); im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -581,15 +633,18 @@ class Fx {
     return { im, cap, list: [], k: 0 };
   }
   add(pool, o) {
-    const P = pool === 'glow' ? this.glow : this.smoke;
+    // дим без власного обертання (не уламок) — м'який клуб; уламки й іскри лишаються гранчастими
+    const P = pool === 'glow' ? this.glow : (pool === 'soft' || (!o.q && !o.dir)) ? this.soft : this.smoke;
+    if (P.soft) { if (o.a == null) o.a = 0.55; if (o.rot == null) o.rot = Math.random() * 6.283; if (o.rv == null) o.rv = (Math.random() - 0.5) * 0.9; o.cset = 0; }
     const slot = P.k; P.k = (P.k + 1) % P.cap;
     const old = P.list.findIndex(x => x.slot === slot); if (old >= 0) P.list.splice(old, 1);
+    const S = this.S; if (S !== 1) { if (o.s0 != null) o.s0 *= S; if (o.s1 != null) o.s1 *= S; if (o.v) o.v.multiplyScalar(S); if (o.g) o.g *= S; if (o.w) o.w *= S; }
     o.slot = slot; o.t = 0; o.c0 = o.c0 || new THREE.Color(1, 1, 1); o.c1 = o.c1 || o.c0; o.s1 = o.s1 == null ? o.s0 : o.s1;
     o.v = o.v || new THREE.Vector3(); o.g = o.g || 0; o.drag = o.drag || 0; o.q = o.q || null; o.bounce = o.bounce || 0;
     P.list.push(o); return o;
   }
   step(dt, camera) {
-    for (const P of [this.glow, this.smoke]) {
+    for (const P of [this.glow, this.smoke, this.soft]) {
       for (let n = P.list.length - 1; n >= 0; n--) {
         const o = P.list[n]; o.t += dt;
         if (o.t >= o.life) { P.im.setMatrixAt(o.slot, ZERO); P.list.splice(n, 1); continue; }
@@ -598,8 +653,15 @@ class Fx {
         o.p.addScaledVector(o.v, dt);
         if (o.bounce) { const gy = this.ground(o.p.x, o.p.z) + 0.05; if (o.p.y < gy) { o.p.y = gy; o.v.y = Math.abs(o.v.y) * o.bounce; o.v.x *= 0.6; o.v.z *= 0.6; } }
         const k = (o.t - (o.delay || 0)) / (o.life - (o.delay || 0));
-        const e = o.ease === 'pop' ? Math.sin(Math.min(1, k * 1.15) * Math.PI) : (o.ease === 'grow' ? Math.min(1, k * 4) * (1 - Math.max(0, (k - 0.6) / 0.4)) : 1 - k);
+        const e = o.ease === 'pop' ? Math.sin(Math.min(1, k * 1.15) * Math.PI) : (o.ease === 'grow' ? Math.min(1, k * (o.fin || 4)) * (1 - Math.max(0, (k - 0.6) / 0.4)) : 1 - k);
         const sc = o.s0 + (o.s1 - o.s0) * k;
+        if (P.soft) {   // клуб: росте рівно (швидко на початку), а «крива» керує прозорістю — тане, а не стискається
+          const S2 = o.s0 + (o.s1 - o.s0) * (1 - (1 - k) * (1 - k)); _m.makeScale(S2, S2, S2); _m.setPosition(o.p); P.im.setMatrixAt(o.slot, _m);
+          o.rot += o.rv * dt; P.fx.setXYZ(o.slot, o.a * Math.max(0, e), o.rot, o.add || 0);
+          if (o.c1 !== o.c0) { _col.copy(o.c0).lerp(o.c1, Math.min(1, k * (o.cs || 1))); P.im.setColorAt(o.slot, _col); }
+          else if (!o.cset) { P.im.setColorAt(o.slot, o.c0); o.cset = 1; }
+          continue;
+        }
         const S = Math.max(0.0001, sc * (o.ease ? e : 1));
         if (o.dir) {   // витягнута частинка (трасер, блискавка)
           _q.setFromUnitVectors(_up, o.dir); _s.set(o.w || 0.05, (o.len || 1) * (o.ease ? e : 1), o.w || 0.05);
@@ -612,7 +674,7 @@ class Fx {
         if (o.c1 !== o.c0) { _col.copy(o.c0).lerp(o.c1, Math.min(1, k * (o.cs || 1))); P.im.setColorAt(o.slot, _col); }
         else if (!o.cset) { P.im.setColorAt(o.slot, o.c0); o.cset = 1; }
       }
-      P.im.instanceMatrix.needsUpdate = true; if (P.im.instanceColor) P.im.instanceColor.needsUpdate = true;
+      P.im.instanceMatrix.needsUpdate = true; if (P.im.instanceColor) P.im.instanceColor.needsUpdate = true; if (P.fx) P.fx.needsUpdate = true;
     }
     for (let n = this.rings.length - 1; n >= 0; n--) {
       const r = this.rings[n]; r.t += dt; const k = r.t / r.life;
@@ -622,37 +684,42 @@ class Fx {
     this.shake = Math.max(0, this.shake - dt * 2.2);
   }
   clear() {
-    for (const P of [this.glow, this.smoke]) { for (const o of P.list) P.im.setMatrixAt(o.slot, ZERO); P.list = []; P.im.instanceMatrix.needsUpdate = true; }
+    for (const P of [this.glow, this.smoke, this.soft]) { for (const o of P.list) P.im.setMatrixAt(o.slot, ZERO); P.list = []; P.im.instanceMatrix.needsUpdate = true; }
     for (const r of this.rings) this.scene.remove(r.m); this.rings = [];
   }
   ring(pos, r0, r1, color, life, a) {
     const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: a || 0.8, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
     m.rotation.x = -Math.PI / 2; m.position.copy(pos); m.position.y += 0.15; this.scene.add(m);
-    this.rings.push({ m, r0, r1, life, t: 0, a: a || 0.8 });
+    this.rings.push({ m, r0: r0 * this.S, r1: r1 * this.S, life, t: 0, a: a || 0.8 });
   }
   // ── готові ефекти ──
+  // вибух (граната, бочка, ракета): спалах → вогняна куля з клубів → темний дим, що росте, підіймається й тане → пил низом; іскри й дрібні уламки
   boom(pos, power) {
     power = power || 1; const P = power;
-    this.add('glow', { p: pos.clone(), s0: 2.2 * P, s1: 4.2 * P, life: 0.16, c0: C.white, c1: C.yellow, ease: 'pop' });
-    for (let i = 0; i < 16 * P; i++) {
-      const v = rndDir(_a).multiplyScalar(4 + Math.random() * 7 * P); v.y = Math.abs(v.y) * 0.9 + 2;
-      this.add('glow', { p: pos.clone().addScaledVector(v, 0.06), v: v.clone().multiplyScalar(0.5), drag: 2.5, g: 3, s0: (0.7 + Math.random() * 0.9) * P, s1: (1.3 + Math.random()) * P,
-        life: 0.45 + Math.random() * 0.35, c0: C.yellow, c1: C.red, cs: 1.6, ease: 'pop' });
+    this.add('soft', { p: pos.clone().add(_a.set(0, 0.4 * P, 0)), s0: 1.1 * P, s1: 2.4 * P, life: 0.11, c0: C.white, c1: C.yellow, add: 1, a: 0.9, ease: 'pop', rv: 0 });
+    for (let i = 0; i < 9 * P; i++) {
+      const v = rndDir(_a).multiplyScalar(1.5 + Math.random() * 3.5 * P); v.y = Math.abs(v.y) * 0.9 + 1.2;
+      this.add('soft', { p: pos.clone().addScaledVector(v, 0.08), v: v.clone(), drag: 3.2, g: 1.5, s0: (0.45 + Math.random() * 0.35) * P, s1: (1.1 + Math.random() * 0.7) * P,
+        life: 0.32 + Math.random() * 0.28, c0: C.fire0, c1: C.fire1, cs: 1.5, add: 0.8, a: 0.55, ease: 'pop' });
     }
-    for (let i = 0; i < 12 * P; i++) {
-      const v = rndDir(_a).multiplyScalar(2 + Math.random() * 3 * P); v.y = Math.abs(v.y) + 1.5;
-      this.add('smoke', { p: pos.clone().addScaledVector(v, 0.15), v: v.clone(), drag: 1.4, g: 1.6, s0: (0.8 + Math.random()) * P, s1: (2 + Math.random() * 1.4) * P,
-        life: 1.4 + Math.random() * 1.2, delay: 0.08 + Math.random() * 0.15, c0: C.smoke1, c1: C.smoke2, ease: 'grow' });
+    for (let i = 0; i < 14 * P; i++) {
+      const v = rndDir(_a).multiplyScalar(1.2 + Math.random() * 2.6 * P); v.y = Math.abs(v.y) * 0.8 + 1.1;
+      this.add('soft', { p: pos.clone().addScaledVector(v, 0.18), v: v.clone(), drag: 1.7, g: 0.7, s0: (0.5 + Math.random() * 0.4) * P, s1: (1.25 + Math.random() * 0.8) * P,
+        life: 1.9 + Math.random() * 1.5, delay: 0.04 + Math.random() * 0.12, c0: C.smoke0, c1: C.smoke1, a: 0.7, fin: 16, ease: 'grow' });
     }
-    for (let i = 0; i < 22 * P; i++) {
+    for (let i = 0; i < 10 * P; i++) {
+      const a = Math.random() * Math.PI * 2, v = new THREE.Vector3(Math.cos(a), 0.06 + Math.random() * 0.12, Math.sin(a)).multiplyScalar(4 + Math.random() * 4 * P);
+      this.add('soft', { p: pos.clone().add(_a.set(0, 0.25, 0)), v, drag: 3.2, s0: 0.35 * P, s1: (1.0 + Math.random() * 0.5) * P, life: 1.0 + Math.random() * 0.7, c0: C.dust, a: 0.22, ease: 'grow' });
+    }
+    for (let i = 0; i < 20 * P; i++) {
       const v = rndDir(_a).multiplyScalar(9 + Math.random() * 12 * P); v.y = Math.abs(v.y) * 1.2 + 3;
-      this.add('glow', { p: pos.clone(), v: v.clone(), g: -24, s0: 0.09, s1: 0.03, life: 0.5 + Math.random() * 0.6, c0: C.spark, c1: C.orange, bounce: 0.4 });
+      this.add('glow', { p: pos.clone(), v: v.clone(), g: -24, s0: 0.05, s1: 0.015, life: 0.4 + Math.random() * 0.5, c0: C.spark, c1: C.orange, bounce: 0.4 });
     }
-    for (let i = 0; i < 8 * P; i++) {
-      const v = rndDir(_a).multiplyScalar(6 + Math.random() * 8); v.y = Math.abs(v.y) * 1.3 + 4;
-      this.add('smoke', { p: pos.clone(), v: v.clone(), g: -26, s0: 0.14 + Math.random() * 0.14, life: 1.6, c0: C.dirt, bounce: 0.35, q: new THREE.Quaternion(), spin: 8, spinAx: rndDir(new THREE.Vector3()) });
+    for (let i = 0; i < 9 * P; i++) {
+      const v = rndDir(_a).multiplyScalar(5 + Math.random() * 7); v.y = Math.abs(v.y) * 1.3 + 4;
+      this.add('smoke', { p: pos.clone(), v: v.clone(), g: -26, s0: 0.035 + Math.random() * 0.05, life: 1.6, c0: C.dirt, bounce: 0.35, q: new THREE.Quaternion(), spin: 8, spinAx: rndDir(new THREE.Vector3()) });
     }
-    this.ring(pos, 0.5, 9 * P, 0xffe0a0, 0.5, 0.75);
+    this.ring(pos, 0.5, 7 * P, 0xffe0a0, 0.32, 0.4);
     this.shake = Math.min(1.4, this.shake + 0.55 * P);
   }
   muzzle(pos, dir) {
@@ -666,11 +733,19 @@ class Fx {
     this.add('glow', { p: from.clone().addScaledVector(d, segL / 2), v: d.clone().multiplyScalar(sp), dir: d.clone(), len: segL, w: 0.045, life, c0: C.tracer });
   }
   hit(pos, n) {
-    for (let i = 0; i < 7; i++) {
-      const v = rndDir(_a).multiplyScalar(3 + Math.random() * 5); if (n) v.addScaledVector(n, 4);
-      this.add('glow', { p: pos.clone(), v: v.clone(), g: -18, s0: 0.08, s1: 0.02, life: 0.28 + Math.random() * 0.2, c0: C.white, c1: C.yellow });
+    if (n) pos = pos.clone().addScaledVector(n, 0.07);
+    for (let i = 0; i < 5; i++) {
+      const v = rndDir(_a).multiplyScalar(2 + Math.random() * 3.5); if (n) v.addScaledVector(n, 3);
+      this.add('glow', { p: pos.clone(), v: v.clone(), g: -16, s0: 0.035, s1: 0.01, life: 0.14 + Math.random() * 0.16, c0: C.white, c1: C.yellow });
     }
-    this.add('smoke', { p: pos.clone(), v: new THREE.Vector3(0, 1, 0), s0: 0.25, s1: 0.6, life: 0.5, c0: C.puff, ease: 'grow' });
+    for (let i = 0; i < 2; i++) {
+      const v = rndDir(_a).multiplyScalar(0.3 + Math.random() * 0.35); v.y = Math.abs(v.y) + 0.2; if (n) v.addScaledVector(n, 0.6);
+      this.add('soft', { p: pos.clone().addScaledVector(v, 0.04), v: v.clone(), drag: 2.6, s0: 0.04, s1: 0.13 + Math.random() * 0.09, life: 0.42 + Math.random() * 0.25, c0: C.chip, a: 0.34, fin: 10, ease: 'grow' });
+    }
+    for (let i = 0; i < 3; i++) {
+      const v = rndDir(_a).multiplyScalar(1.5 + Math.random() * 2); v.y = Math.abs(v.y) + 1; if (n) v.addScaledVector(n, 1.5);
+      this.add('smoke', { p: pos.clone(), v: v.clone(), g: -16, s0: 0.014 + Math.random() * 0.014, life: 0.55, c0: C.dirt, bounce: 0.3, q: new THREE.Quaternion(), spin: 10, spinAx: rndDir(new THREE.Vector3()) });
+    }
   }
   star(pos) {   // попадання в бійця — мультяшна «зірочка», без крові
     this.add('glow', { p: pos.clone(), s0: 0.45, s1: 0.1, life: 0.16, c0: C.white, c1: C.hitc });
@@ -711,7 +786,7 @@ class Fx {
 const _col = new THREE.Color();
 const C = {
   white: new THREE.Color(1, 1, 1), yellow: new THREE.Color(1, 0.85, 0.3), orange: new THREE.Color(1, 0.5, 0.1), red: new THREE.Color(0.85, 0.18, 0.05),
-  spark: new THREE.Color(1, 0.95, 0.6), smoke1: new THREE.Color(0.32, 0.3, 0.32), smoke2: new THREE.Color(0.62, 0.6, 0.62), dirt: new THREE.Color(0.45, 0.33, 0.22),
+  spark: new THREE.Color(1, 0.95, 0.6), smoke0: new THREE.Color(0.04, 0.038, 0.036), smoke1: new THREE.Color(0.2, 0.19, 0.18), chip: new THREE.Color(0.4, 0.37, 0.33), fire0: new THREE.Color(1, 0.6, 0.2), fire1: new THREE.Color(0.6, 0.11, 0.02), dirt: new THREE.Color(0.45, 0.33, 0.22),
   tracer: new THREE.Color(1, 0.92, 0.55), puff: new THREE.Color(0.85, 0.82, 0.78), dust: new THREE.Color(0.86, 0.8, 0.66), zap: new THREE.Color(0.55, 0.45, 1.0),
   hitc: new THREE.Color(1, 0.95, 0.4), trail: new THREE.Color(0.85, 0.85, 0.88),
   conf: [new THREE.Color(1, 0.3, 0.35), new THREE.Color(1, 0.85, 0.2), new THREE.Color(0.3, 0.8, 1), new THREE.Color(0.45, 1, 0.45), new THREE.Color(0.85, 0.45, 1), new THREE.Color(1, 0.6, 0.2)],
@@ -801,6 +876,13 @@ function loadIsland(tick) {
     .then(([glb, js, k1, k2, k3]) => ({ glb, js, kits: [k1, k2, k3] }));
 }
 loadIsland.parts = 6;
+// велика карта 1×1 км (blender/br_bigmap.py → bigmap.glb + bigmap_kit.glb + bigmap_ext.glb + bigmap.json) — той самий формат, що й острів
+function loadBig(tick) {
+  const t = p => p.then(x => { if (tick) tick(); return x; });
+  return Promise.all([t(loadGLB('bigmap.glb')), t(loadJSON('bigmap.json')), t(loadGLB('bigmap_kit.glb')), t(loadGLB('bigmap_ext.glb')), t(loadGLB('island_kit.glb')), t(loadGLB('island_kitph.glb')), t(loadTex())])
+    .then(([glb, js, k1, k2, k3, k4]) => ({ glb, js, kits: [k1, k2, k3, k4], big: true }));
+}
+loadBig.parts = 7;
 function glowTex() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -810,7 +892,7 @@ function glowTex() {
 function buildIsland(scene, D, opts) {
   opts = opts || {};
   const js = D.js, shadows = opts.shadows !== false;
-  const I = { js, cell: js.cell || 10, half: js.half || 50, e: js.e, place: js.place, foot: js.foot || [], kinds: js.kinds || {}, poi: js.poi || {}, props: [], anim: [] };
+  const I = { js, cell: js.cell || 10, half: js.half || 50, e: js.e, place: js.place, foot: js.foot || [], kinds: js.kinds || {}, groundKeys: js.ground || [], poi: js.poi || {}, props: [], anim: [] };
   ZU.uCell.value = I.cell; ZU.uHalf.value = I.half;
   const H = I.hmap = { e: js.e, step: js.step, n: js.n, h: js.h };
   I.ground = (x, z) => {
@@ -899,12 +981,43 @@ function buildIsland(scene, D, opts) {
   const spin = js.spin || {}, bob = new Set(js.bob || []);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
   const rnd = (x, z, k) => { const t = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return t - Math.floor(t); };
+  // opts.chunk (велика карта): інстанси кожного прототипу діляться на квадрати chunk×chunk м — у кожного своя межа (sphere),
+  // і three не малює квадрати поза кадром; дрібниця (трава, кущі) ще й ховається далі за opts.farSmall м від камери
+  const CH = opts.chunk || 0, farSmall = opts.farSmall || 140;
+  I.far = [];
+  const proxyGeo = g => { const p = new THREE.BufferGeometry(); for (const k in g.attributes) p.setAttribute(k, g.attributes[k]); p.index = g.index; p.groups = g.groups; return p; };
+  const _bs = new THREE.Sphere(), _bb = new THREE.Box3();
   for (const key in byProto) {
     const parts = protos[key]; if (!parts) continue;
-    const small = /^L_(grass|flowers|lily|reed|mushrooms|fern)/.test(key);
+    const small = /^L_(grass|flowers|lily|reed|mushrooms|fern)/.test(key), hideFar = small || /^L_bush/.test(key);
     // opts.lite (телефони): дрібної рослинності — третина, на бій вона не впливає, а трикутників значно менше
-    const list = opts.lite && small ? byProto[key].filter((p, i) => i % 3 === 0) : byProto[key];
+    const list0 = opts.lite && small ? byProto[key].filter((p, i) => i % 3 === 0) : byProto[key];
     const tint = sway.has(key) || /^(L_rock|R_)/.test(key), dyn = (key in spin) ? 'spin' : bob.has(key) ? 'bob' : null;
+    if (CH && !dyn) {
+      const groups = {};
+      for (const p of list0) { const k = Math.floor(p[1] / CH) + ',' + Math.floor(p[3] / CH); (groups[k] = groups[k] || []).push(p); }
+      for (const gk in groups) {
+        const list = groups[gk];
+        for (const part of parts) {
+          if (!part.geo.boundingSphere) part.geo.computeBoundingSphere();
+          const geo = proxyGeo(part.geo), im = new THREE.InstancedMesh(geo, part.mat, list.length);
+          _bb.makeEmpty(); let rMax = 0;
+          list.forEach((p, i) => {
+            q.setFromAxisAngle(Y, p[4]); s.set(p[5], p[5], p[5]); v.set(p[1], p[2], p[3]);
+            m4.compose(v, q, s).multiply(part.local); im.setMatrixAt(i, m4);
+            _bs.copy(part.geo.boundingSphere).applyMatrix4(m4); _bb.expandByPoint(_bs.center); rMax = Math.max(rMax, _bs.radius);
+            if (tint) { const b = 0.84 + 0.3 * rnd(p[1], p[3], 1), w = (rnd(p[1], p[3], 2) - 0.5) * 0.16; im.setColorAt(i, col.setRGB(b * (1 + w), b, b * (1 - w))); }
+          });
+          geo.boundingSphere = _bb.getBoundingSphere(new THREE.Sphere()); geo.boundingSphere.radius += rMax;
+          im.castShadow = shadows && !small; im.receiveShadow = true; im.frustumCulled = true;
+          if (part.mat.userData.leaf && leafDepth) im.customDepthMaterial = leafDepth;
+          if (hideFar) I.far.push({ im, c: geo.boundingSphere.center, r: geo.boundingSphere.radius });
+          scene.add(im); I.props.push(im);
+        }
+      }
+      continue;
+    }
+    const list = list0;
     for (const part of parts) {
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
       list.forEach((p, i) => {
@@ -977,6 +1090,7 @@ function buildIsland(scene, D, opts) {
   I.step = (dt, camera) => {
     const t = ZU.uTime.value;
     if (camera) I.sky.position.copy(camera.position);
+    if (camera && I.far.length) for (const f of I.far) f.im.visible = camera.position.distanceTo(f.c) - f.r < farSmall;
     if (I.smoke) {
       const S = I.smoke;
       for (let i = 0; i < sN; i++) {
@@ -1081,6 +1195,82 @@ function wkField(parts, deck) {
   let rr = 0; for (const x of [bb.min.x, bb.max.x]) for (const z of [bb.min.z, bb.max.z]) rr = Math.max(rr, Math.hypot(x, z));
   return { x0: bb.min.x, z0: bb.min.z, cell, nx, nz, top: fill, r: rr + cell, h: bb.max.y - bb.min.y };
 }
+// ── будинок як стовпчики висот: у кожній клітинці — верхи геометрії по шарах 0.25 м (до 6 м від низу моделі) ──
+const WK_WALL = 1e9, WK_BIN = 0.25, WK_NB = 24, WK_SLIDE = [0.5, -0.5, 0.95, -0.95, 1.35, -1.35];
+const WK_RING = []; for (let k = 0; k < 6; k++) WK_RING.push(Math.cos(k * Math.PI / 3) * 0.32, Math.sin(k * Math.PI / 3) * 0.32);
+function wkVox(parts) {
+  const bb = new THREE.Box3();
+  for (const p of parts) { if (!p.geo.boundingBox) p.geo.computeBoundingBox(); bb.union(p.geo.boundingBox.clone().applyMatrix4(p.local)); }
+  const sx = bb.max.x - bb.min.x, sz = bb.max.z - bb.min.z, cell = Math.min(0.5, Math.max(0.22, Math.max(sx, sz) / 64));
+  const nx = Math.max(2, Math.ceil(sx / cell) + 1), nz = Math.max(2, Math.ceil(sz / cell) + 1), col = new Float32Array(nx * nz * WK_NB).fill(WK_NONE);
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), y0 = bb.min.y, step = Math.min(cell * 0.6, 0.18);
+  for (const p of parts) {
+    if (p.mat && p.mat.userData && p.mat.userData.leaf) continue;
+    const pos = p.geo.attributes.position, idx = p.geo.index, n = idx ? idx.count : pos.count;
+    for (let t = 0; t + 2 < n; t += 3) {
+      A.fromBufferAttribute(pos, idx ? idx.getX(t) : t).applyMatrix4(p.local);
+      B.fromBufferAttribute(pos, idx ? idx.getX(t + 1) : t + 1).applyMatrix4(p.local);
+      C.fromBufferAttribute(pos, idx ? idx.getX(t + 2) : t + 2).applyMatrix4(p.local);
+      if (Math.min(A.y, B.y, C.y) - y0 > WK_NB * WK_BIN) continue;
+      const L = Math.max(A.distanceTo(B), B.distanceTo(C), C.distanceTo(A)), k = Math.min(220, Math.max(1, Math.ceil(L / step)));
+      for (let i = 0; i <= k; i++) for (let j = 0; j <= k - i; j++) {
+        const u = i / k, w = j / k, q = 1 - u - w, y = A.y * q + B.y * u + C.y * w - y0, b = Math.floor(y / WK_BIN);
+        if (b >= WK_NB) continue;
+        const ci = Math.round((A.x * q + B.x * u + C.x * w - bb.min.x) / cell), cj = Math.round((A.z * q + B.z * u + C.z * w - bb.min.z) / cell);
+        if (ci < 0 || cj < 0 || ci >= nx || cj >= nz) continue;
+        const m = (cj * nx + ci) * WK_NB + Math.max(0, b); if (y + y0 > col[m]) col[m] = y + y0;
+      }
+    }
+  }
+  let rr = 0; for (const x of [bb.min.x, bb.max.x]) for (const z of [bb.min.z, bb.max.z]) rr = Math.max(rr, Math.hypot(x, z));
+  return { x0: bb.min.x, z0: bb.min.z, y0, cell, nx, nz, col, r: rr + cell, h: bb.max.y - bb.min.y };
+}
+// що під ногами в будинку q у точці (x, z): WK_NONE — нічого, WK_WALL — стіна (геометрія між «кроком» і головою), інакше — висота опори
+function wkCol(q, x, z, feet) {
+  const dx = x - q.x, dz = z - q.z; if (dx * dx + dz * dz > q.r * q.r) return WK_NONE;
+  const F = q.f, ci = Math.round(((dx * q.c - dz * q.sn) / q.sc - F.x0) / F.cell), cj = Math.round(((dx * q.sn + dz * q.c) / q.sc - F.z0) / F.cell);
+  if (ci < 0 || cj < 0 || ci >= F.nx || cj >= F.nz) return WK_NONE;
+  const col = F.col, m = (cj * F.nx + ci) * WK_NB; let stand = WK_NONE;
+  for (let b = 0; b < WK_NB; b++) {
+    const t = col[m + b]; if (t < -1e8) continue;
+    const wy = q.y + t * q.sc;
+    if (wy <= feet + WK_STEP) { if (wy > stand) stand = wy; }
+    else if (q.y + (F.y0 + b * WK_BIN) * q.sc < feet + WK_HEAD) return WK_WALL;
+  }
+  return stand;
+}
+// ── дороги й тротуари (I.groundKeys): точна висота з трикутників стрічки; сітка 4 м зі списками трикутників ──
+function wkGround(I, H) {
+  const keys = I.groundKeys || []; if (!keys.length) return null;
+  const tris = [], GC = 4, GN = Math.ceil(2 * H.e / GC) + 1, cells = new Map();
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(), v3 = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+  for (const p of I.place) {
+    if (keys.indexOf(p[0]) < 0) continue;
+    for (const part of I.protos[p[0]] || []) {
+      m4.compose(v3.set(p[1], p[2], p[3]), q4.setFromAxisAngle(Y, p[4]), s3.set(p[5], p[5], p[5])).multiply(part.local);
+      const pos = part.geo.attributes.position, idx = part.geo.index, n = idx ? idx.count : pos.count;
+      for (let t = 0; t + 2 < n; t += 3) {
+        A.fromBufferAttribute(pos, idx ? idx.getX(t) : t).applyMatrix4(m4); B.fromBufferAttribute(pos, idx ? idx.getX(t + 1) : t + 1).applyMatrix4(m4); C.fromBufferAttribute(pos, idx ? idx.getX(t + 2) : t + 2).applyMatrix4(m4);
+        const det = (B.z - C.z) * (A.x - C.x) + (C.x - B.x) * (A.z - C.z); if (Math.abs(det) < 1e-5) continue;   // вертикальні (бордюри) — не опора
+        const k = tris.length; tris.push(A.x, A.y, A.z, B.x, B.y, B.z, C.x, C.y, C.z);
+        const i0 = Math.floor((Math.min(A.x, B.x, C.x) + H.e) / GC), i1 = Math.floor((Math.max(A.x, B.x, C.x) + H.e) / GC), j0 = Math.floor((Math.min(A.z, B.z, C.z) + H.e) / GC), j1 = Math.floor((Math.max(A.z, B.z, C.z) + H.e) / GC);
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const key = j * GN + i; let c = cells.get(key); if (!c) cells.set(key, c = []); c.push(k); }
+      }
+    }
+  }
+  return { T: new Float32Array(tris), cells, GC, GN, e: H.e };
+}
+function wkGroundTop(G, x, z) {
+  const c = G.cells.get(Math.floor((z + G.e) / G.GC) * G.GN + Math.floor((x + G.e) / G.GC)); if (!c) return WK_NONE;
+  const T = G.T; let best = WK_NONE;
+  for (let n = 0; n < c.length; n++) {
+    const k = c[n], ax = T[k], az = T[k + 2], bx = T[k + 3], bz = T[k + 5], cx = T[k + 6], cz = T[k + 8];
+    const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz), u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det, w = 1 - u - v;
+    if (u < -1e-4 || v < -1e-4 || w < -1e-4) continue;
+    const y = T[k + 1] * u + T[k + 4] * v + T[k + 7] * w; if (y > best) best = y;
+  }
+  return best;
+}
 // верх моделі q у точці світу (x, z) або WK_NONE
 function wkTop(q, x, z) {
   const dx = x - q.x, dz = z - q.z; if (dx * dx + dz * dz > q.r * q.r) return WK_NONE;
@@ -1094,16 +1284,20 @@ function wkTop(q, x, z) {
   else { v = tz < 0.5 ? (tx < 0.5 ? a : b) : (tx < 0.5 ? c : d); if (v < -1e8) return WK_NONE; }   // край моделі — найближчий вузол
   return q.y + v * q.sc;
 }
-function Walk(I) {
+// opt (велика карта): solid — будинки й паркани з їхньої геометрії (стовпчики висот: на ґанок/плиту можна зійти, стіна не пускає,
+// під козирком — прохід); slope — найкрутіший схил, на який можна вийти (тангенс); дороги й тротуари (I.groundKeys) — опора завжди.
+function Walk(I, opt) {
   const H = this.H = I.hmap, kinds = I.kinds || {}, fields = {};
-  this.kinds = kinds; this.P = { y: 0, block: false, high: 0 };
+  opt = this.opt = opt || {};
+  this.kinds = kinds; this.P = { y: 0, block: false, high: 0 }; this.P2 = { y: 0, block: false, high: 0 };
+  this.G = wkGround(I, H);
   const GC = this.GC = 4, GN = this.GN = Math.ceil(2 * H.e / GC) + 1, grid = this.grid = new Array(GN * GN).fill(null);
   this.n = 0;
   for (const p of I.place) {
-    const kd = wkKind(p[0], kinds); if (kd !== 'deck' && kd !== 'rock' && kd !== 'low') continue;
+    const kd = wkKind(p[0], kinds), vox = kd === 'wall' && !!opt.solid; if (kd !== 'deck' && kd !== 'rock' && kd !== 'low' && !vox) continue;
     const parts = I.protos[p[0]]; if (!parts) continue;
-    const f = fields[p[0]] || (fields[p[0]] = wkField(parts, kd === 'deck'));
-    const q = { f, x: p[1], y: p[2], z: p[3], c: Math.cos(p[4]), sn: Math.sin(p[4]), sc: p[5], r: f.r * p[5], deck: kd === 'deck' };
+    const f = fields[p[0]] || (fields[p[0]] = vox ? wkVox(parts) : wkField(parts, kd === 'deck'));
+    const q = { f, x: p[1], y: p[2], z: p[3], c: Math.cos(p[4]), sn: Math.sin(p[4]), sc: p[5], r: f.r * p[5], deck: kd === 'deck', vox };
     const i0 = Math.max(0, Math.floor((q.x - q.r + H.e) / GC)), i1 = Math.min(GN - 1, Math.floor((q.x + q.r + H.e) / GC));
     const j0 = Math.max(0, Math.floor((q.z - q.r + H.e) / GC)), j1 = Math.min(GN - 1, Math.floor((q.z + q.r + H.e) / GC));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) (grid[j * GN + i] || (grid[j * GN + i] = [])).push(q);
@@ -1119,7 +1313,7 @@ Walk.prototype.raw = function (x, z) {
   const h = H.h, a = h[j * n + i], b = h[j * n + i + 1], c = h[(j + 1) * n + i], d = h[(j + 1) * n + i + 1];
   return ((a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz) / 100;
 };
-Walk.prototype.floor = function (x, z) { return Math.max(this.raw(x, z), WK_WADE); };
+Walk.prototype.floor = function (x, z) { const g = this.G ? wkGroundTop(this.G, x, z) : WK_NONE, r = Math.max(this.raw(x, z), WK_WADE); return g > r ? g : r; };
 Walk.prototype.depth = function (x, z, y) { return WK_SEA - (y == null ? this.floor(x, z) : y); };   // наскільки ноги під водою
 Walk.prototype.cell = function (x, z) {
   const i = Math.floor((x + this.H.e) / this.GC), j = Math.floor((z + this.H.e) / this.GC);
@@ -1136,6 +1330,7 @@ Walk.prototype.probe = function (x, z, feet, P) {
   let y = this.floor(x, z), block = false, high = y;
   const L = this.cell(x, z);
   if (L) for (const q of L) {
+    if (q.vox) { const t = wkCol(q, x, z, feet); if (t === WK_WALL) block = true; else if (t > y) { y = t; if (t > high) high = t; } continue; }
     const t = wkTop(q, x, z); if (t <= y) continue;
     if (q.deck && t - feet > WK_HEAD) continue;   // настил високо над головою — проходимо під ним
     if (t > high) high = t;
@@ -1155,11 +1350,31 @@ Walk.prototype.move = function (st, nx, nz, boxes) {
   let x = nx, z = nz;
   const dx = nx - ox, dz = nz - oz, L = Math.hypot(dx, dz);
   // пробуємо точку й 0.3 м попереду (радіус тіла): уступ вище кроку не пускає; тоді ковзаємо вздовж осей
-  const ok = (px, pz, ax, az) => !this.probe(px + ax, pz + az, feet, P).block && !this.probe(px, pz, feet, P).block;
+  // крутий схил: якщо крок веде вгору, а нахил опори попереду (в будь-який бік) крутіший за slope — не пускає; навскоси теж не вилізти.
+  // Сходинка (бордюр, ґанок) — це не схил: уступ до кроку на базі 0.7 м дає нахил, менший за межу. Униз і вздовж схилу — вільно.
+  const SL = this.opt.slope || 0, P2 = this.P2, air = st.jy > 0;
+  const steep = (ux, uz) => {
+    if (!SL || air) return false;
+    const px = ox + ux * 0.35, pz = oz + uz * 0.35;
+    if (this.probe(px, pz, feet, P2).y - feet < 0.09) return false;
+    const gx = this.probe(px + 0.35, pz, feet + 0.6, P2).y - this.probe(px - 0.35, pz, feet + 0.6, P2).y, gz = this.probe(px, pz + 0.35, feet + 0.6, P2).y - this.probe(px, pz - 0.35, feet + 0.6, P2).y;
+    return Math.hypot(gx, gz) / 0.7 > SL;
+  };
+  // тіло — коло радіусом 0.32 м (з opt.solid): стіна не пускає ближче, тож боєць не «влипає» в неї плечем
+  const body = this.opt.solid ? (px, pz) => { for (let k = 0; k < 6; k++) if (this.probe(px + WK_RING[k * 2], pz + WK_RING[k * 2 + 1], feet, P).block) return true; return false; } : null;
+  const free = body && !body(ox, oz);   // уже впритул до стіни (поява, зсув) — перевіряємо лише точку попереду, щоб можна було відійти
+  const ok = (px, pz, ax, az) => !(free ? body(px, pz) : this.probe(px + ax, pz + az, feet, P).block) && !this.probe(px, pz, feet, P).block && !steep(ax / 0.3, az / 0.3);
   if (L > 1e-6 && !ok(nx, nz, dx / L * 0.3, dz / L * 0.3)) {
-    if (Math.abs(dx) > 1e-6 && ok(nx, oz, Math.sign(dx) * 0.3, 0)) { x = nx; z = oz; }
+    x = ox; z = oz;
+    if (this.opt.solid) {   // ковзання вздовж стіни під будь-яким кутом: пробуємо напрямки, відхилені від бажаного
+      const ux = dx / L, uz = dz / L;
+      for (const a of WK_SLIDE) {
+        const c = Math.cos(a), sn = Math.sin(a), vx = ux * c - uz * sn, vz = ux * sn + uz * c, l = L * c;
+        if (ok(ox + vx * l, oz + vz * l, vx * 0.3, vz * 0.3)) { x = ox + vx * l; z = oz + vz * l; break; }
+      }
+    }
+    else if (Math.abs(dx) > 1e-6 && ok(nx, oz, Math.sign(dx) * 0.3, 0)) { x = nx; z = oz; }
     else if (Math.abs(dz) > 1e-6 && ok(ox, nz, 0, Math.sign(dz) * 0.3)) { x = ox; z = nz; }
-    else { x = ox; z = oz; }
   }
   let top = WK_NONE;
   if (boxes) for (const b of boxes) {
@@ -1286,8 +1501,203 @@ Shots.prototype.cast = function (x0, y0, z0, x1, y1, z1) {
   return best;
 };
 
+// ══ ВІД ПЕРШОЇ ОСОБИ: спільні правила руху й зброї ══
+// Те саме рахують і сторінка стрімера (вона «сервер» фіналу), і сторінка фіналіста (передбачення свого руху) — тому воно тут, одне на всіх.
+const FP = {
+  WALK: 5.0, SPRINT: 7.3, CROUCH: 2.4, ADS: 3.3, BACK: 0.82,      // швидкості, м/с (назад — повільніше)
+  ACC: 46, FRIC: 40, AIR: 9,                                       // розгін, гальмування, керування в повітрі, м/с²
+  JUMP: 5.9, GRAV: 17.5, COYOTE: 0.1, JBUF: 0.15, LAND: 0.26,      // стрибок; «запас» після краю уступу й перед приземленням; пригальмовування після приземлення, с
+  FIRE_DT: 0.086, MAG: 30, RELOAD_T: 2.1,                          // ≈700 пострілів/хв
+  DMG_HEAD: 22, DMG_BODY: 9, DMG_LEG: 7
+};
+const fpClamp = (v, a, b) => v < a ? a : v > b ? b : v;
+// Крок гравця. st = { x, z, gy, jy, jvy, vx, vz } (+ службові coy, jbuf, slow); cmd = { mx, mz — куди хоче йти (світ, довжина ≤ 1),
+// yaw — куди дивиться, cr, sp, ads, jump — щойно натиснув стрибок, px, pz — стороння швидкість (розштовхування) }.
+// Після виклику: st.shift (див. Walk.move), st.landed, st.impact (швидкість удару об землю), st.jumped.
+function fpMove(st, cmd, dt, walk, boxes) {
+  if (st.vx == null) { st.vx = 0; st.vz = 0; }
+  const air = st.jy > 0.02;
+  let wl = Math.hypot(cmd.mx || 0, cmd.mz || 0), wx = 0, wz = 0;
+  if (wl > 0.05) { wx = cmd.mx / wl; wz = cmd.mz / wl; if (wl > 1) wl = 1; } else wl = 0;
+  const fwd = wx * Math.sin(cmd.yaw) + wz * Math.cos(cmd.yaw);
+  let top = cmd.cr ? FP.CROUCH : cmd.sp && fwd > 0.5 ? FP.SPRINT : cmd.ads ? FP.ADS : FP.WALK;
+  if (fwd < -0.3) top *= FP.BACK;
+  const dp = walk.depth(st.x, st.z, st.gy); if (dp > 0.3) top = Math.min(top, dp > 0.75 ? 2.6 : 3.8);   // вбрід повільніше
+  if (st.slow > 0) { top *= 1 - 0.5 * Math.min(1, st.slow / FP.LAND); st.slow -= dt; }
+  if (!air || wl > 0) {   // у повітрі без клавіш швидкість зберігається; із клавішами — лише трохи довертає
+    const tx = wx * top * wl, tz = wz * top * wl, ex = tx - st.vx, ez = tz - st.vz, el = Math.hypot(ex, ez), a = (air ? FP.AIR : wl > 0 ? FP.ACC : FP.FRIC) * dt;
+    if (el <= a) { st.vx = tx; st.vz = tz; } else { st.vx += ex / el * a; st.vz += ez / el * a; }
+  }
+  const ox = st.x, oz = st.z, vy0 = st.jvy || 0, px = cmd.px || 0, pz = cmd.pz || 0;
+  walk.move(st, ox + (st.vx + px) * dt, oz + (st.vz + pz) * dt, boxes);
+  if (dt > 1e-5) {   // вперся в стіну — швидкість упоперек гасне, уздовж лишається (ковзання)
+    const ax = (st.x - ox) / dt - px, az = (st.z - oz) / dt - pz;
+    if (Math.hypot(ax, az) < Math.hypot(st.vx, st.vz) * 0.97) { st.vx = ax; st.vz = az; }
+  }
+  let landed = !!st.landed, jumped = false;
+  if (st.jvy || st.jy > 0) {   // політ: точна формула (висота стрибка однакова за будь-якої частоти кадрів)
+    st.jy += st.jvy * dt - 0.5 * FP.GRAV * dt * dt; st.jvy -= FP.GRAV * dt;
+    if (st.jy <= 0) { st.jy = 0; st.jvy = 0; landed = true; }
+  }
+  st.coy = st.jy > 0.02 ? (st.coy || 0) - dt : FP.COYOTE;
+  st.jbuf = cmd.jump ? FP.JBUF : (st.jbuf || 0) - dt;
+  if (st.jbuf > 0 && (st.jy <= 0.02 || (st.coy > 0 && !(st.jvy > 0)))) { st.jvy = FP.JUMP; if (!(st.jy > 0)) st.jy = 0.001; st.jbuf = 0; st.coy = 0; jumped = true; }
+  if (landed) st.slow = FP.LAND * fpClamp(-vy0 / 7, 0.3, 1);
+  st.landed = landed; st.jumped = jumped; st.impact = landed ? Math.max(0, -vy0) : 0;
+}
+// Візерунок віддачі: завжди той самий (його можна вивчити й гасити мишею). [вгору, вбік], рад на постріл.
+const FP_PAT = [];
+for (let i = 0; i < 30; i++) FP_PAT.push([i < 2 ? 0.012 : i < 9 ? 0.0105 : 0.0042, i < 3 ? (i % 2 ? 0.0012 : -0.0012) : i < 11 ? -0.0044 : i < 20 ? 0.0052 : -0.0046]);
+// Стан зброї гравця: такт вогню, віддача (rp, ry — зсув прицілу, додається до кута погляду), «розігрів» черги.
+// o = { ads, crouch, air, speed } — у якому стані стрілець.
+function FpGun() { this.reset(); }
+FpGun.prototype.reset = function () { this.i = 0; this.since = 9; this.rp = this.ry = this.tp = this.ty = 0; this.bloom = 0; this.cd = 0; };
+FpGun.prototype.spread = function (o) {   // розкид, рад: точно — стоячи через приціл; гірше з рук, на ходу (що швидше, то гірше), найгірше в стрибку
+  const v = Math.min(1.5, (o.speed || 0) / FP.WALK);
+  let s = (o.ads ? 0.0009 : 0.0105) + (o.ads ? 0.0055 : 0.015) * v * v;
+  if (o.crouch) s *= 0.7;
+  if (o.air) s += o.ads ? 0.028 : 0.045;
+  return s + this.bloom;
+};
+FpGun.prototype.step = function (dt) {
+  this.since += dt; this.cd -= dt;
+  const k = 1 - Math.exp(-dt * 34); this.rp += (this.tp - this.rp) * k; this.ry += (this.ty - this.ry) * k;
+  if (this.since > FP.FIRE_DT * 1.5) { const d = Math.exp(-dt * 7.5); this.tp *= d; this.ty *= d; this.i = Math.max(0, this.i - dt * 22); }   // черга скінчилась — приціл повертається, візерунок починається знову
+  this.bloom *= Math.exp(-dt * 6.5);
+};
+// чи час стріляти (want — гравець тисне й може стріляти); залишок такту переноситься, тож темп рівний за будь-якої частоти кадрів
+FpGun.prototype.trigger = function (want) {
+  if (!want) { if (this.cd < 0) this.cd = 0; return false; }
+  if (this.cd > 0) return false;
+  this.cd = this.cd < -FP.FIRE_DT ? FP.FIRE_DT : this.cd + FP.FIRE_DT; return true;
+};
+FpGun.prototype.fire = function (o) {
+  const p = FP_PAT[Math.min(FP_PAT.length - 1, this.i | 0)], m = (o.ads ? 0.62 : 1) * (o.crouch ? 0.82 : 1) * (o.air ? 1.5 : 1);
+  this.tp += p[0] * m; this.ty += p[1] * m; this.i = Math.min(FP_PAT.length - 1, (this.i | 0) + 1); this.since = 0;
+  this.bloom = Math.min(0.012, this.bloom + (o.ads ? 0.0006 : 0.002));
+};
+// Найближче влучання променя в бійця: кулі-«хітбокси» [висота, радіус, частина]. list — бійці { x, y, z, alive, crouch }.
+const FP_HB_UP = [[1.72, 0.27, 'head'], [1.28, 0.4, 'body'], [0.88, 0.4, 'body'], [0.42, 0.34, 'leg']], FP_HB_CR = [[1.24, 0.27, 'head'], [0.82, 0.42, 'body'], [0.36, 0.36, 'leg']];
+function fpScan(list, self, ox, oy, oz, dx, dy, dz, far) {
+  let best = null; far = far || 120;
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i]; if (e === self || !e.alive) continue;
+    for (const hb of (e.crouch ? FP_HB_CR : FP_HB_UP)) {
+      const vx = e.x - ox, vy = e.y + hb[0] - oy, vz = e.z - oz, t = vx * dx + vy * dy + vz * dz;
+      if (t < 0.3 || t > far) continue;
+      const px = vx - dx * t, py = vy - dy * t, pz = vz - dz * t;
+      if (px * px + py * py + pz * pz > hb[1] * hb[1]) continue;
+      if (!best || t < best.t) best = { e, i, t, part: hb[2] };
+      break;
+    }
+  }
+  return best;
+}
+// висота точки влучання над ногами бійця (для трасера й іскор, коли відома лише частина тіла)
+function fpPartY(e, part) { return part === 'head' ? (e.crouch ? 1.24 : 1.72) : part === 'leg' ? (e.crouch ? 0.36 : 0.45) : (e.crouch ? 0.8 : 1.2); }
+
+// ── зброя в кадрі: HK416 з руками бійця й коліматором (blender/br_soldier3.py → models/br/fpgun2.glb) ──
+// Нуль моделі — око при прицілюванні: через приціл модель стоїть «як є», з рук — зсунута вниз-праворуч. Малюється окремою сценою
+// поверх світу (не «пірнає» у стіни). Руху немає у файлі — усе рахується тут: гойдання на ходу, відставання за поглядом,
+// віддача, спринт, перезарядка (магазин і ліва рука йдуть униз і назад), кидок гранати.
+function ViewModel(gunGlb, soldGlb) {
+  const sc = this.scene = new THREE.Scene(), cam = this.cam = new THREE.PerspectiveCamera(50, 1, 0.01, 80);
+  sc.add(new THREE.HemisphereLight(0xe8f0ff, 0x6a5a48, 0.85)); const dl = new THREE.DirectionalLight(0xfff0d8, 0.9); dl.position.set(-1.2, 2, 1.4); sc.add(dl);
+  const g = this.g = new THREE.Group(); sc.add(g);
+  this.tint = { value: new THREE.Color(0.2, 0.55, 0.25) };
+  gunGlb.scene.updateMatrixWorld(true);
+  const src = name => { const o = gunGlb.scene.getObjectByName(name); let m = null; if (o) o.traverse(c => { if (c.isMesh && !m) m = c; }); return m; };
+  const part = (name, mat) => { const s = src(name); if (!s) return null; const m = new THREE.Mesh(s.geometry.clone().applyMatrix4(s.matrixWorld), mat || s.material); m.frustumCulled = false; g.add(m); return m; };
+  const gs = src('FP_Gun'), lin = h => new THREE.Color(h).convertSRGBToLinear(),   // кольори матеріалів тут лінійні
+    gmat = new THREE.MeshPhongMaterial({ map: gs && gs.material.map || null, color: new THREE.Color(0.5, 0.52, 0.56), shininess: 34, specular: lin(0x50545c) });
+  const amat = new THREE.MeshPhongMaterial({ vertexColors: true, map: soldGlb ? soldMap(soldGlb) : null, shininess: 6, specular: lin(0x1c1c1c) }), tint = this.tint;
+  amat.onBeforeCompile = sh => {
+    sh.uniforms.uTint = tint;
+    sh.vertexShader = 'uniform vec3 uTint;\n' + sh.vertexShader.replace('#include <color_vertex>',
+      '#include <color_vertex>\n#ifdef USE_COLOR\n  vColor.xyz = color.xyz;\n  if (color.r > 0.97 && color.g < 0.03 && color.b > 0.97) vColor.xyz = uTint;\n#endif');
+  };
+  amat.customProgramCacheKey = () => 'br-fp-arm';
+  this.gun = part('FP_Gun', gmat); this.mag = part('FP_Mag', gmat);
+  this.armR = part('FP_ArmR', amat); this.armL = part('FP_ArmL', amat);
+  part('FP_Sight', new THREE.MeshPhongMaterial({ color: lin(0x17181c), shininess: 22, specular: lin(0x30333a) }));
+  const lens = part('FP_Lens', new THREE.MeshBasicMaterial({ color: 0x8fd0ee, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide })); if (lens) lens.renderOrder = 2;
+  const mz = gunGlb.scene.getObjectByName('FP_Muzzle'); this.muz = mz ? mz.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, -0.055, -0.73);
+  // червона точка: «на нескінченності» по осі погляду — тому завжди рівно в центрі екрана, а віконце прицілу ходить навколо неї
+  const dc = document.createElement('canvas'); dc.width = dc.height = 64; const dx = dc.getContext('2d');
+  const dg = dx.createRadialGradient(32, 32, 0, 32, 32, 32); dg.addColorStop(0, 'rgba(255,240,230,1)'); dg.addColorStop(0.16, 'rgba(255,70,45,1)'); dg.addColorStop(0.3, 'rgba(255,40,25,0.85)'); dg.addColorStop(0.55, 'rgba(255,30,20,0.2)'); dg.addColorStop(1, 'rgba(255,0,0,0)');
+  dx.fillStyle = dg; dx.fillRect(0, 0, 64, 64);
+  this.dot = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(dc), transparent: true, depthWrite: false, depthTest: false, toneMapped: false }));   // звичайне змішування: на світлому тлі точка лишається червоною
+  this.dot.position.set(0, 0, -30); this.dot.renderOrder = 3; this.dot.visible = false; sc.add(this.dot);
+  // спалах на дулі + коротке світло на зброю
+  const fc = document.createElement('canvas'); fc.width = fc.height = 64; const fx2 = fc.getContext('2d');
+  const gr = fx2.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,250,220,1)'); gr.addColorStop(0.3, 'rgba(255,200,90,0.85)'); gr.addColorStop(1, 'rgba(255,140,40,0)');
+  fx2.fillStyle = gr; fx2.fillRect(0, 0, 64, 64);
+  const fmat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fc), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false, side: THREE.DoubleSide });
+  const fl = this.flash = new THREE.Group();
+  for (const [sx, sy, rz] of [[0.26, 0.075, 0], [0.26, 0.075, Math.PI / 2], [0.15, 0.15, 0.6]]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(sx, sy), fmat); q.rotation.z = rz; q.renderOrder = 4; fl.add(q); }
+  fl.position.copy(this.muz); fl.position.z -= 0.05; fl.visible = false; g.add(fl);
+  this.light = new THREE.PointLight(0xffc860, 0, 2.5); this.light.position.copy(this.muz); this.light.position.y += 0.06; g.add(this.light);
+  this.ads = 0; this.spr = 0; this.snap();
+}
+ViewModel.HIP = [0.088, -0.08, -0.012];   // з рук: праворуч, униз, трохи вперед від положення «через приціл»
+ViewModel.prototype.snap = function () { this.lyaw = null; this.swx = this.swy = 0; this.kick = 0; this.kr = 0; this.flashT = 0; this.bob = 0; this.mvk = 0; this.landK = 0; };
+ViewModel.prototype.shot = function () { this.kick = Math.min(1.5, this.kick + 1); this.kr = (Math.random() - 0.5) * 2; this.flashT = 0.045; };
+// s = { ads, sprint, speed, air, vy, yaw, pitch, reload (−1 або 0…1), nade (0…1), land (щойно приземлився: сила 0…1), k (масштаб часу) }
+ViewModel.prototype.update = function (dt, s) {
+  const sm = (a, b, x) => { const t = fpClamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  this.ads += ((s.ads ? 1 : 0) - this.ads) * Math.min(1, dt * 15); this.spr += ((s.sprint ? 1 : 0) - this.spr) * Math.min(1, dt * 9);
+  const A = sm(0, 1, this.ads), H = 1 - A, S = sm(0, 1, this.spr) * H;
+  // відставання за поглядом — за кутовою швидкістю (однакове за будь-якої частоти кадрів)
+  if (this.lyaw == null) { this.lyaw = s.yaw; this.lpitch = s.pitch; }
+  let dyw = s.yaw - this.lyaw; while (dyw > Math.PI) dyw -= Math.PI * 2; while (dyw < -Math.PI) dyw += Math.PI * 2;
+  const idt = 1 / Math.max(dt, 0.004), k = Math.min(1, dt * 10);
+  this.swx += (fpClamp(dyw * idt * 0.011, -0.05, 0.05) - this.swx) * k; this.swy += (fpClamp((s.pitch - this.lpitch) * idt * 0.011, -0.04, 0.04) - this.swy) * k;
+  this.lyaw = s.yaw; this.lpitch = s.pitch;
+  // гойдання на ходу: частота й розмах — від швидкості
+  const sp = s.air ? 0 : (s.speed || 0), mv = Math.min(1.5, sp / FP.WALK);
+  this.mvk += (mv - this.mvk) * Math.min(1, dt * 10);
+  if (sp > 0.3) this.bob += dt * (4.4 + sp * 1.3);
+  const bw = this.mvk * (1 - 0.82 * A), bx = Math.cos(this.bob * 0.5) * 0.0075 * bw, by = Math.sin(this.bob) * 0.0055 * bw;
+  this.camBob = Math.sin(this.bob) * 0.028 * this.mvk * (1 - 0.7 * A);
+  if (s.land > 0) this.landK = Math.max(this.landK, s.land); this.landK = Math.max(0, this.landK - dt * 4.5);
+  const ld = Math.sin(this.landK * Math.PI) * 0.022, jv = fpClamp((s.vy || 0) * 0.0035, -0.022, 0.022);
+  this.kick *= Math.exp(-dt * 17); this.flashT -= dt;
+  const kc = this.kick;
+  // перезарядка: нахил зброї → магазин униз → новий магазин → затвор
+  const rp = s.reload >= 0 ? fpClamp(s.reload, 0, 1) : -1, bump = (c, w) => rp < 0 ? 0 : Math.exp(-Math.pow((rp - c) / w, 2));
+  const tilt = rp < 0 ? 0 : sm(0, 0.13, rp) * (1 - sm(0.87, 1, rp)), mOut = bump(0.22, 0.07), mIn = bump(0.6, 0.06), bolt = bump(0.84, 0.05), nd = s.nade || 0;
+  const HIP = ViewModel.HIP, g = this.g;
+  g.position.set(HIP[0] * H + bx + this.swx * 0.35 * (1 - 0.8 * A) - S * 0.05 - tilt * 0.02 + nd * 0.05,
+    HIP[1] * H + by - this.swy * 0.3 * (1 - 0.8 * A) - kc * (0.004 + 0.004 * H) - S * 0.05 - tilt * 0.05 - mOut * 0.02 + mIn * 0.018 - jv - ld - nd * 0.12,
+    HIP[2] * H + kc * (0.014 + 0.02 * H) + S * 0.02 + bolt * 0.03);
+  // через приціл зброя не обертається (червона точка — це центр екрана, куди летять кулі); з рук — «живе»
+  g.rotation.set((kc * 0.05 + this.swy * 0.7 + S * -0.32 + tilt * 0.26 - mIn * 0.06 + bolt * 0.04 - nd * 0.35) * H + tilt * 0.26 * A,
+    (0.03 + this.swx * 1.2 + S * 0.72 + tilt * 0.3 + nd * 0.3) * H + tilt * 0.3 * A + this.kr * kc * 0.006 * H,
+    (-0.035 - this.swx * 0.8 + S * 0.3 + tilt * 0.55 + this.kr * kc * 0.02) * H + tilt * 0.55 * A);
+  // магазин і ліва рука: рука знімає магазин униз, зникає за кадром і повертається з новим
+  const out = rp < 0 ? 0 : sm(0.16, 0.3, rp) * (1 - sm(0.48, 0.62, rp));
+  if (this.mag) { this.mag.position.set(0, -out * 0.3, out * 0.06); this.mag.visible = out < 0.985; }
+  if (this.armL) { const l = rp < 0 ? 0 : sm(0.05, 0.2, rp) * (1 - sm(0.6, 0.76, rp)); this.armL.position.set(-l * 0.05, -l * 0.17 - out * 0.16, l * 0.19 + out * 0.04); this.armL.rotation.set(l * 0.35, 0, -l * 0.2); }
+  const on = this.flashT > 0; this.flash.visible = on; this.light.intensity = on ? 2.2 : 0;
+  if (on) { this.flash.rotation.z = Math.random() * 3; this.flash.scale.setScalar((0.8 + Math.random() * 0.5) * (1 - 0.5 * A)); }
+  const da = sm(0.8, 1, this.ads) * (rp < 0 ? 1 : 0); this.dot.visible = da > 0.02; this.dot.material.opacity = da;
+  const fov = 50 - 7 * A; if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
+};
+ViewModel.prototype.draw = function (R, aspect) {
+  const c = this.cam; if (Math.abs(c.aspect - aspect) > 1e-4) { c.aspect = aspect; c.updateProjectionMatrix(); }
+  const ac = R.autoClear; R.autoClear = false; R.clearDepth(); R.render(this.scene, c); R.autoClear = ac;
+};
+// де дуло на екрані — у світових координатах (звідти летить трасер)
+ViewModel.prototype.muzzleWorld = function (worldCam, out) {
+  out.copy(this.muz).applyMatrix4(this.g.matrix);
+  const k = Math.tan(worldCam.fov * Math.PI / 360) / Math.tan(this.cam.fov * Math.PI / 360);
+  out.x *= k; out.y *= k;
+  return out.applyMatrix4(worldCam.matrixWorld);
+};
+
 window.BR3 = {
-  V, loadGLB, loadJSON, loadKit, loadIsland, buildIsland, hue, colorOf, cssOf, snd, sndInit, sndLoop, sndLoopStop, tintMat, zoneMat, propMat, waterMat, makeSky, zoneWall, ZU,
+  FP, fpMove, FpGun, fpScan, fpPartY, ViewModel,
+  V, loadGLB, soldMap, loadJSON, loadKit, loadIsland, loadBig, loadTex, buildIsland, hue, colorOf, cssOf, snd, sndInit, sndLoop, sndLoopStop, tintMat, zoneMat, propMat, waterMat, makeSky, zoneWall, ZU,
   Crowd, Ragdoll, Debris, Fx, Labels, makeRenderer, lights, focusSun, skyTex, rndDir, C, PARTS, ZERO,
   Walk, Shots, nadeModel,
 };

@@ -171,8 +171,13 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
         if (!rec || rec.ws !== ws) return;
         const num = v => (typeof v === 'number' && isFinite(v)) ? v : 0;
         const c1 = v => Math.max(-1, Math.min(1, num(v)));
-        const tg = Number.isInteger(m.tg) && m.tg >= 0 && m.tg < 64 ? m.tg : -1;   // ціль під прицілом на екрані гравця (FPS)
-        toHosts(r, { t: 'input', nick: rec.nick, mx: c1(m.mx), mz: c1(m.mz), aim: num(m.aim), pitch: Math.max(-1.4, Math.min(1.4, num(m.pitch))), fire: !!m.fire, nade: !!m.nade, tg, head: !!m.head, cr: !!m.cr, rl: !!m.rl });
+        // постріли гравця: до 8 останніх [номер, ціль (індекс бійця або −1), частина тіла (1 голова, 2 тулуб, 3 ноги; 0 — повз), кут, нахил] —
+        // куди влучила куля, рахує сторінка гравця (що на екрані, те й рахується), а стрімер перевіряє й знімає здоров'я
+        const sh = Array.isArray(m.sh) ? m.sh.slice(-8).filter(s => Array.isArray(s) && Number.isInteger(s[0]))
+          .map(s => [s[0], Number.isInteger(s[1]) && s[1] >= 0 && s[1] < 64 ? s[1] : -1, Number.isInteger(s[2]) && s[2] >= 0 && s[2] <= 3 ? s[2] : 0, num(s[3]), Math.max(-1.5, Math.min(1.5, num(s[4])))]) : [];
+        // q — номер пакета (стрімер повертає його в стані: сторінка гравця звіряє своє передбачення руху); jn — лічильник стрибків
+        toHosts(r, { t: 'input', nick: rec.nick, q: Number.isInteger(m.q) && m.q > 0 ? m.q : 0, mx: c1(m.mx), mz: c1(m.mz), aim: num(m.aim), pitch: Math.max(-1.4, Math.min(1.4, num(m.pitch))), fire: !!m.fire, nade: !!m.nade, sh,
+          cr: !!m.cr, rl: !!m.rl, sp: !!m.sp, ads: !!m.ads, jn: Number.isInteger(m.jn) ? m.jn : null });
       }
     });
 

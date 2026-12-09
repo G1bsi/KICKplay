@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="/assets/royale.css">
 <link rel="stylesheet" href="/assets/br/br.css?v=20261127b">
 <link rel="stylesheet" href="/assets/br/br-dock.css?v=20261130a">
-<link rel="stylesheet" href="/assets/br/br-final.css?v=20261209j">
+<link rel="stylesheet" href="/assets/br/br-final.css?v=20261210s">
 <link rel="stylesheet" href="/assets/marbles.css">
 <link rel="stylesheet" href="/assets/marbles2/mb2.css?v=20261130b">
 <!-- стилі гонки лишаються навіть коли режим прихований: вони ховають розмітку #f1-overlay -->
@@ -358,6 +358,7 @@
         <option value="chaos">Хаос (куда угодно)</option>
       </select></label>
       <button class="btn-primary btn-small" onclick="royTestBots()">🤖 Запустить ботов</button>
+      <button class="btn-dark btn-small" id="rl-map-btn" onclick="royToggleMap()" style="display:none" title="Только на локальном сервере: прототип большой карты"></button>
       <button class="btn-dark btn-small" id="rl-roam-btn" onclick="royRoam()" style="display:none" title="Только на локальном сервере: побегать по острову от первого лица, пострелять, добавить ботов">Побегать по карте</button>
     </div>
     <textarea id="rl-test-area" placeholder="Ники — по одному в строке или через запятую"></textarea>
@@ -524,10 +525,10 @@
 <script src="/assets/plinko.js"></script>
 <!-- «Нищий кейс»: телефон банкіра — «Western Electric 500 Vintage Rotary Telephone» by Skyice (sketchfab.com/vicky12218), CC BY 4.0, змінено. Див. CREDITS.md -->
 <script src="/assets/dnd.js?v=20261201a"></script>
-<script src="/assets/wheel.js?v=20261209j"></script>
-<script src="/assets/br/brcore.js?v=20261209j"></script>
-<script src="/assets/royale.js?v=20261209j"></script>
-<script src="/assets/shootout.js?v=20261209j"></script>
+<script src="/assets/wheel.js?v=20261210s"></script>
+<script src="/assets/br/brcore.js?v=20261210s"></script>
+<script src="/assets/royale.js?v=20261210s"></script>
+<script src="/assets/shootout.js?v=20261210s"></script>
 <!-- Гонка прихована — не вантажимо ~70КБ на кожне відкриття панелі. Щоб повернути, розкоментуй:
 <script src="/assets/f1race.js"></script>
 -->

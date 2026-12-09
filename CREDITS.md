@@ -51,4 +51,32 @@
   `tree_stump_01`, `stick_grenade`.
   (`stick_grenade` лишилась у наборі, але в грі більше не показується: граната тепер власна модель — `BR3.nadeModel()` у `public/br/brcore.js`.)
 
+### Батл Рояль — велика карта 1×1 км (`public/models/br/bigmap*.glb`, прототип)
+
+Рельєф, дороги, поля, ліс, більшість будинків (`L_B*`), міст, причал, огорожі — власні, генерує `blender/br_bigmap.py`;
+процедурні текстури цегли, асфальту, профнастилу й бетону — `tools/br_textures_extra.py`.
+Окремий набір `bigmap_ext.glb` (`K_S_*`) — моделі зі [Sketchfab](https://sketchfab.com), ліцензія
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Змінено: зменшено текстури, прибрано землю/траву зі сцен, змінено масштаб,
+обʼєднано в одну модель.
+
+- **Old Russian House** — автор vodum_games (`S_ruhouse1`). https://sketchfab.com/3d-models/5545835e67164fb49900a9aee589feee
+- **Soviet Panel Brutal building (Baked)** — автор narighillya (`S_panel5`, один із двох будинків). https://sketchfab.com/3d-models/deb2133873534b8ebec4c97e5c7f6c3b
+- **Old russian house** — автор akiprensky (`S_ruhouse2`). https://sketchfab.com/3d-models/857186ff54fd45ae85618c02ddd762c0
+- **Old Village House** — автор SnowziN2 (`S_vilhouse`). https://sketchfab.com/3d-models/33d41e5097a64ebfb29f0d4ecfb98456
+- **Old Wooden Barn (House 4)** — автор narighillya (`S_barn`). https://sketchfab.com/3d-models/3366ee69c2dd4908a99f386e07faa1d6
+- **Abandoned Industrial Hangars - Game Ready** — автор Fevzi_Beydili (`S_hangar`, один ангар). https://sketchfab.com/3d-models/33955ebb463e4efc975b121338d36e56
+- **Warehouse Building** — автор OmegaRedZA (`S_factory`). https://sketchfab.com/3d-models/0c37b0f92cb54e07a1e1c6c3df9f8439
+- **Warehouses** — автор 99.Miles (`S_brickstore`). https://sketchfab.com/3d-models/e6e105d35b3f486292c42ffa52f363c0
+- **Crashed Abandoned Car - Game Ready** — автор rashad-brahimli (`S_car1`). https://sketchfab.com/3d-models/66ef51a84c9843dda53bf0b4b9020011
+
+### Батл Рояль — боєць і зброя від першої особи (`public/models/br/soldier3.glb`, `fpgun2.glb`, `blender/br_soldier3.py`, джерела в `blender/src/`)
+
+Обидві моделі — [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/), Sketchfab. Змінено: тіло посаджено на наш
+скелет з анімаціями (нові ваги, зігнуті пальці), з текстури прибрано напис на спині, додано кольорові пов'язки гравця;
+автомат зменшено, текстуру переведено у вершинні кольори. Зброя від першої особи (`fpgun2.glb`) — ті самі руки бійця й той самий автомат
+з власною текстурою (1024 px), магазин відокремлено, ліву руку переставлено на цівку; коліматор — власний.
+
+- **Soldier (Mixamo)** — автор tsaphnattsaphnatmbuyispidermb (тіло бійця). https://sketchfab.com/3d-models/379f325184c743f68a07774269eb5c56
+- **HK 416 Assault Rifle - Low Poly** — автор derek_flanagan (автомат). https://sketchfab.com/3d-models/fbdf159836224d67b193ca527d4f4333
+
 Звуки бою й атмосфери (`public/sfx/br-*.mp3`) — згенеровані в ElevenLabs.

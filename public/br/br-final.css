@@ -213,6 +213,17 @@
 #royale-shootout .sf-mp-p.on b { color: var(--sf-acc); }
 #royale-shootout .sf-mp-go { display: block; width: 100%; height: 52px; margin: 20px 0 0; padding: 0 20px; border: 0; border-radius: 0; cursor: pointer; pointer-events: auto; background: var(--sf-acc); box-shadow: none; color: var(--sf-ink);
   font: 700 16px/1 var(--sf-f); letter-spacing: 0.24em; text-indent: 0.24em; text-transform: uppercase; transition: filter .15s; }
+/* «Я тоже играю»: стрімер виходить у фінал сам */
+#royale-shootout.sf-me .sf-dock { display: none; }
+#royale-shootout .sf-mp-me { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; margin: 18px 0 0; padding: 0 16px; border: 0; border-left: 3px solid rgba(255, 255, 255, 0.25); border-radius: 0; cursor: pointer; pointer-events: auto;
+  background: rgba(255, 255, 255, 0.06); box-shadow: none; color: #fff; font: 500 13px/1 var(--sf-f); letter-spacing: 0.2em; text-transform: uppercase; text-align: left; }
+#royale-shootout .sf-mp-me:hover { background: rgba(255, 255, 255, 0.11); transform: none; }
+#royale-shootout .sf-mp-me i { display: none; }
+#royale-shootout .sf-mp-me span { flex: 1; }
+#royale-shootout .sf-mp-me b { font-weight: 600; color: rgba(255, 255, 255, 0.4); }
+#royale-shootout .sf-mp-me.on { border-left-color: var(--sf-acc); background: rgba(83, 252, 24, 0.1); }
+#royale-shootout .sf-mp-me.on b { color: var(--sf-acc); }
+#royale-shootout .sf-mp-me + .sf-mp-go { margin-top: 8px; }
 #royale-shootout .sf-mp-go:hover { filter: brightness(1.12); transform: none; }
 
 /* вид «від першої особи» для стрімера: приціл по центру кадру */
@@ -224,7 +235,7 @@
 .sf-xh i:nth-child(3) { left: calc(-8px - var(--g)); top: -1px; width: 8px; height: 2px; }
 .sf-xh i:nth-child(4) { left: var(--g); top: -1px; width: 8px; height: 2px; }
 .sf-xh u { left: -1px; top: -1px; width: 2px; height: 2px; }
-.sf-xh.ads i { display: none; }
+.sf-xh.ads i, .sf-xh.ads u { display: none; }   /* через приціл точку дає коліматор зброї */
 .sf-hitm { opacity: 0; }
 .sf-hitm i { position: absolute; width: 2px; height: 10px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
 .sf-hitm i:nth-child(1) { left: -11px; top: -15px; transform: rotate(-45deg); }
@@ -247,14 +258,14 @@
 .sf-sbx-keys b { display: inline-block; min-width: 58px; font-weight: 600; color: #fff; }
 .sf-sbx-bar { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 4; display: flex; align-items: stretch; height: 46px; padding: 0 24px; background: var(--sf-bg); clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 100%, 0 100%); }
 .sf-b kbd { min-width: 18px; padding: 3px 5px; box-sizing: border-box; background: rgba(255, 255, 255, 0.14); font: 600 10px/1 var(--sf-f); color: #fff; text-align: center; }
-#royale-shootout.sf-sbx-on .sf-ammo { position: absolute; right: 0; bottom: 22px; z-index: 4; display: flex; align-items: baseline; gap: 7px; padding: 8px 16px 8px 64px; pointer-events: none;
+#royale-shootout.sf-sbx-on .sf-ammo, #royale-shootout.sf-me .sf-ammo { position: absolute; right: 0; bottom: 22px; z-index: 4; display: flex; align-items: baseline; gap: 7px; padding: 8px 16px 8px 64px; pointer-events: none;
   border-right: 4px solid #f2f4f5; background: linear-gradient(270deg, var(--sf-bg) 58%, rgba(9, 11, 13, 0)); }
 .sf-ammo b { font: 600 42px/1 var(--sf-f); font-variant-numeric: tabular-nums; }
 .sf-ammo span { font: 500 18px/1 var(--sf-f); color: rgba(255, 255, 255, 0.5); }
 .sf-ammo.low b { color: var(--sf-red); }
 .sf-ammo em { display: none; position: absolute; right: 16px; bottom: 100%; margin-bottom: 6px; font: 500 11px/1 var(--sf-f); font-style: normal; letter-spacing: 0.2em; text-transform: uppercase; color: var(--sf-amber); white-space: nowrap; }
 .sf-ammo.rl em { display: block; animation: sfBlink .6s steps(2, jump-none) infinite; }
-#royale-shootout.sf-sbx-on:not(.sf-locked) .sf-lockhint { display: block; position: absolute; left: 50%; top: 58%; transform: translateX(-50%); z-index: 4; padding: 12px 22px; pointer-events: none;
+#royale-shootout.sf-sbx-on:not(.sf-locked) .sf-lockhint, #royale-shootout.sf-me:not(.sf-locked) .sf-lockhint { display: block; position: absolute; left: 50%; top: 58%; transform: translateX(-50%); z-index: 4; padding: 12px 22px; pointer-events: none;
   border: 1px solid var(--sf-acc); background: rgba(9, 11, 13, 0.72); font: 600 14px/1 var(--sf-f); letter-spacing: 0.14em; text-transform: uppercase; color: #fff; white-space: nowrap; }
 
 /* прогулянка без захоплення миші (вбудований перегляд): рядок-підказка про краї екрана */

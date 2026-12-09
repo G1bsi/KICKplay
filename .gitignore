@@ -6,3 +6,7 @@ marble_state.json
 
 # локальні конфіги розробки
 .claude/
+
+# робочий файл Blender із зібраними моделями для великої карти (328 МБ — GitHub не приймає файли понад 100 МБ);
+# сайту він не потрібен: на сайт іде готовий public/models/br/bigmap_ext.glb
+blender/bigmap_assets.blend
