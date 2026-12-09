@@ -236,8 +236,16 @@ function rlLoop() {
   const paused = shootout && shootout.classList.contains('visible');
   BR3.sndLoop('br-amb', !paused && rlDom.stage && rlDom.stage.offsetParent ? 0.035 : 0, 0.8);   // атмосфера острова (прибій, птахи, вітер) — поки лобі на екрані
   const now = performance.now(), dt = Math.min(0.05, (now - (RV.last || now)) / 1000); RV.last = now;
-  if (!paused) { RV.t += dt; rlStep3d(dt); RV.R.render(RV.scene, RV.camera); rlDrawLabels(); rlDrawMinimap(); }
-  RV.raf = requestAnimationFrame(rlLoop);
+  if (!paused) {
+    RV.t += dt; rlStep3d(dt);
+    // великий натовп: карта тіней (весь острів + кожен солдат ще раз) — раз на 2–3 кадри; сонце нерухоме, тож на око різниці немає, а це ~3–4 мс кадру
+    const sh = RV.R.shadowMap, skip = RV.list.length > 300 ? 3 : RV.list.length > 150 ? 2 : 1;
+    if (skip > 1) { sh.autoUpdate = false; sh.needsUpdate = RV.fr % skip === 0; }
+    RV.R.render(RV.scene, RV.camera);
+    sh.autoUpdate = true;   // фінал і знімок мінімапи малюють тим самим рендерером — їм тіні щокадру
+    rlDrawLabels(); rlDrawMinimap();
+  }
+  if (!RV.raf) RV.raf = requestAnimationFrame(rlLoop);   // якщо посеред кадру спрацював rlKick(), наступний кадр уже стоїть у черзі — другий цикл рендеру не запускаємо (раніше їх ставало дедалі більше, і FPS падав удвічі-утричі)
 }
 function rlKick() { if (!RV.raf && RV.ready) { RV.last = performance.now(); RV.raf = requestAnimationFrame(rlLoop); } }
 
@@ -287,12 +295,15 @@ function rlVisAdd(p, drop) {
   const o = THREE.SkeletonUtils.clone(RV.soldier.scene);
   const mat = rlSoldierMat(uni);
   let head = null;
-  o.traverse(n => { if (n.isMesh) { n.material = mat; n.castShadow = true; n.frustumCulled = false; } if (n.isBone && /^Head$/.test(n.name)) head = n; });
+  let skel = null;
+  o.traverse(n => { if (n.isMesh) { n.material = mat; n.castShadow = true; n.frustumCulled = false; if (n.isSkinnedMesh) skel = n.skeleton; } if (n.isBone && /^Head$/.test(n.name)) head = n; });
   o.scale.setScalar(RL_SOLDIER_S);
   RV.scene.add(o);
   const mixer = new THREE.AnimationMixer(o);
   const v = { nick: p.nick, num: p.num, c: p.col, r: p.row, tx: sp.x, tz: sp.z, x: sp.x, z: sp.z, y: rlStand(sp.x, sp.z), yaw: (Math.random() - 0.5) * 1.2,
-    col, css: BR3.cssOf(p.nick), obj: o, mat, mixer, head, act: null, mode: 'stand', dead: false, born: RV.t, vy: 0, vx: 0, vz: 0, air: false };
+    col, css: BR3.cssOf(p.nick), obj: o, mat, mixer, head, act: null, mode: 'stand', dead: false, born: RV.t, vy: 0, vx: 0, vz: 0, air: false, pose: true };
+  // кістки (43 матриці + завантаження в текстуру) — лише коли поза справді змінилась: при 300+ гравцях це ~5 мс на кадр
+  if (skel) { const up = skel.update; skel.update = function () { if (v.pose) { v.pose = false; up.call(skel); } }; }
   if (drop) {
     v.mode = 'chute'; v.y += 30 + Math.random() * 8; v.drop = 1;
     const cm = rlSoldierMat(uni); cm.side = THREE.DoubleSide;
@@ -346,7 +357,7 @@ function rlVisDie(v, cause, quiet) {
   if (v.chute) { v.obj.remove(v.chute); v.chute = null; }
   if (v.drop) { v.y = rlStand(v.x, v.z); v.drop = 0; }
   rlPlay(v, 'Death', true);
-  if (quiet) { v.act.time = v.act.getClip().duration; v.mixer.update(0); return; }
+  if (quiet) { v.act.time = v.act.getClip().duration; v.mixer.update(0); v.pose = true; return; }
   let dx = (Math.random() - 0.5), dz = (Math.random() - 0.5), k = 4, up = 7;
   if (cause && cause.from) {
     dx = v.x - cause.from.x; dz = v.z - cause.from.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
@@ -433,7 +444,8 @@ function rlStep3d(dt) {
     }
     // багато бійців: ті, що стоять, анімуються через кадр-два (з накопиченим dt), мертві після падіння — взагалі ні
     v.mdt = (v.mdt || 0) + dt;
-    if (!crowd || (v.dead ? RV.t - v.diedT < 2.5 : v.mode !== 'stand' || (RV.fr + v.num) % 3 === 0)) { v.mixer.update(v.mdt); v.mdt = 0; }
+    if (!crowd || (v.dead ? RV.t - v.diedT < 2.5 : v.mode !== 'stand' || (RV.fr + v.num) % 3 === 0)) { v.mixer.update(v.mdt); v.mdt = 0; v.pose = true; }
+    if (v.px !== v.x || v.py !== v.y || v.pz !== v.z || v.pyaw !== v.yaw) { v.px = v.x; v.py = v.y; v.pz = v.z; v.pyaw = v.yaw; v.pose = true; }
     v.obj.position.set(v.x, v.y, v.z); v.obj.rotation.set(0, v.yaw, 0);
     // кільце
     if (!v.dead || RV.t - v.diedT < 1.2) {
@@ -450,7 +462,14 @@ function rlStep3d(dt) {
     if (RV.t - (RV.lastConf || 0) > 2.2) { RV.lastConf = RV.t; RV.fx.confetti(new THREE.Vector3(W.x, W.y + 5, W.z), 50, 12); }
   } else RV.spot.intensity *= 0.9;
   rlCamera(dt);
+  { const c = RV.camera; c.updateMatrixWorld(); _rlFrM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); _rlFr.setFromProjectionMatrix(_rlFrM);
+    const bodies = RV.list.length > 150;   // натовп: тіла вибитих зникають через 10 с (інакше після кожної зони малюються сотні лежачих солдатів)
+    for (const v of RV.list) {
+      if (bodies && v.dead && RV.t - v.diedT > 10) { v.obj.visible = false; continue; }
+      _rlSph.center.set(v.x, v.y + (v.mode === 'chute' ? 2.5 : 1), v.z); _rlSph.radius = v.mode === 'chute' ? 6 : 4; v.obj.visible = _rlFr.intersectsSphere(_rlSph);
+    } }
 }
+const _rlFr = new THREE.Frustum(), _rlFrM = new THREE.Matrix4(), _rlSph = new THREE.Sphere();
 function rlFlyPlane() {
   RV.planeAt = RV.t;
   const a = Math.random() * Math.PI * 2, R = 160;
