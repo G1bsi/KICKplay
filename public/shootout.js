@@ -466,7 +466,7 @@ function setup(finalists, opts) {
 function newFighter(fz, x, z, yaw) {
     const hp = clamp(fz.startHP || 100, 10, 100);
     const f = { nick: fz.nick, src: fz, x, z, y: ground(x, z), yaw, s: 1, mode: 'stand', chute: 0, ph: rnd() * 6, aim: 0, pitch: 0, col: BR3.colorOf(fz.nick),
-      hp, maxhp: 100, alive: true, kills: 0, dmg: 0, path: null, pi: 0, think: rnd() * 0.5, fireCd: 1 + rnd(), burst: 3, nadeCd: 10 + rnd() * 9, crouch: false,
+      hp, maxhp: 100, alive: true, kills: 0, dmg: 0, path: null, pi: 0, think: rnd() * 0.5, fireCd: 1 + rnd(), burst: 3, nadeCd: 6 + rnd() * 6, nades: 1, crouch: false, strafeT: 0, aimHoldT: 0,
       vx: 0, vz: 0, target: null, heat: 0, landDelay: 0, lastSeen: null, coverT: 0, strafe: rnd() < 0.5 ? 1 : -1,
       yawV: 0, reactT: 0, aimOff: 0, aimOffP: 0, errGoal: 0, errGoalP: 0, errT: 0, onAim: 0, holdT: 0.1, engaged: false, tgx: 0, tgz: 0 };
     addSoldier(f); G.fighters.push(f);
@@ -534,8 +534,11 @@ function animate(f, dt) {
   } else if (f.mode === 'chute') play(f, 'Wave');
   else if (f.mode === 'win') play(f, 'Wave');
   else if (f.hitReactT > 0) { f.hitReactT -= dt; play(f, 'HitReact', true); }
-  else if (f.moving) play(f, f.target && f.target.alive && !f.turnRun ? 'Run_Shoot' : 'Run_Gun');
-  else play(f, f.target && f.target.alive ? 'Idle_Shoot' : 'Idle');
+  else {
+    const armed = (f.target && f.target.alive) || G.t < (f.aimHoldT || 0);
+    if (f.moving) play(f, armed && !f.turnRun ? 'Run_Shoot' : 'Run_Gun');
+    else play(f, armed ? 'Idle_Shoot' : 'Idle');
+  }
   // ноги — у темпі руху: без «ковзання» на повільному кроці й без «тупцювання» на бігу
   if (f.act && f.alive) { const sp = Math.hypot(f.vx || 0, f.vz || 0); f.act.timeScale = f.moving && f.actName !== 'HitReact' ? clamp(sp / 4.6, 0.55, 1.45) : 1; }
   f.mixer.update(dt);
@@ -631,15 +634,24 @@ function brain(f, dt, al) {
   f.think -= dt; f.fireCd -= dt; f.nadeCd -= dt; f.heat = Math.max(0, f.heat - dt * 0.6);
   if (f.think > 0) return;
   f.think = 0.28 + rnd() * 0.25;
-  // ціль: найближчий видимий, інакше найближчий узагалі
-  let best = null, bd = 1e9, vis = null, vd = 1e9;
+  // ціль: видимий ворог; поточну тримаємо, поки її видно (без перескоків між двома щокроку), слабших — у пріоритеті
+  let best = null, bd = 1e9, vis = null, vs = 1e9;
+  const prevT = f.target;
+  const keep = prevT && prevT.alive && Math.hypot(prevT.x - f.x, prevT.z - f.z) < 40 && losTo(f, prevT);
   for (const e of al) {
     if (e === f) continue;
     const d = Math.hypot(e.x - f.x, e.z - f.z);
     if (d < bd) { bd = d; best = e; }
-    if (d < 38 && d < vd && losTo(f, e)) { vd = d; vis = e; }
+    if (keep) continue;
+    const sc = d * (0.6 + 0.4 * e.hp / 100);
+    if (d < 38 && sc < vs && losTo(f, e)) { vs = sc; vis = e; }
   }
-  const prevT = f.target;
+  if (keep) {
+    vis = prevT;
+    // хтось інший вискочив зовсім поруч — перемикаємось
+    const dp = Math.hypot(prevT.x - f.x, prevT.z - f.z);
+    for (const e of al) { if (e === f || e === prevT) continue; const d = Math.hypot(e.x - f.x, e.z - f.z); if (d < dp * 0.45 && d < 10 && losTo(f, e)) { vis = e; break; } }
+  }
   f.target = vis || null; f.visible = !!vis;
   if (vis && vis !== prevT) {
     // помітив нового ворога: спершу час реакції (довший, якщо той збоку чи за спиною; коротший, якщо саме він щойно влучив),
@@ -652,31 +664,74 @@ function brain(f, dt, al) {
     f.aimOff = (rnd() - 0.5) * (again ? 0.1 : 0.26); f.aimOffP = (rnd() - 0.5) * 0.1; f.errT = 0.2 + rnd() * 0.2; f.errGoal = 0; f.errGoalP = 0;
     f.onAim = 0; f.holdT = 0.07 + rnd() * 0.13; f.engaged = false; f.tgx = vis.x; f.tgz = vis.z;
   }
-  if (vis) f.lastSeen = { x: vis.x, z: vis.z, t: G.t, who: vis };
+  if (vis) { f.lastSeen = { x: vis.x, z: vis.z, t: G.t, who: vis }; f.aimHoldT = G.t + 1.4; }
+  // «чує» стрільця: влучили, а його не видно — знає приблизно, звідки
+  const hurt = !vis && f.hurtBy && f.hurtBy.alive && G.t - (f.hitT || -9) < 0.8 ? f.hurtBy : null;
+  if (hurt) f.lastSeen = { x: hurt.x + (rnd() - 0.5) * 4, z: hurt.z + (rnd() - 0.5) * 4, t: G.t, who: hurt };
+  const threat = vis || hurt;
   const zoneOut = G.zone && Math.hypot(f.x - G.zone.x, f.z - G.zone.z) > G.zone.r - 2.5;
-  // граната: ціль за укриттям / купка ворогів
-  if (f.nadeCd <= 0 && best) {
-    const tgt = vis || (f.lastSeen && G.t - f.lastSeen.t < 4 ? f.lastSeen : null);
-    const tx = tgt ? tgt.x : best.x, tz = tgt ? tgt.z : best.z, d = Math.hypot(tx - f.x, tz - f.z);
-    if (d > 6 && d < 21 && (!vis || rnd() < 0.3)) { throwNade(f, tx + (rnd() - 0.5) * 2, tz + (rnd() - 0.5) * 2); f.nadeCd = 13 + rnd() * 10; }
+  let goal = null;
+  // граната поруч — тікаємо від місця падіння (одразу, поки не рвонула)
+  if (f.dodgeT > G.t) goal = f.dodgeG;
+  else for (const n of G.nades) {
+    if (n.by === f && G.t - (f.nadeAt || -9) > 2) continue;
+    const nx = n.tx == null ? n.p.x : n.tx, nz = n.tz == null ? n.p.z : n.tz, d = Math.hypot(nx - f.x, nz - f.z);
+    if (d > 6.5 || (n.seen && n.seen.has(f))) continue;
+    (n.seen || (n.seen = new Set())).add(f);
+    if (rnd() < 0.15) continue;   // не помітив
+    const L = d || 1, ax = d > 0.2 ? (f.x - nx) / L : Math.sin(f.yaw + Math.PI), az = d > 0.2 ? (f.z - nz) / L : Math.cos(f.yaw + Math.PI);
+    f.dodgeG = nearFree(f.x + ax * (8 - d), f.z + az * (8 - d)); f.dodgeT = G.t + n.fuse + 0.3; goal = f.dodgeG; f.crouch = false; f.cover = null;
+    f.goal = null; f.path = null;
+    break;
+  }
+  // граната — одна на весь фінал, тож лише коли варто: ворог щойно сховався, або купка ворогів
+  if (!goal && f.nades > 0 && f.nadeCd <= 0 && best) {
+    let tgt = null;
+    if (!vis && f.lastSeen && f.lastSeen.who && f.lastSeen.who.alive && G.t - f.lastSeen.t < 3.5 && G.t - f.lastSeen.t > 0.6) tgt = f.lastSeen;
+    else if (vis) { let n = 0; for (const e of al) if (e !== f && Math.hypot(e.x - vis.x, e.z - vis.z) < 4.5) n++; if (n >= 2) tgt = vis; }
+    if (tgt) {
+      const d = Math.hypot(tgt.x - f.x, tgt.z - f.z);
+      if (d > 7 && d < 20) { throwNade(f, tgt.x + (rnd() - 0.5) * 2, tgt.z + (rnd() - 0.5) * 2); f.nades--; f.nadeCd = 3; }
+    }
   }
   // куди йти
-  let goal = null;
-  if (zoneOut) goal = towardZone(f);
-  else if (vis) {
-    if (!f.cover || G.t > f.coverT || rnd() < 0.08) { f.cover = findCover(f, vis); f.coverT = G.t + 3 + rnd() * 3; }
-    goal = f.cover;
-    if (!goal || Math.hypot(goal.x - f.x, goal.z - f.z) < 0.6) {
-      // у прикритті: присідаємо між чергами, або стрейф
-      f.crouch = f.fireCd > 0.25 && f.lowCover;
-      if (!f.lowCover && rnd() < 0.5) { const ang = Math.atan2(vis.x - f.x, vis.z - f.z) + Math.PI / 2 * f.strafe; goal = { x: f.x + Math.sin(ang) * 2.5, z: f.z + Math.cos(ang) * 2.5 }; if (!cellFree(goal.x, goal.z)) { f.strafe *= -1; goal = null; } }
+  if (goal) { /* ухиляємося від гранати */ }
+  else if (zoneOut) goal = towardZone(f);
+  else if (threat) {
+    const dT = Math.hypot(threat.x - f.x, threat.z - f.z);
+    const weak = f.hp < 40 && threat.hp > f.hp + 10;               // програє дуель — відходить у глибоке укриття
+    const push = vis && vis.hp < 35 && f.hp > 55 && dT > 9 && dT < 24;   // ворог майже добитий — тиснемо
+    if (push) {
+      f.cover = null; f.crouch = false;
+      const L = dT || 1; goal = { x: vis.x - (vis.x - f.x) / L * 7, z: vis.z - (vis.z - f.z) / L * 7 };
+    } else {
+      // укриття тримаємо кілька секунд; міняємо, лише коли воно перестало прикривати від цього ворога
+      const stale = !f.cover || G.t > f.coverT || f.coverFor !== threat || f.coverWeak !== weak ||
+        (Math.hypot(f.cover.x - f.x, f.cover.z - f.z) < 1.2 && !rayHit(threat.x, 1.5, threat.z, f.cover.x, 0.75, f.cover.z));
+      if (stale) { f.cover = findCover(f, threat, weak); f.coverT = G.t + 4 + rnd() * 3; f.coverFor = threat; f.coverWeak = weak; f.strafeT = 0; }
+      const C = f.cover, dC = C ? Math.hypot(C.x - f.x, C.z - f.z) : 0;
+      if (C && dC > 2.6) { goal = C; f.crouch = false; }
+      else {
+        // на позиції: за низьким укриттям — присідаємо між чергами; за високим — виглядаємо вбік відрізками (0.7–1.6 с), а не смикаємось щокроку
+        f.crouch = !!(vis && f.lowCover && f.fireCd > 0.25);
+        if (vis && !f.lowCover) {
+          if (G.t > f.strafeT) {
+            f.strafeT = G.t + 0.7 + rnd() * 0.9; f.strafe *= -1; f.strafeOn = rnd() < 0.65;
+            const bx = C ? C.x : f.x, bz = C ? C.z : f.z, ang = Math.atan2(vis.x - bx, vis.z - bz) + Math.PI / 2 * f.strafe;
+            f.strafeG = { x: bx + Math.sin(ang) * 1.7, z: bz + Math.cos(ang) * 1.7 };
+            if (!cellFree(f.strafeG.x, f.strafeG.z)) f.strafeOn = false;
+          }
+          goal = f.strafeOn ? f.strafeG : null;
+        } else goal = C && dC > 0.7 ? C : null;
+      }
     }
   } else {
     f.crouch = false;
     const ls = f.lastSeen && G.t - f.lastSeen.t < 6 ? f.lastSeen : best;
     if (ls) goal = { x: ls.x, z: ls.z };
   }
-  if (goal && (!f.goal || Math.hypot(goal.x - f.goal.x, goal.z - f.goal.z) > 1.2 || !f.path)) {
+  const moveTol = threat ? 1.2 : 2.5;   // за ворогом, що біжить, — шлях не перераховуємо щокроку
+  if (goal && (!f.goal || Math.hypot(goal.x - f.goal.x, goal.z - f.goal.z) > moveTol || !f.path)) {
     f.goal = goal; f.path = findPath(f.x, f.z, goal.x, goal.z); f.pi = 0;
     // до цілі не дійти — йдемо до центру зони (там рано чи пізно зустрінуться всі)
     if (!f.path) { const c = G.zone ? nearFree(G.zone.x, G.zone.z) : nearFree(CX, CZ); f.path = findPath(f.x, f.z, c.x, c.z); }
@@ -687,17 +742,18 @@ function towardZone(f) {
   const Z = G.zone, dx = Z.x - f.x, dz = Z.z - f.z, d = Math.hypot(dx, dz) || 1, k = Math.max(0, d - Z.r * 0.55);
   return { x: f.x + dx / d * k, z: f.z + dz / d * k };
 }
-function findCover(f, e) {
+function findCover(f, e, deep) {
   let best = null, bs = -1e9;
   for (let k = 0; k < 16; k++) {
-    const a = rnd() * TAU, r = 1.5 + rnd() * 7, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
+    const a = rnd() * TAU, r = 1.5 + rnd() * (deep ? 9 : 7), x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
     if (!cellFree(x, z)) continue;
     if (G.zone && Math.hypot(x - G.zone.x, z - G.zone.z) > G.zone.r - 2) continue;
     const de = Math.hypot(e.x - x, e.z - z); if (de < 5) continue;
     const hidLow = !!rayHit(e.x, 1.5, e.z, x, 0.75, z);
     const hidHigh = !!rayHit(e.x, 1.5, e.z, x, 1.3, z);
     const peek = !rayHit(x, 1.5, z, e.x, 1.25, e.z);
-    let s = (hidLow ? 3 : 0) + (peek && hidLow && !hidHigh ? 4 : 0) + (hidHigh ? 1.5 : 0) - r * 0.25 - Math.abs(de - 14) * 0.12;
+    let s = deep ? (hidLow ? 2 : 0) + (hidHigh ? 5 : 0) - r * 0.15 + Math.min(de, 26) * 0.12
+      : (hidLow ? 3 : 0) + (peek && hidLow && !hidHigh ? 4 : 0) + (hidHigh ? 1.5 : 0) - r * 0.25 - Math.abs(de - 14) * 0.12;
     if (s > bs) { bs = s; best = { x, z, low: hidLow && !hidHigh }; }
   }
   f.lowCover = best ? best.low : false;
@@ -714,13 +770,14 @@ function move(f, dt, al) {
     else { mvx = dx / d; mvz = dz / d; }
   }
   // розштовхування
-  for (const o of al) { if (o === f) continue; const dx = f.x - o.x, dz = f.z - o.z, d = Math.hypot(dx, dz); if (d < 0.9 && d > 1e-4) { mvx += dx / d * 0.8; mvz += dz / d * 0.8; } }
-  const moving = Math.hypot(mvx, mvz) > 0.1;
+  for (const o of al) { if (o === f) continue; const dx = f.x - o.x, dz = f.z - o.z, d = Math.hypot(dx, dz); if (d < 0.9 && d > 1e-4) { const k = (0.9 - d) / 0.9 * 1.4; mvx += dx / d * k; mvz += dz / d * k; } }
+  const moving = Math.hypot(mvx, mvz) > 0.25;
   let sp = f.human ? (f.crouch ? 2.4 : f.sprint ? 7.4 : f.ads ? 3.4 : 5.2) : f.crouch ? 1.6 : (f.visible ? 3.6 : 5.8);
   const wk = WK();
   if (f.human) { if (f.gy == null) f.gy = f.y; const dp = wk.depth(f.x, f.z, f.gy); if (dp > 0.3) sp = Math.min(sp, dp > 0.75 ? 2.6 : 3.8); }   // вбрід повільніше
   if (moving) { const L = Math.hypot(mvx, mvz); mvx /= L; mvz /= L; if (f.crouch && f.path) f.crouch = false; }
-  f.vx += ((moving ? mvx * sp : 0) - f.vx) * Math.min(1, dt * 10); f.vz += ((moving ? mvz * sp : 0) - f.vz) * Math.min(1, dt * 10);
+  const acc = Math.min(1, dt * (f.human ? 10 : 6));   // боти розганяються й гальмують плавніше — без ривків
+  f.vx += ((moving ? mvx * sp : 0) - f.vx) * acc; f.vz += ((moving ? mvz * sp : 0) - f.vz) * acc;
   const px = f.x, pz = f.z;
   if (f.human) {
     // гравець: уступи, мости, каміння, вода вбрід — BR3.Walk (те саме рахує сторінка гравця в себе)
@@ -738,12 +795,13 @@ function move(f, dt, al) {
   // висота — плавно за опорою: злами рельєфу й сходинки не «трусять» модель і камеру
   f.y += (f.gy - f.y) * Math.min(1, dt * 16);
   const spd = Math.hypot(f.vx, f.vz);
-  f.moving = spd > 0.6;
+  f.moving = f.moving ? spd > 0.45 : spd > 1.0;   // гістерезис: анімація не перемикається туди-сюди на межі
   f.ph += dt * spd * 2.4;
   // куди дивимось
   const T = f.target;
   const runDir = Math.atan2(f.vx, f.vz), toT = T && T.alive ? Math.atan2(T.x - f.x, T.z - f.z) : 0;
-  f.turnRun = !!(T && T.alive && spd > 2.6 && Math.abs(angD(runDir, toT)) > 1.2);
+  const wantTR = !!(T && T.alive && spd > 2.6 && Math.abs(angD(runDir, toT)) > (f.turnRun ? 1.6 : 2.0));
+  if (wantTR !== !!f.turnRun && G.t > (f.turnRunT || 0)) { f.turnRun = wantTR; f.turnRunT = G.t + 0.9; }   // розвернувся — тримає це щонайменше ~1 с (без «туди-сюди» корпусом)   // убік (стрейф) — стріляє на ходу; спиною до ворога — лише коли справді тікає
   if (inp) {   // живий гравець: корпус — туди, куди цілиться мишкою/стіком
     f.turnRun = false; if (f.local) f.yaw = inp.aim; else f.yaw += angD(inp.aim, f.yaw) * Math.min(1, dt * 18);
     f.aim = 1; f.pitch = 0; f.vpitch = +inp.pitch || 0;
@@ -766,7 +824,10 @@ function move(f, dt, al) {
     const wp = Math.atan2(chestY(T) - eyeY(f), Math.hypot(T.x - f.x, T.z - f.z)) * 0.8 + f.aimOffP;
     f.pitch += (wp - f.pitch) * Math.min(1, dt * 8);
   } else {
-    if (spd > 0.5) f.yaw += angD(Math.atan2(f.vx, f.vz), f.yaw) * Math.min(1, dt * 8);
+    // ворог щойно зник з очей — ще мить дивимось туди, де він був (а не різко крутимо головою за бігом)
+    const ls = f.lastSeen && G.t - f.lastSeen.t < 1.4 && spd < 3 ? f.lastSeen : null;
+    if (ls) f.yaw += angD(Math.atan2(ls.x - f.x, ls.z - f.z), f.yaw) * Math.min(1, dt * 6);
+    else if (spd > 0.5) f.yaw += angD(Math.atan2(f.vx, f.vz), f.yaw) * Math.min(1, dt * 6);
     f.aim = Math.max(0.55, f.aim - dt * 2); f.pitch *= 0.9; f.yawV = 0; f.onAim = 0;
   }
   f.mode = f.crouch ? 'crouch' : (spd > 4.2 ? 'run' : (spd > 0.6 ? 'walk' : 'stand'));
@@ -885,7 +946,7 @@ function throwNade(f, tx, tz) {
   const T = clamp(Math.hypot(tx - f.x, tz - f.z) / 13, 0.7, 1.4), g = 22;
   const p = new THREE.Vector3(f.x, f.y + 1.7, f.z), gy = ground(tx, tz), v = new THREE.Vector3((tx - f.x) / T, (gy - p.y + 0.5 * g * T * T) / T, (tz - f.z) / T);
   const mesh = new THREE.Mesh(W.nadeGeo, W.nadeMat); mesh.scale.setScalar(W.nadeS || 1.4); mesh.castShadow = true; W.scene.add(mesh);
-  G.nades.push({ p, v, fuse: T + 0.9, mesh, by: f, spin: V3().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), g });
+  G.nades.push({ p, v, fuse: T + 0.9, mesh, by: f, tx, tz, spin: V3().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), g });
   f.aim = 0.3; f.nadeAt = G.t;
 }
 function stepNades(dt) {
@@ -1420,7 +1481,7 @@ function mpState(rdt) {
   const Z = G.zone;
   mpSend({ t: 'state', ph: G.phase, cd: G.phase === 'count' ? G.countN : 0, ft: r2(G.fightT || 0),
     f: G.fighters.map(f => [r2(f.x), r2(f.y + (f.human && f.jy > 0 ? f.jy : 0)), r2(f.z), r2(f.yaw), Math.max(0, Math.round(f.hp)), f.alive ? 1 : 0, ANIM_CODE[f.actName] || 0, f.human ? 1 : 0, f.kills,
-      f.crouch ? 1 : 0, f.ammo == null ? -1 : f.ammo, f.reload > 0 ? 1 : 0, Math.round(f.dmg || 0)]),
+      f.crouch ? 1 : 0, f.ammo == null ? -1 : f.ammo, f.reload > 0 ? 1 : 0, Math.round(f.dmg || 0), f.nades == null ? 1 : f.nades]),
     zt: mpZoneTimer(), sp: G.speed * G.slow,
     z: Z ? [r2(Z.x), r2(Z.z), r2(Z.r)] : null,
     n: G.nades.map(n => [r2(n.p.x), r2(n.p.y), r2(n.p.z)]),
@@ -1526,7 +1587,7 @@ function humanShoot(f, al) {
   }
   f.target = best;
   if (!inp) return;
-  if (inp.nade && f.nadeCd <= 0) { const nd = f.local ? clamp(14 + LOC.pitch * 24, 5, 30) : 13; throwNade(f, f.x + Math.sin(f.yaw) * nd, f.z + Math.cos(f.yaw) * nd); f.nadeCd = f.local ? 2.5 : 9; }
+  if (inp.nade && f.nadeCd <= 0 && (f.nades == null || f.nades > 0)) { if (f.nades != null && !G.sandbox) f.nades--; const nd = f.local ? clamp(14 + LOC.pitch * 24, 5, 30) : 13; throwNade(f, f.x + Math.sin(f.yaw) * nd, f.z + Math.cos(f.yaw) * nd); f.nadeCd = f.local ? 2.5 : 9; }
   if (f.local) LOC.nade = false;
   if (!inp.fire || f.fireCd > 0 || f.reload > 0 || f.sprint) return;   // на спринті зброя опущена
   if (f.ammo <= 0) { f.reload = RELOAD_T; return; }
@@ -1734,5 +1795,6 @@ window.RSO = { start, stop, focusNext, toggleOverview, toggleFly, toggleFps, san
   // для перевірок у «прогулянці»: де стоїть гравець і скільки клітинок сітки ботів вільні навколо точки
   me: () => { const f = G && G.sandbox && G.fighters[0]; return f ? { x: f.x, y: f.y, z: f.z, gy: f.gy, jy: f.jy || 0, yaw: f.yaw, pitch: LOC.pitch, reload: f.reload, ammo: f.ammo, hp: f.hp } : null; },
   navFree: (x, z) => !!(G && G.nav && cellFree(x, z)),
+  all: () => G ? G.fighters : [],   // для замірів поведінки ботів у тестах (лише читання)
   foes: () => G && G.sandbox ? G.fighters.slice(1).map(f => ({ x: f.x, y: f.y, z: f.z, hp: f.hp, alive: f.alive, crouch: !!f.crouch })) : [] };
 })();

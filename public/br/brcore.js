@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261209i';
+const V = '20261209j';
 const BASE = '/assets/models/br/';
 const cache = {};
 function loadGLB(name) {

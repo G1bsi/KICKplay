@@ -239,6 +239,8 @@ function onState(m) {
   if (m.ph === 'lobby') return;
   if (phase !== 'fight' && phase !== 'end' && nick && mapMsg) { phase = 'fight'; screen('scr-game'); }
   if (!W) return;
+  // скільки гранат лишилось (одна на фінал) — сервер знає точно; локально лише зменшуємо одразу після кидка
+  { const mi = W.fighters.findIndex(f => f.me), r = mi >= 0 && m.f ? m.f[mi] : null; if (r && r[13] != null) nadeLeft = Math.min(nadeLeft, r[13]); }
   // постріли й вибухи — одразу (трасери короткі, лерп їм не потрібен)
   for (const sh of m.s || []) {
     const f = W.fighters[sh[0]]; if (!f) continue;
@@ -444,7 +446,7 @@ function fpsStep(dt, me) {
     // старт — обличчям до центру поля бою (а не в найближче дерево)
     if (mapMsg && mapMsg.cx != null && Math.hypot(mapMsg.cx - view.px, mapMsg.cz - view.pz) > 1.5) view.yaw = Math.atan2(mapMsg.cx - view.px, mapMsg.cz - view.pz);
     view.pitch = 0; view.lyaw = view.yaw; view.lpitch = 0; view.swx = view.swy = 0;
-    view.adsK = view.sprK = view.jy = view.jvy = view.land = view.stepD = view.afT = 0; nadeCd = 0;
+    view.adsK = view.sprK = view.jy = view.jvy = view.land = view.stepD = view.afT = 0; nadeCd = 0; nadeLeft = 1;
   }
   const opx = view.px, opz = view.pz, act = canAct(), gsp = view.sp || 1;
   // до «БОЙ!» (інтро й відлік 3-2-1) — стоїмо: сервер ще не рухає бійця, інакше його «відкидало» назад
@@ -532,7 +534,7 @@ function fpsStep(dt, me) {
   $('p-cross').style.setProperty('--g', view.gap.toFixed(1) + 'px');
   // граната: відлік до наступної
   if (nadeCd > 0) { nadeCd = Math.max(0, nadeCd - dt * gsp); }
-  { const el = $('p-nadehud'); if (el) { const k = nadeCd / NADE_CD; if (el._k !== k) { el._k = k; el.style.setProperty('--k', (k * 360).toFixed(0) + 'deg'); el.classList.toggle('cd', k > 0); $('p-nade').classList.toggle('cd', k > 0); } } }
+  { const el = $('p-nadehud'); if (el) { const k = nadeLeft > 0 ? nadeCd / NADE_CD : 1; /* гранат не лишилось — значок погашений */ if (el._k !== k) { el._k = k; el.style.setProperty('--k', (k * 360).toFixed(0) + 'deg'); el.classList.toggle('cd', k > 0); $('p-nade').classList.toggle('cd', k > 0); } } }
   // телефон: приціл на ворогові (і між вами немає перешкоди) — стріляє сам
   view.onTg = false;
   if (TOUCH && act && autoFire) { const tg = pickTarget(); view.onTg = !!(tg && tg.t < 48 && clearTo(tg.p)); view.afT = view.onTg ? view.afT + dt : 0; } else view.afT = 0;
@@ -612,8 +614,8 @@ function wantFire() { return (mouseDown && locked()) || fireTouch; }
 function adsWanted() { return (adsHeld && locked()) || adsToggle; }
 function sprintWanted() { return !!(keys.ShiftLeft || keys.ShiftRight) || (sticks.l.id !== null && sticks.l.dy < -0.92); }
 const NADE_CD = 9;
-let adsHeld = false, adsToggle = false, jumpReq = false, nadeCd = 0, firedAt = 0;
-function throwNade() { if (!fpsOn() || !canAct() || nadeCd > 0) return; nadeCd = NADE_CD; inp.nade = true; BR3.snd('br-pin', 0.55); }
+let adsHeld = false, adsToggle = false, jumpReq = false, nadeCd = 0, nadeLeft = 1, firedAt = 0;
+function throwNade() { if (!fpsOn() || !canAct() || nadeCd > 0 || nadeLeft <= 0) return; nadeCd = NADE_CD; nadeLeft--; inp.nade = true; BR3.snd('br-pin', 0.55); }
 function locked() { return document.pointerLockElement === cv || TOUCH; }
 // після загибелі — камера над живими (як на стрімі)
 let specIdx = -1, killer = '', myPlace = 0, zoneNow = null, deadCrates = new Set();
