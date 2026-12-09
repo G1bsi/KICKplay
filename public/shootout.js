@@ -1574,17 +1574,23 @@ function mpLobbyRender() {
   const rows = G.fighters.map(f => { const on = MP.joined.has(f.nick.toLowerCase());
     return '<div class="sf-mp-p' + (on ? ' on' : '') + '" style="--pc:#' + f.col.getHexString() + '"><i></i><span>' + esc(f.nick) + '</span><b>' + (on ? 'в игре' : 'бот') + '</b></div>'; }).join('');
   const n = G.fighters.filter(f => MP.joined.has(f.nick.toLowerCase())).length;
-  el.innerHTML = '<div class="sf-mp-card"><div class="sf-mp-k">ФИНАЛ · ИГРАЙ САМ</div>' +
+  el.innerHTML = (SO_BIG ? '<div class="sf-mp-card"><div class="sf-mp-k">ФИНАЛ</div><div class="sf-mp-h">На большой карте за финалистов играют боты (игра по ссылке пока работает только на острове). Сам сыграть можешь ты — кнопка ниже.</div>' :
+  '<div class="sf-mp-card"><div class="sf-mp-k">ФИНАЛ · ИГРАЙ САМ</div>' +
     '<div class="sf-mp-t">Финалисты, заходите:</div><button type="button" class="sf-mp-link' + (copied ? ' ok' : '') + '" id="sf-mp-link" title="Нажми, чтобы скопировать ссылку"><span>' + esc(link) + '</span><em>' + (copied ? 'скопировано' : 'нажми — скопируется') + '</em></button>' +
-    '<div class="sf-mp-h">Открой ссылку и напиши в чат код, который она покажет. Кто не зашёл — за того играет бот.</div>' +
+    '<div class="sf-mp-h">Открой ссылку и напиши в чат код, который она покажет. Кто не зашёл — за того играет бот.</div>') +
     '<div class="sf-mp-list">' + rows + '</div>' +
     '<button type="button" class="sf-mp-me' + (selfOn() ? ' on' : '') + '" id="sf-mp-me" title="Ты тоже выходишь в финал и играешь с этой страницы: WASD, мышь, G — граната"><i></i><span>Я тоже играю</span><b>' + (selfOn() ? 'да' : 'нет') + '</b></button>' +
     '<button type="button" class="sf-mp-go" id="sf-mp-go">СТАРТ' + (n ? ' · игроков ' + n : ' · все боты') + '</button></div>';
   $('sf-mp-go').onclick = () => mpStartFight();
   $('sf-mp-me').onclick = () => { try { localStorage.setItem('kp-br-self', selfOn() ? '0' : '1'); } catch (e) {} mpLobbyRender(); };
-  $('sf-mp-link').onclick = mpCopyLink;
+  if ($('sf-mp-link')) $('sf-mp-link').onclick = mpCopyLink;
 }
 function mpOpenLobby() {
+  if (SO_BIG) {   // сторінка гравця /play поки знає лише острів: на великій карті посилання не роздаємо — інакше гравець бачив би не ту карту
+    if (MP.ws) { try { MP.ws.onclose = null; MP.ws.close(); } catch (e) {} MP.ws = null; }
+    MP.joined = new Set(); MP.inputs.clear();
+    G.phase = 'lobby'; mpLobbyRender(); return;
+  }
   mpNewKey();   // новий фінал — нове посилання
   mpConnect();
   G.phase = 'lobby';

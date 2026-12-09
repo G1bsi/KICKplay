@@ -11,7 +11,16 @@
 const RL_COLS = 'ABCDEFGHIJ';
 const RL_N = 10;                        // 10×10 клітинок
 // карта: острів 160×160 (типово) або велика 1×1 км (прототип; ?map=big чи localStorage.brMap = 'big', кнопка в тестовій панелі на локалці)
-const RL_BIG = (() => { try { const m = /[?&]map=(big|island)\b/.exec(location.search); return m ? m[1] === 'big' : localStorage.getItem('brMap') === 'big'; } catch (e) { return false; } })();
+// Поки що доступна ЛИШЕ велика карта (власник 2026-12-10: «зроби поки щоб лише велика була доступна»).
+// Вибір карти (rlMapPick, кнопка «Карта») лишився в коді — щоб повернути, достатньо RL_ONE_MAP = false.
+// Острів для перевірок: лише на локальному сервері, адресою ?map=island.
+const RL_ONE_MAP = true;
+const RL_BIG = (() => { try {
+  const m = /[?&]map=(big|island)\b/.exec(location.search);
+  if (RL_ONE_MAP) return !(m && m[1] === 'island' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname));
+  return m ? m[1] === 'big' : localStorage.getItem('brMap') === 'big';
+} catch (e) { return true; } })();
+if (RL_ONE_MAP) document.documentElement.classList.add('kp-onemap');   // ховає кнопки зміни карти
 const RL_CELL = RL_BIG ? 102.4 : 16;    // світових одиниць на клітинку (острів — blender/br_island3.py, велика карта — blender/br_bigmap.py)
 const RL_K = RL_CELL / 16;              // у скільки разів карта більша за острів: на це множаться всі «картові» відстані лобі (на острові = 1)
 const RL_ZMIN = RL_BIG ? 0.02 : 0.17;   // найближчий зум камери лобі
@@ -771,6 +780,9 @@ function startRoyale() {
   if (!rlEnsureDom()) return;
   rlClearRed();
   const resumed = royLoadState();
+  // нова гра — спершу вибір карти (острів чи велика 1×1 км); збережена гра відкривається одразу на своїй карті
+  if (!resumed && !rlSkipPick && !RL_ONE_MAP) { rlMapPick(); return; }
+  rlSkipPick = false;
   if (!resumed) rlResetState();
   if (typeof phase !== 'undefined') phase = 'racing';
   rlDom.root.classList.add('visible');
@@ -785,6 +797,48 @@ function startRoyale() {
   else if (resumed) rlStatus('Игра восстановлена · в игре: ' + rlAlive().length + (rlJoinLocked ? ' · вход закрыт' : '') + (rlPendingFight ? ' · финал готов' : ''));
   else rlStatus('Зрители пишут координату в чат (A1, G4…) — и десантируются в эту клетку');
 }
+// ── ВИБІР КАРТИ при вході в режим (власник 2026-12-10): дві картки; інша карта — це перезавантаження сторінки
+// (карта читається один раз при старті, RL_BIG), після нього лобі відкривається саме. Кнопка «Карта» в панелі — те саме вікно.
+let rlSkipPick = false;
+function rlMapPick() {
+  if (RL_ONE_MAP) return;
+  let el = document.getElementById('rl-mappick');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'rl-mappick';
+    const card = (id, name, size, lines, svg) => '<button type="button" class="mpk-c" data-map="' + id + '"><span class="mpk-pic">' + svg + '</span><b>' + name + '</b><em>' + size + '</em><span class="mpk-d">' + lines + '</span><i>выбрана</i></button>';
+    el.innerHTML = '<div class="mpk-box"><div class="mpk-h">Выбери карту</div><div class="mpk-row">' +
+      card('island', 'Остров', '160 × 160 м', 'Компактная: деревня, лес, река. Финалисты могут играть сами по ссылке.',
+        '<svg viewBox="0 0 120 80" aria-hidden="true"><path class="mpk-land" d="M22 44c-2-16 12-30 34-32 20-2 40 6 44 22 3 14-8 28-30 32-24 4-46-6-48-22z"/><path class="mpk-water" d="M58 14c6 12-6 18 2 30s-2 20 4 26"/><path class="mpk-grid" d="M36 20v46M52 14v56M68 14v56M84 20v44M24 30h74M22 44h78M26 58h70"/></svg>') +
+      card('big', 'Большая', '1 × 1 км', 'Город, военная база, сёла, озеро. За финалистов играют боты, играть самому может стример.',
+        '<svg viewBox="0 0 120 80" aria-hidden="true"><path class="mpk-land" d="M12 12c20-6 76-6 96 0 5 16 5 40 0 56-20 6-76 6-96 0-5-16-5-40 0-56z"/><path class="mpk-water" d="M50 8c8 14-6 22 2 36s-4 22 2 30"/><path class="mpk-grid" d="M30 10v60M70 10v60M90 11v58M10 26h100M9 40h102M10 54h100"/><rect class="mpk-town" x="66" y="34" width="14" height="10"/><rect class="mpk-town" x="84" y="16" width="8" height="6"/><rect class="mpk-town" x="24" y="46" width="8" height="5"/></svg>') +
+      '</div><button type="button" class="mpk-x">Отмена</button></div>';
+    document.body.appendChild(el);
+    el.addEventListener('click', e => {
+      const b = e.target.closest && e.target.closest('[data-map]');
+      if (b) royPickMap(b.dataset.map);
+      else if (e.target === el || (e.target.closest && e.target.closest('.mpk-x'))) el.classList.remove('on');
+    });
+  }
+  el.querySelectorAll('[data-map]').forEach(b => b.classList.toggle('cur', (b.dataset.map === 'big') === RL_BIG));
+  el.classList.add('on');
+}
+function royPickMap(m) {
+  const el = document.getElementById('rl-mappick'); if (el) el.classList.remove('on');
+  if ((m === 'big') === RL_BIG) {   // та сама карта: просто заходимо (або лишаємось у лобі)
+    if (rlPhase === 'idle') { rlSkipPick = true; startRoyale(); }
+    return;
+  }
+  if (rlPhase === 'shootout') { rlStatus('Сначала закончи финал — потом можно сменить карту'); return; }
+  if (rlPhase !== 'idle') roySaveState(true);   // гра в лобі переживе перезавантаження (клітинки ті самі)
+  try { localStorage.setItem('brMap', m); sessionStorage.setItem('brAutoOpen', '1'); } catch (e) {}
+  location.href = location.pathname;
+}
+// після зміни карти сторінка перезавантажилась — одразу відкриваємо лобі на вибраній карті
+addEventListener('load', () => {
+  let go = false; try { go = sessionStorage.getItem('brAutoOpen') === '1'; sessionStorage.removeItem('brAutoOpen'); } catch (e) {}
+  if (!go) return;
+  setTimeout(() => { if (typeof setGameMode === 'function') setGameMode('royale'); rlSkipPick = true; startRoyale(); }, 300);
+});
 function closeRoyaleOverlay() {
   if (rlPhase !== 'idle') roySaveState(true);
   if (window.RSO && typeof window.RSO.stop === 'function') { try { window.RSO.stop(); } catch (e) {} }
@@ -1185,11 +1239,11 @@ const RL_IS_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
 if (RL_IS_LOCAL) document.documentElement.classList.add('kp-local');   // показує швидку кнопку «Побегать по карте» поруч з олівцем
 // перемикач карти (лише локально, прототип): острів ↔ велика карта 1×1 км; сторінка перезавантажується, гра в лобі зберігається
 function royToggleMap() {
-  if (!RL_IS_LOCAL) return;
+  if (!RL_IS_LOCAL || RL_ONE_MAP) return;
   try { localStorage.setItem('brMap', RL_BIG ? 'island' : 'big'); } catch (e) {}
   location.href = location.pathname;
 }
-{ const b = document.getElementById('rl-map-btn'); if (b) { b.style.display = RL_IS_LOCAL ? '' : 'none'; b.textContent = RL_BIG ? 'Карта: большая 1×1 км · вернуть остров' : 'Карта: остров · включить большую 1×1 км'; } }
+{ const b = document.getElementById('rl-map-btn'); if (b) { b.style.display = RL_IS_LOCAL && !RL_ONE_MAP ? '' : 'none'; b.textContent = RL_BIG ? 'Карта: большая 1×1 км · вернуть остров' : 'Карта: остров · включить большую 1×1 км'; } }
 function royRoam() {
   if (!RL_IS_LOCAL || !window.RSO || !RSO.sandbox || rlPhase === 'shootout' || typeof RV === 'undefined' || !RV.ready) return;
   if (rlDom && rlDom.testForm) rlDom.testForm.classList.remove('rl-open');
