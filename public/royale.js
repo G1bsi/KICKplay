@@ -286,6 +286,9 @@ function rlCamera(dt) {
   if (RL_BIG) {
     // туман і далека вода — від дистанції камери (згори видно всю карту, зблизька — глибина); тіні різкіші там, куди дивимось
     const f = RV.scene.fog; f.near = Math.max(350, D * 1.1); f.far = f.near + 1100; BR3.ZU.uWFar.value.set(f.near * 0.8, f.far);
+    // ближня площина — від дистанції камери: з near = 2 м на віддалі 2+ км точності буфера глибини бракувало,
+    // і вода «проїдала» мости й береги (мерехтіло саме на найдальшому зумі)
+    { const cam = RV.camera, nr = Math.max(2, D * 0.12); if (Math.abs(nr - cam.near) > cam.near * 0.04) { cam.near = nr; cam.updateProjectionMatrix(); } }
     const half = Math.max(60, Math.min(600, D * 0.7));
     if (!RV.sunD || Math.abs(half - RV.sunD) > RV.sunD * 0.1 || Math.hypot(C.x - RV.sunX, C.z - RV.sunZ) > RV.sunD * 0.25) { RV.sunD = half; RV.sunX = C.x; RV.sunZ = C.z; BR3.focusSun(RV.L.sun, C.x, C.z, half); }
   }

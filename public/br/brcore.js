@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261210z';
+const V = '20261211b';
 const BASE = '/assets/models/br/';
 const cache = {};
 // текстура бійця: матеріал у грі власний (колір гравця в шейдері), тож карту кольору беремо з матеріалу моделі
@@ -40,7 +40,7 @@ const SND = ['br-shot', 'br-shot2', 'br-boom', 'br-zap', 'br-chute', 'br-land', 
 const LOOPS = { 'br-amb': 26, 'br-storm': 9 };
 // Загальна гучність режиму на сторінці стрімера (лобі й фінал): два стрімери сказали, що гучно (2026-12-10) — удвічі тихіше.
 // Сторінка гравця /play лишається як була: там гравець чує лише свій бій.
-const SND_K = /\/play(\.html)?\/?$/.test(location.pathname) ? 1 : 0.5;
+const SND_K = /\/play(\.html)?\/?$/.test(location.pathname) ? 1 : 0.25;
 let sndLoaded = false;
 function sndInit() { if (sndLoaded || !window.KPS) return; sndLoaded = true; SND.forEach(n => KPS.load(n)); }
 const lastSnd = {};

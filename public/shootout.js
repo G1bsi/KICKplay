@@ -555,7 +555,9 @@ function loop() {
   const dt = rdt * G.slow * G.speed;
   step(dt, rdt);
   if (RV.isl) RV.isl.step(rdt, W.camera);   // небо за камерою, вітряк, човни
-  if (SO_BIG && G.cam.ready) { const d = W.camera.position.distanceTo(G.cam.look), f = W.scene.fog; f.near = Math.max(350, d * 1.1); f.far = f.near + 1100; BR3.ZU.uWFar.value.set(f.near * 0.8, f.far); }
+  if (SO_BIG && G.cam.ready) { const d = W.camera.position.distanceTo(G.cam.look), f = W.scene.fog; f.near = Math.max(350, d * 1.1); f.far = f.near + 1100; BR3.ZU.uWFar.value.set(f.near * 0.8, f.far);
+    // ближня площина — від дистанції (як у лобі): здалеку вода не «проїдає» мости й береги
+    if (!G.cam.fpsNow) { const nr = Math.max(0.5, d * 0.12); if (Math.abs(nr - W.camera.near) > W.camera.near * 0.04) { W.camera.near = nr; W.camera.updateProjectionMatrix(); } } }
   W.R.render(W.scene, W.camera);   // полотно лобі
   if (G.cam.fpsNow) vmDraw(rdt);
   drawLabels();
