@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261211b';
+const V = '20261211c';
 const BASE = '/assets/models/br/';
 const cache = {};
 // текстура бійця: матеріал у грі власний (колір гравця в шейдері), тож карту кольору беремо з матеріалу моделі
@@ -290,6 +290,95 @@ function zoneWall(square) {
 
 // ── завантаження ──
 let KIT = null;
+// ── парашут і корона переможця: будуються тут (вершинні кольори; пурпурний (1,0,1) фарбується кольором гравця) ──
+const KC = h => { const c = new THREE.Color(h).convertSRGBToLinear(); return [c.r, c.g, c.b]; };
+const K_TINT = [1, 0, 1];
+// збирач трикутників із пласкими нормалями
+function kitGeo(build) {
+  const P = [], C = [];
+  const tri = (a, b, c, col) => { P.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); for (let i = 0; i < 3; i++) C.push(col[0], col[1], col[2]); };
+  const quad = (a, b, c, d, col) => { tri(a, b, c, col); tri(a, c, d, col); };
+  // тонка «линва» між двома точками (тригранна)
+  const rope = (a, b, r, col) => {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(), u = new THREE.Vector3(0, 0, 1).cross(d);
+    if (u.lengthSq() < 1e-4) u.set(1, 0, 0); u.normalize(); const w = new THREE.Vector3().crossVectors(d, u);
+    const ring = q => [0, 1, 2].map(k => { const an = k * 2.094; return [q[0] + (u.x * Math.cos(an) + w.x * Math.sin(an)) * r, q[1] + (u.y * Math.cos(an) + w.y * Math.sin(an)) * r, q[2] + (u.z * Math.cos(an) + w.z * Math.sin(an)) * r]; });
+    const A = ring(a), B = ring(b); for (let k = 0; k < 3; k++) quad(A[k], A[(k + 1) % 3], B[(k + 1) % 3], B[k], col);
+  };
+  // готова геометрія three (куля, конус…) із матрицею й кольором
+  const add = (g, m, col) => {
+    const n = g.index ? g.toNonIndexed() : g; if (m) n.applyMatrix4(m); const a = n.attributes.position.array;
+    for (let i = 0; i < a.length; i += 3) { P.push(a[i], a[i + 1], a[i + 2]); C.push(col[0], col[1], col[2]); }
+  };
+  build({ tri, quad, rope, add });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  g.computeVertexNormals(); g.computeBoundingSphere();
+  return g;
+}
+// парашут-«крило»: прямокутний купол із дев'яти секцій, вигнутий дугою, з відкритими повітрозабірниками спереду (+z),
+// стабілізаторами по краях і стропами до двох вільних кінців над плечима. Початок координат — плечі бійця.
+function makeChute() {
+  const WHITE = KC('#ece8dc'), DARK = KC('#23262b'), LINE = KC('#d9d5c8'), WEB = KC('#3a3d42');
+  return kitGeo(({ tri, quad, rope }) => {
+    const N = 9, R = 3.3, TOP = 3.35, HALF = 0.62;                       // секцій, радіус дуги, висота верху, пів-кута дуги
+    // профіль секції (z — уздовж хорди, y — товщина): верх і низ
+    const TOPP = [[1.0, -0.02], [0.82, 0.15], [0.35, 0.2], [-0.35, 0.13], [-1.05, 0.0]], BOT = [[1.0, -0.02], [0.84, -0.13], [0.35, -0.12], [-0.35, -0.07], [-1.05, 0.0]];
+    // точка купола: s — уздовж розмаху (−1…1), профільна (z, dy); bulge — секція трохи надута між нервюрами
+    const at = (s, z, dy, bulge) => { const th = s * HALF, rr = R + dy + bulge; return [Math.sin(th) * rr, TOP - R + Math.cos(th) * rr, z]; };
+    for (let c = 0; c < N; c++) {
+      const col = c % 2 === 0 ? K_TINT : WHITE;
+      for (let h = 0; h < 2; h++) {
+        const s0 = -1 + (c + h * 0.5) * 2 / N, s1 = s0 + 1 / N, b0 = h ? 0.05 : 0, b1 = h ? 0 : 0.05;
+        for (let k = 0; k < 4; k++) {
+          quad(at(s0, TOPP[k][0], TOPP[k][1], b0), at(s1, TOPP[k][0], TOPP[k][1], b1), at(s1, TOPP[k + 1][0], TOPP[k + 1][1], b1), at(s0, TOPP[k + 1][0], TOPP[k + 1][1], b0), col);
+          if (k > 0) quad(at(s0, BOT[k][0], BOT[k][1], 0), at(s0, BOT[k + 1][0], BOT[k + 1][1], 0), at(s1, BOT[k + 1][0], BOT[k + 1][1], 0), at(s1, BOT[k][0], BOT[k][1], 0), col);
+        }
+        // повітрозабірник: темна «паща» спереду між верхньою й нижньою кромками
+        quad(at(s0, 0.8, 0.13, b0), at(s1, 0.8, 0.13, b1), at(s1, 0.8, -0.12, 0), at(s0, 0.8, -0.12, 0), DARK);
+      }
+    }
+    for (const sg of [-1, 1]) {                                          // бічні стабілізатори
+      const top = at(sg, 0.7, 0, 0), topB = at(sg, -0.9, 0, 0), dn = at(sg * 1.02, 0.45, -0.7, 0), dnB = at(sg * 1.02, -0.5, -0.55, 0);
+      quad(top, topB, dnB, dn, K_TINT);
+    }
+    // стропи: від чотирьох нервюр (перед і зад) — до вільних кінців над плечима
+    for (const sg of [-1, 1]) {
+      const riser = [sg * 0.26, 0.42, 0], sh = [sg * 0.19, -0.02, 0.02];
+      rope(sh, riser, 0.022, WEB);
+      for (const rib of [1, 0.45]) for (const z of [0.6, -0.45]) rope(riser, at(sg * rib, z, z > 0 ? -0.12 : -0.08, 0), 0.009, LINE);
+      rope(riser, at(sg, -1.0, 0, 0), 0.007, LINE);                      // стропа керування до задньої кромки
+    }
+  });
+}
+// корона: обруч із валиками, вісім зубців (високі з кулями й низькі — навперемін), камені на обручі, оксамитова шапочка всередині
+function makeCrown() {
+  const GOLD = KC('#e3ae2a'), GOLD2 = KC('#f4cf5a'), GOLD3 = KC('#b47f16'), VELVET = KC('#7c1626'), GEMS = [KC('#c8172f'), KC('#1f6fd6'), KC('#1f9a55')], PEARL = KC('#f3efe4');
+  return kitGeo(({ tri, quad, add }) => {
+    const M = new THREE.Matrix4(), R = 0.255, SEG = 24, mT = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+    const ring = (r, y) => { const o = []; for (let k = 0; k <= SEG; k++) { const a = k / SEG * Math.PI * 2; o.push([Math.cos(a) * r, y, Math.sin(a) * r]); } return o; };
+    const band = (A, B, col) => { for (let k = 0; k < SEG; k++) quad(A[k], B[k], B[k + 1], A[k + 1], col); };
+    // обруч: нижній валик, стінка, верхній валик; ізсередини — темніше золото
+    band(ring(R + 0.018, 0), ring(R + 0.018, 0.03), GOLD2); band(ring(R + 0.018, 0.03), ring(R, 0.04), GOLD2);
+    band(ring(R, 0.04), ring(R, 0.12), GOLD);
+    band(ring(R, 0.12), ring(R + 0.016, 0.13), GOLD2); band(ring(R + 0.016, 0.13), ring(R + 0.016, 0.155), GOLD2); band(ring(R + 0.016, 0.155), ring(R - 0.012, 0.155), GOLD2);
+    band(ring(R - 0.012, 0.155), ring(R - 0.012, 0), GOLD3); band(ring(R + 0.018, 0), ring(R - 0.012, 0), GOLD3);
+    // зубці: плаский «лист» із трьох точок, вигнутий по колу
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2, tall = k % 2 === 0, hw = tall ? 0.2 : 0.15, h = tall ? 0.25 : 0.15, rr = R - 0.003;
+      const pt = (da, y, r) => [Math.cos(a + da) * (r || rr), y, Math.sin(a + da) * (r || rr)];
+      const L = pt(-hw, 0.15), Rr = pt(hw, 0.15), Lm = pt(-hw * 0.42, 0.15 + h * 0.5), Rm = pt(hw * 0.42, 0.15 + h * 0.5), T = pt(0, 0.15 + h, rr + 0.012), C0 = pt(0, 0.15);
+      for (const [p, q, r3] of [[L, C0, Lm], [C0, Rm, Lm], [C0, Rr, Rm], [Lm, Rm, T]]) { tri(p, q, r3, GOLD); }
+      add(new THREE.SphereGeometry(tall ? 0.03 : 0.021, 8, 6), mT(T[0], T[1] + (tall ? 0.022 : 0.014), T[2]), tall ? PEARL : GOLD2);
+      // камінь на обручі під зубцем (великий під високим)
+      M.makeRotationY(-a).premultiply(mT(Math.cos(a) * (R + 0.006), 0.08, Math.sin(a) * (R + 0.006)));
+      add(new THREE.OctahedronGeometry(tall ? 0.034 : 0.022, 0).scale(0.55, 1, 1), M.clone(), GEMS[k % 3]);
+    }
+    // оксамитова шапочка й золота кулька зверху
+    add(new THREE.SphereGeometry(R - 0.02, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.62, 1), mT(0, 0.14, 0), VELVET);
+    add(new THREE.SphereGeometry(0.032, 8, 6), mT(0, 0.14 + (R - 0.02) * 0.62 + 0.02, 0), GOLD2);
+  });
+}
 function loadKit() {
   if (KIT) return Promise.resolve(KIT);
   return loadGLB('kit.glb').then(g => {
@@ -297,6 +386,7 @@ function loadKit() {
     g.scene.traverse(o => { if (o.isMesh) { o.updateMatrixWorld(true); const gg = o.geometry.clone(); gg.applyMatrix4(o.matrixWorld); geo[o.name.replace(/^BR_/, '')] = gg; } });
     // GLTF кладе об'єкт у вузол з тим самим іменем; якщо меш названо інакше — беремо ім'я батька
     if (!geo.Torso) g.scene.traverse(o => { if (o.isMesh && o.parent && /^BR_/.test(o.parent.name)) geo[o.parent.name.replace(/^BR_/, '')] = geo[o.parent.name.replace(/^BR_/, '')] || o.geometry; });
+    geo.Chute = makeChute(); geo.Crown = makeCrown();   // власні моделі замість мультяшних із kit.glb
     KIT = { geo };
     return KIT;
   });
