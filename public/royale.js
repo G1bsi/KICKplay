@@ -1234,7 +1234,7 @@ function royDeclareWinner(f) {
 function royToggleTestForm() {
   if (!rlEnsureDom() || !rlDom.testForm) return;
   rlDom.testForm.classList.toggle('rl-open');
-  const rb = document.getElementById('rl-roam-btn'); if (rb) rb.style.display = RL_IS_LOCAL ? '' : 'none';   // «Побегать по карте» — лише на локальному сервері
+  const rb = document.getElementById('rl-roam-btn'); if (rb) rb.style.display = '';   // «Побегать по карте» — поруч із «Запустить ботов», і на сайті теж (з 2026-12-10); швидка кнопка біля олівця — лише локалка
   rlSyncControls();
 }
 // «прогулянка по острову» (лише локально): від першої особи з того місця, куди дивиться камера лобі; гра в лобі не змінюється
@@ -1248,7 +1248,7 @@ function royToggleMap() {
 }
 { const b = document.getElementById('rl-map-btn'); if (b) { b.style.display = RL_IS_LOCAL && !RL_ONE_MAP ? '' : 'none'; b.textContent = RL_BIG ? 'Карта: большая 1×1 км · вернуть остров' : 'Карта: остров · включить большую 1×1 км'; } }
 function royRoam() {
-  if (!RL_IS_LOCAL || !window.RSO || !RSO.sandbox || rlPhase === 'shootout' || typeof RV === 'undefined' || !RV.ready) return;
+  if (!window.RSO || !RSO.sandbox || rlPhase === 'shootout' || typeof RV === 'undefined' || !RV.ready) return;
   if (rlDom && rlDom.testForm) rlDom.testForm.classList.remove('rl-open');
   RSO.sandbox({ x: RV.cam.x, z: RV.cam.z });
 }

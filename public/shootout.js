@@ -1800,7 +1800,7 @@ function sbxBind() {
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === root && LOC.free) sbxFree(false); root.classList.toggle('sf-locked', sbxLocked()); if (!sbxLocked()) LOC.fire = LOC.ads = false; });
 }
 function sandbox(spawn) {
-  if (!IS_LOCAL) return false;
+  // відкрито й на сайті (з 2026-12-10): кнопка — у тестовій панелі поруч із «Запустить ботов»
   start([{ nick: 'Ты', startHP: 100 }], { sandbox: true, spawn: spawn || { x: 0, z: 0 } });
   return true;
 }
