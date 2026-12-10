@@ -85,6 +85,15 @@ function ensureDom() {
       '</div>' +
     '</div>' +
     '<div class="sf-lockhint">Кликни по экрану — мышь будет управлять обзором</div>' +
+    '<div class="sf-tc" id="sf-tc">' +
+      '<div class="sf-stick" id="sf-stick"><i></i></div>' +
+      '<button type="button" class="sf-tb sf-tb-fire" id="sf-tb-fire" aria-label="Огонь"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>' +
+      '<button type="button" class="sf-tb sf-tb-ads" id="sf-tb-ads" aria-label="Прицел"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7v7M7 10.5h7M15.5 15.5 21 21"/></svg></button>' +
+      '<button type="button" class="sf-tb sf-tb-jump" id="sf-tb-jump" aria-label="Прыжок"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12l6-6 6 6M6 19l6-6 6 6"/></svg></button>' +
+      '<button type="button" class="sf-tb sf-tb-crouch" id="sf-tb-crouch" aria-label="Присесть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l6 6 6-6M6 12l6 6 6-6"/></svg></button>' +
+      '<button type="button" class="sf-tb sf-tb-reload" id="sf-tb-reload" aria-label="Перезарядка"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5"/></svg></button>' +
+      '<button type="button" class="sf-tb sf-tb-nade" id="sf-tb-nade" aria-label="Граната"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V4h6v3M10 4V2h4M12 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/></svg></button>' +
+    '</div>' +
     '<div class="sf-count" id="so-countdown"></div>' +
     '<div class="sf-mp" id="sf-mp"></div>' +   // мультиплеєр: посилання для фіналістів, хто зайшов, «СТАРТ»
     '<div class="sf-load" id="so-load"><div class="sf-load-ring"></div><span>Готовим финал…</span></div>';
@@ -1731,10 +1740,12 @@ function humanShoot(f, al, dt) {
 // подивитись карту й текстури, постріляти, покидати гранати, додати ботів. Це той самий бій фіналу, тільки поле —
 // увесь острів, зони й переможця немає, а бійцем керують клавіатура й миша цієї сторінки (LOC замість пакетів /ws/play).
 const IS_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-const LOC = { rlAt: 0, tapAt: 0, free: false, ex: 0.5, ey: 0.5, keys: {}, yaw: 0, pitch: 0, fire: false, ads: false, jn: 0, nade: false, sens: 0.0022, inp: { tg: -1 }, bound: false, gun: new BR3.FpGun() };
+// телефон чи планшет: замість миші й клавіш — стік під лівим пальцем, обзор правим, кнопки (як на сторінці гравця /play)
+const SO_TOUCH = matchMedia('(pointer: coarse)').matches || /[?&]touch=1\b/.test(location.search);
+const LOC = { st: { id: null, x: 0, y: 0, dx: 0, dy: 0 }, look: null, adsT: false, crT: false, rlAt: 0, tapAt: 0, free: false, ex: 0.5, ey: 0.5, keys: {}, yaw: 0, pitch: 0, fire: false, ads: false, jn: 0, nade: false, sens: 0.0022, inp: { tg: -1 }, bound: false, gun: new BR3.FpGun() };
 // керування з цієї сторінки діє в «прогулянці» й коли стрімер сам грає у фіналі (поки живий)
 function locOn() { return !!(G && (G.sandbox || (G.me && G.me.alive && G.phase !== 'outro'))); }
-function sbxLocked() { return LOC.free || document.pointerLockElement === $('royale-shootout'); }
+function sbxLocked() { return SO_TOUCH || LOC.free || document.pointerLockElement === $('royale-shootout'); }
 // Запасний режим, коли браузер не дає захопити мишу (вбудований перегляд, iframe): обзор — рухом миші,
 // а біля країв екрана камера довертається сама, тож можна крутитися на всі 360°.
 function sbxFree(on) {
@@ -1754,17 +1765,83 @@ function sbxLock() {
 function locInput() {
   const k = LOC.keys, I = LOC.inp, lk = sbxLocked();
   let fw = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+  if (LOC.st.id !== null) { fw = -LOC.st.dy; r = LOC.st.dx; }
   const L = Math.hypot(fw, r); if (L > 1) { fw /= L; r /= L; }
   const sy = Math.sin(LOC.yaw), cy = Math.cos(LOC.yaw);
   I.mx = sy * fw - cy * r; I.mz = cy * fw + sy * r; I.aim = LOC.yaw + LOC.gun.ry; I.pitch = clamp(LOC.pitch + LOC.gun.rp, -1.4, 1.4);   // приціл = погляд + віддача
   I.fire = (LOC.fire || performance.now() - LOC.tapAt < 90) && lk;   // короткий клік теж дає постріл, навіть якщо кнопку відпущено до наступного кадру
-  I.ads = LOC.ads && lk; I.nade = LOC.nade; I.tg = -1;
-  I.cr = !!(k.ControlLeft || k.ControlRight || k.KeyC); I.sp = !!(k.ShiftLeft || k.ShiftRight) && fw > 0.5 && !I.fire; I.jn = LOC.jn; I.rl = !!k.KeyR || performance.now() - LOC.rlAt < 150;   // стрільба спринт скасовує
+  I.ads = (LOC.ads || LOC.adsT) && lk; I.nade = LOC.nade; I.tg = -1;
+  I.cr = !!(k.ControlLeft || k.ControlRight || k.KeyC || LOC.crT); I.sp = !!(k.ShiftLeft || k.ShiftRight || LOC.st.dy < -0.92) && fw > 0.5 && !I.fire;   // стік до упору вперед — спринт I.jn = LOC.jn; I.rl = !!k.KeyR || performance.now() - LOC.rlAt < 150;   // стрільба спринт скасовує
   return I;
+}
+function touchBind(root) {
+  root.classList.add('sf-touch');
+  const S = LOC.st, stick = $('sf-stick'), audio = () => { try { if (window.KPS) KPS.ctx(); } catch (e) {} };
+  const ui = t => !!(t.target && t.target.closest && t.target.closest('button, input, a, .sf-mp'));
+  root.addEventListener('touchstart', e => {
+    if (!locOn()) return; audio();
+    let used = false;
+    for (const t of e.changedTouches) {
+      if (ui(t)) continue;
+      used = true;
+      if (t.clientX < innerWidth / 2) {
+        if (S.id !== null) continue;
+        S.id = t.identifier; S.x = t.clientX; S.y = t.clientY; S.dx = S.dy = 0;
+        stick.style.left = t.clientX + 'px'; stick.style.top = t.clientY + 'px'; stick.classList.add('on'); stick.classList.remove('run'); stick.firstChild.style.transform = '';
+      } else if (!LOC.look) LOC.look = { id: t.identifier, x: t.clientX, y: t.clientY };
+    }
+    if (used) e.preventDefault();   // без цього браузер ще й «клікне» мишею — і дотик вистрілить
+  }, { passive: false });
+  root.addEventListener('touchmove', e => {
+    if (!locOn()) return;
+    for (const t of e.changedTouches) {
+      if (S.id === t.identifier) {
+        let dx = t.clientX - S.x, dy = t.clientY - S.y; const L = Math.hypot(dx, dy), R = 55; if (L > R) { dx *= R / L; dy *= R / L; }
+        S.dx = dx / R; S.dy = dy / R; stick.firstChild.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; stick.classList.toggle('run', S.dy < -0.92);
+      } else if (LOC.look && LOC.look.id === t.identifier) {
+        const ls = LOC.adsT ? 0.55 : 1;
+        LOC.yaw -= (t.clientX - LOC.look.x) * 0.006 * ls; LOC.pitch = clamp(LOC.pitch - (t.clientY - LOC.look.y) * 0.005 * ls, -1.35, 1.35);
+        LOC.look.x = t.clientX; LOC.look.y = t.clientY;
+      }
+    }
+    e.preventDefault();
+  }, { passive: false });
+  const end = e => {
+    for (const t of e.changedTouches) {
+      if (S.id === t.identifier) { S.id = null; S.dx = S.dy = 0; stick.classList.remove('on', 'run'); }
+      if (LOC.look && LOC.look.id === t.identifier) LOC.look = null;
+    }
+  };
+  root.addEventListener('touchend', end); root.addEventListener('touchcancel', end);
+  addEventListener('touchend', audio, { passive: true });   // iOS вмикає звук лише після відпускання пальця
+  // кнопка спрацьовує одразу на дотик; кінець дотику не глушимо — палець на «вогні» водночас веде приціл
+  const tb = (id, down, up) => {
+    const el = $('sf-tb-' + id); if (!el) return;
+    el.addEventListener('touchstart', e => { el.classList.add('dn'); audio(); if (locOn() && down) down(e); e.preventDefault(); }, { passive: false });
+    const fin = e => { el.classList.remove('dn'); if (up) up(e); e.preventDefault(); };
+    el.addEventListener('touchend', fin, { passive: false }); el.addEventListener('touchcancel', fin, { passive: false });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+  };
+  tb('fire', e => { LOC.fire = true; LOC.tapAt = performance.now(); const t = e.changedTouches[0]; if (t && !LOC.look) LOC.look = { id: t.identifier, x: t.clientX, y: t.clientY }; }, () => { LOC.fire = false; });
+  tb('ads', () => { LOC.adsT = !LOC.adsT; $('sf-tb-ads').classList.toggle('on', LOC.adsT); });
+  tb('jump', () => { LOC.jn++; });
+  tb('crouch', () => { LOC.crT = !LOC.crT; $('sf-tb-crouch').classList.toggle('on', LOC.crT); });
+  tb('reload', () => { LOC.rlAt = performance.now(); });
+  tb('nade', () => { LOC.nade = true; });
+}
+// початок гри від першої особи на телефоні: скидаємо перемикачі й полегшуємо картинку (без тіней, роздільність 1×)
+function touchBegin() {
+  if (!SO_TOUCH) return;
+  LOC.st.id = null; LOC.st.dx = LOC.st.dy = 0; LOC.look = null; LOC.adsT = LOC.crT = false;
+  const root = $('royale-shootout'); root.classList.add('sf-touch', 'sf-locked');
+  ['ads', 'crouch'].forEach(k => { const b = $('sf-tb-' + k); if (b) b.classList.remove('on'); });
+  { const st = $('sf-stick'); if (st) st.classList.remove('on', 'run'); }
+  try { if (W && W.R) W.R.setPixelRatio(Math.min(1, window.devicePixelRatio || 1)); if (RV.L) RV.L.sun.castShadow = false; } catch (e) {}
 }
 function sbxBind() {
   if (LOC.bound) return; LOC.bound = true;
   const root = $('royale-shootout'), on = locOn;
+  if (SO_TOUCH) touchBind(root);
   addEventListener('keydown', e => {
     if (!on()) return;
     const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -1807,7 +1884,7 @@ function sandbox(spawn) {
 function sbxBegin() {
   const me = G.fighters[0];
   me.human = true; me.local = true; me.ammo = MAG; me.reload = 0; me.jy = 0; me.jvy = 0; me.jn = 0; me.sprint = me.ads = false;
-  LOC.yaw = me.yaw; LOC.pitch = 0; LOC.gun.reset(); LOC.jn = 0; LOC.free = false; LOC.nade = LOC.fire = LOC.ads = false; for (const k in LOC.keys) LOC.keys[k] = false;
+  LOC.yaw = me.yaw; LOC.pitch = 0; LOC.gun.reset(); LOC.jn = 0; LOC.free = false; LOC.nade = LOC.fire = LOC.ads = false; for (const k in LOC.keys) LOC.keys[k] = false; touchBegin();
   G.phase = 'fight'; G.t = 0; G.fightT = 0; G.zoneNext = 1e9; G.botN = 0; G.sunX = 1e9; G.sunZ = 1e9; G.firstBlood = true;
   G.cam.fps = true; G.cam.manual = true; G.cam.mode = 'follow'; G.cam.focus = me; vmEnsure();
   sbxBind();
@@ -1870,7 +1947,7 @@ function selfJoin() {
   }
   me.human = true; me.local = true; me.ammo = MAG; me.reload = 0; me.jy = 0; me.jvy = 0; me.jn = 0; me.sprint = me.ads = false;
   G.me = me;
-  LOC.yaw = me.yaw; LOC.pitch = 0; LOC.gun.reset(); LOC.jn = 0; LOC.free = false; LOC.nade = LOC.fire = LOC.ads = false; for (const k in LOC.keys) LOC.keys[k] = false;
+  LOC.yaw = me.yaw; LOC.pitch = 0; LOC.gun.reset(); LOC.jn = 0; LOC.free = false; LOC.nade = LOC.fire = LOC.ads = false; for (const k in LOC.keys) LOC.keys[k] = false; touchBegin();
   G.cam.fps = true; G.cam.manual = true; G.cam.mode = 'follow'; G.cam.focus = me; vmEnsure();
   $('royale-shootout').classList.add('sf-me');
   sbxBind();

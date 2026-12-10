@@ -280,3 +280,28 @@
   font: 500 12px/1 var(--sf-f); letter-spacing: 0.16em; text-transform: uppercase; cursor: pointer; transition: border-color .15s, color .15s; }
 .kp-local #royale-overlay .rl-roam-quick:hover { transform: none; border-color: var(--sf-acc); color: var(--sf-acc); }
 .kp-local #royale-overlay.rl-final-on .rl-roam-quick, .kp-local #royale-overlay.rl-final-on .rl-test-btn { display: none; }
+
+/* ── телефон / планшет: стік і кнопки гри від першої особи («Побегать по карте», стрімер у фіналі) ── */
+.sf-tc { display: none; position: absolute; inset: 0; z-index: 5; pointer-events: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#royale-shootout.sf-touch { touch-action: none; }
+#royale-shootout.sf-touch.sf-sbx-on .sf-tc, #royale-shootout.sf-touch.sf-me .sf-tc { display: block; }
+#royale-shootout.sf-touch .sf-lockhint, #royale-shootout.sf-touch .sf-sbx-keys, #royale-shootout.sf-touch .sf-sbx-bar kbd { display: none !important; }
+.sf-stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .35); background: rgba(9, 11, 14, .25); opacity: 0; transition: opacity .12s; }
+.sf-stick.on { opacity: 1; }
+.sf-stick.run { border-color: #53fc18; }
+.sf-stick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255, 255, 255, .55); }
+.sf-tb { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; background: rgba(9, 11, 14, .42); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .4); pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.sf-tb svg { width: 46%; height: 46%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.sf-tb.dn { transform: scale(.9); background: rgba(255, 255, 255, .3); }
+.sf-tb.on { background: rgba(83, 252, 24, .28); box-shadow: inset 0 0 0 1.5px rgba(83, 252, 24, .9); }
+.sf-tb-fire { right: calc(24px + env(safe-area-inset-right, 0px)); bottom: 76px; width: 80px; height: 80px; }
+.sf-tb-jump { right: calc(30px + env(safe-area-inset-right, 0px)); bottom: 170px; width: 54px; height: 54px; }
+.sf-tb-ads { right: calc(118px + env(safe-area-inset-right, 0px)); bottom: 64px; width: 56px; height: 56px; }
+.sf-tb-crouch { right: calc(104px + env(safe-area-inset-right, 0px)); bottom: 136px; width: 48px; height: 48px; }
+.sf-tb-reload { right: calc(188px + env(safe-area-inset-right, 0px)); bottom: 64px; width: 46px; height: 46px; }
+.sf-tb-nade { right: calc(170px + env(safe-area-inset-right, 0px)); bottom: 126px; width: 46px; height: 46px; }
+#royale-shootout.sf-touch .sf-sbx-bar { height: 38px; padding: 0 18px; }
+#royale-shootout.sf-touch .sf-sbx-bar .sf-b { padding: 0 10px; }
+#royale-shootout.sf-touch .sf-sbx-bar .sf-b span { display: inline; font-size: 10.5px; letter-spacing: 0.06em; }
+#royale-shootout.sf-touch .sf-ammo { right: auto; left: 50%; bottom: 44px; transform: translateX(-50%); padding: 0; border: 0; background: none; text-shadow: 0 2px 8px rgba(0, 0, 0, .8); }
+#royale-shootout.sf-touch .sf-ammo b { font-size: 30px; }
