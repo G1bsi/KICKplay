@@ -43,6 +43,7 @@ function ensureDom() {
       '<div class="sf-roster sf-roster-r" id="sf-roster-r"></div>' +
     '</div>' +
     '<div class="sf-feed" id="so-killfeed"></div>' +
+    '<canvas class="sf-mm" id="sf-mm"></canvas>' +
     '<div class="sf-announce" id="sf-announce"><div class="sf-ann-k" id="sf-ann-k"></div><div class="sf-ann-n" id="sf-ann-n"></div></div>' +
     '<div class="sf-hero" id="so-focus">' +
       '<div class="sf-hero-av" id="sf-hero-av"></div>' +
@@ -85,6 +86,7 @@ function ensureDom() {
       '</div>' +
     '</div>' +
     '<div class="sf-lockhint">Кликни по экрану — мышь будет управлять обзором</div>' +
+    '<div class="sf-rotate"><i></i><b>Поверни телефон горизонтально</b></div>' +
     '<div class="sf-tc" id="sf-tc">' +
       '<div class="sf-stick" id="sf-stick"><i></i></div>' +
       '<button type="button" class="sf-tb sf-tb-fire" id="sf-tb-fire" aria-label="Огонь"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>' +
@@ -564,6 +566,7 @@ function loop() {
   const dt = rdt * G.slow * G.speed;
   step(dt, rdt);
   if (RV.isl) RV.isl.step(rdt, W.camera);   // небо за камерою, вітряк, човни
+  mmDraw();
   if (SO_BIG && G.cam.ready) { const d = W.camera.position.distanceTo(G.cam.look), f = W.scene.fog; f.near = Math.max(350, d * 1.1); f.far = f.near + 1100; BR3.ZU.uWFar.value.set(f.near * 0.8, f.far);
     // ближня площина — від дистанції (як у лобі): здалеку вода не «проїдає» мости й береги
     if (!G.cam.fpsNow) { const nr = Math.max(0.5, d * 0.12); if (Math.abs(nr - W.camera.near) > W.camera.near * 0.04) { W.camera.near = nr; W.camera.updateProjectionMatrix(); } } }
@@ -721,16 +724,16 @@ function fight(dt) {
   if (G.sandbox) { /* без переможця */ }
   else if (alive().length <= 1 && G.phase === 'fight') finishFight();
 }
-function zoneTick(dt) {
-  if (G.fightT < G.zoneNext) return;
-  const stage = G.zoneStage++;
-  if (!G.zone) {
-    G.zone = WIDE ? { x: CX, z: CZ, r: AR * 1.42 + 5 } :   // перше коло накриває весь квадрат зони лобі — на старті ніхто не за межею
+// Наступне коло рахуємо заздалегідь (щойно попереднє стислось) — карта показує, куди зона піде, ще до початку стискання.
+function zonePlan() {
+  const stage = G.zoneStage; let Z = G.zone;
+  if (!Z) {
+    Z = WIDE ? { x: CX, z: CZ, r: AR * 1.42 + 5 } :   // перше коло накриває весь квадрат зони лобі — на старті ніхто не за межею
       { x: CX + (rnd() - 0.5) * 5, z: CZ + (rnd() - 0.5) * 5, r: AR + 5 };
+    if (!WIDE) { const c = nearFree(Z.x, Z.z); Z.x = c.x; Z.z = c.z; }
   }
-  if (stage === 0 && !WIDE) { const c = nearFree(G.zone.x, G.zone.z); G.zone.x = c.x; G.zone.z = c.z; }
   // після 4-ї стадії зона стискається майже в точку — затяжний фінал не може тягнутись вічно
-  const Z = G.zone, r1 = Math.max(stage >= 4 ? 1.2 : 3.5, Z.r * (stage === 0 ? 0.62 : 0.66));
+  const r1 = Math.max(stage >= 4 ? 1.2 : 3.5, Z.r * (stage === 0 ? 0.62 : 0.66));
   const shift = (Z.r - r1) * 0.35, a = rnd() * TAU;
   const cl = WIDE ? AR * 0.6 : 6;
   let x1 = clamp(Z.x + Math.cos(a) * shift, CX - cl, CX + cl), z1 = clamp(Z.z + Math.sin(a) * shift, CZ - cl, CZ + cl);
@@ -739,11 +742,83 @@ function zoneTick(dt) {
     const c = drySpot(x1, z1, clamp(r1, 6, 24));
     if (Math.hypot(c.x - Z.x, c.z - Z.z) <= Z.r - r1 + 1) { const q = nearFree(c.x, c.z); x1 = q.x; z1 = q.z; }
   }
+  return { Z0: Z, r1, x1, z1 };
+}
+function zoneTick(dt) {
+  if (G.zoneNext > 1e8) return;   // «прогулянка»: зони немає
+  if (!G.plan && !(G.zone && G.zone.anim)) G.plan = zonePlan();
+  if (G.fightT < G.zoneNext) return;
+  const P = G.plan || zonePlan(); G.plan = null; G.zoneStage++;
+  if (!G.zone) G.zone = P.Z0;
+  const Z = G.zone, r1 = P.r1, x1 = P.x1, z1 = P.z1;
   // велика зона стискається довше: край рухається ~2.4 м/с (боєць біжить 3.6–5.8) — від нього можна втекти пішки
   const dur = Math.max(6, (Z.r - r1 + Math.hypot(x1 - Z.x, z1 - Z.z)) / (WIDE ? 2.4 : 3.6));
   Z.anim = { t: 0, d: dur, r0: Z.r, r1, x0: Z.x, z0: Z.z, x1, z1 };
   G.zoneNext = G.fightT + dur + 9;
   BR3.snd('br-zone', 0.55);
+}
+// ── карта вгорі праворуч: північ угорі, рельєф і будівлі, поточна зона (фіолетова), наступна (біла пунктиром), ти — стрілка.
+//    Фінал: усе поле бою; «прогулянка»: ділянка довкола гравця. Суперників показуємо лише глядачеві й у «прогулянці» —
+//    коли стрімер грає сам, чужих точок немає (це була б підказка). ──
+const MM = { bg: null, nb: -1, cx: 0, cz: 0, half: 0, n: 0, vx: 0, vz: 0, vh: 0, g: null };
+function mmBg(cx, cz, half) {
+  const N = 96, c = MM.bg || (MM.bg = document.createElement('canvas')); c.width = c.height = N * 2;
+  const x = c.getContext('2d'), im = x.createImageData(N, N), d = im.data;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const wx = cx + ((i + 0.5) / N * 2 - 1) * half, wz = cz + ((j + 0.5) / N * 2 - 1) * half, h = ground(wx, wz), o = (j * N + i) * 4;
+    if (h <= 0.03) { d[o] = 38; d[o + 1] = 92; d[o + 2] = 132; }
+    else { const k = Math.min(1, h / 22); d[o] = 62 + k * 70; d[o + 1] = 104 + k * 34; d[o + 2] = 58 + k * 40; }
+    d[o + 3] = 255;
+  }
+  const t = document.createElement('canvas'); t.width = t.height = N; t.getContext('2d').putImageData(im, 0, 0);
+  x.imageSmoothingEnabled = true; x.drawImage(t, 0, 0, N * 2, N * 2);
+  const S = N * 2, k = S / (half * 2); x.fillStyle = 'rgba(20,22,26,0.78)';
+  for (const b of G.boxes || []) {
+    if (b.dead || b.w * b.d < 9 || Math.abs(b.x - cx) > half + 8 || Math.abs(b.z - cz) > half + 8) continue;
+    x.save(); x.translate((b.x - cx + half) * k, (b.z - cz + half) * k); if (b.rot) x.rotate(-b.rot); x.fillRect(-b.w * k / 2, -b.d * k / 2, Math.max(1.5, b.w * k), Math.max(1.5, b.d * k)); x.restore();
+  }
+  MM.cx = cx; MM.cz = cz; MM.half = half;
+}
+function mmDraw() {
+  const cv = $('sf-mm'); if (!cv || !G || (MM.n++ & 1)) return;
+  const me = G.sandbox ? G.fighters[0] : (G.me && G.me.alive ? G.me : G.cam && G.cam.focus);
+  const S = cv.clientWidth; if (!S) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(S * dpr)) cv.width = cv.height = Math.round(S * dpr);
+  // яку ділянку показуємо: карта тримає в кадрі поточну зону й наближається разом із нею; до першої зони — усе поле бою;
+  // у «прогулянці» — ділянка довкола гравця
+  const Z = G.zone;
+  let tx = CX, tz = CZ, th = (WIDE ? AR * 1.45 : AR + 8) + 6;
+  if (G.sandbox && me) { th = 110; tx = me.x; tz = me.z; }
+  else if (Z) { tx = Z.x; tz = Z.z; th = Math.max(9, Z.r * 1.12 + 2); }
+  if (MM.g !== G || !MM.vh) { MM.g = G; MM.vx = tx; MM.vz = tz; MM.vh = th; MM.half = 0; }   // новий бій — без плавного переїзду
+  else { MM.vx += (tx - MM.vx) * 0.12; MM.vz += (tz - MM.vz) * 0.12; MM.vh += (th - MM.vh) * 0.12; }
+  const cx = MM.vx, cz = MM.vz, half = MM.vh, nb = G.boxes ? G.boxes.length : 0;
+  // підкладку (рельєф + будівлі) малюємо із запасом і перемальовуємо, лише коли кадр виходить за неї або став надто дрібним
+  if (!MM.half || nb !== MM.nb || MM.half > half * 2.6 || Math.abs(cx - MM.cx) + half > MM.half || Math.abs(cz - MM.cz) + half > MM.half) {
+    MM.nb = nb; try { mmBg(cx, cz, half * 1.6); } catch (e) { MM.bg = null; MM.cx = cx; MM.cz = cz; MM.half = half * 1.6; }
+  }
+  const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, S, S);
+  const k = S / (half * 2), to = (wx, wz) => [(wx - cx + half) * k, (wz - cz + half) * k];
+  if (MM.bg) { const q = MM.bg.width / (MM.half * 2); x.drawImage(MM.bg, (cx - half - MM.cx + MM.half) * q, (cz - half - MM.cz + MM.half) * q, half * 2 * q, half * 2 * q, 0, 0, S, S); }
+  else { x.fillStyle = '#2c4a34'; x.fillRect(0, 0, S, S); }
+  const P = Z && Z.anim ? { x: Z.anim.x1, z: Z.anim.z1, r: Z.anim.r1 } : G.plan ? { x: G.plan.x1, z: G.plan.z1, r: G.plan.r1 } : null;
+  if (Z) {   // усе поза зоною — затемнене
+    const c = to(Z.x, Z.z);
+    x.fillStyle = 'rgba(120,60,200,0.42)'; x.beginPath(); x.rect(0, 0, S, S); x.arc(c[0], c[1], Math.max(1, Z.r * k), 0, 7, true); x.fill('evenodd');
+    x.strokeStyle = '#b48cff'; x.lineWidth = 2; x.beginPath(); x.arc(c[0], c[1], Math.max(1, Z.r * k), 0, 7); x.stroke();
+  }
+  if (P) { const c = to(P.x, P.z); x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.setLineDash([4, 3]); x.beginPath(); x.arc(c[0], c[1], Math.max(1.5, P.r * k), 0, 7); x.stroke(); x.setLineDash([]); }
+  if (!G.me || G.sandbox) for (const f of G.fighters) {
+    if (!f.alive || f === me) continue; const c = to(f.x, f.z); if (c[0] < 0 || c[1] < 0 || c[0] > S || c[1] > S) continue;
+    x.fillStyle = G.sandbox ? '#ff5a46' : '#' + f.col.getHexString(); x.beginPath(); x.arc(c[0], c[1], 2.6, 0, 7); x.fill(); x.strokeStyle = 'rgba(0,0,0,0.6)'; x.lineWidth = 1; x.stroke();
+  }
+  if (me) {
+    const c = to(me.x, me.z), yaw = me.local ? LOC.yaw : me.yaw, px = clamp(c[0], 6, S - 6), py = clamp(c[1], 6, S - 6);
+    if (P && Math.hypot(me.x - P.x, me.z - P.z) > P.r) { const q = to(P.x, P.z); x.strokeStyle = 'rgba(255,255,255,0.55)'; x.lineWidth = 1; x.beginPath(); x.moveTo(px, py); x.lineTo(q[0], q[1]); x.stroke(); }   // куди бігти
+    x.save(); x.translate(px, py); x.rotate(Math.atan2(Math.sin(yaw), -Math.cos(yaw)));
+    x.fillStyle = '#9dff6b'; x.strokeStyle = 'rgba(0,0,0,0.75)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(0, 2); x.lineTo(-5, 5); x.closePath(); x.fill(); x.stroke(); x.restore();
+  }
 }
 function brain(f, dt, al) {
   f.think -= dt; f.fireCd -= dt; f.nadeCd -= dt; f.heat = Math.max(0, f.heat - dt * 0.6);
@@ -1497,6 +1572,7 @@ function stop() {
   mpSend({ t: 'roster', phase: 'off', finalists: [] });
   const root = $('royale-shootout');
   if (root) root.classList.remove('visible', 'sf-island', 'sf-sbx-on', 'sf-me', 'sf-locked', 'sf-free', 'sf-fps');
+  if (SO_TOUCH && document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen().catch(() => {}); } catch (e) {} }
   LOC.free = false;
   if (G && (G.sandbox || G.me) && document.pointerLockElement === root && document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
   const lobby = document.getElementById('royale-overlay'); if (lobby) lobby.classList.remove('rl-final-on');
@@ -1829,14 +1905,24 @@ function touchBind(root) {
   tb('reload', () => { LOC.rlAt = performance.now(); });
   tb('nade', () => { LOC.nade = true; });
 }
-// початок гри від першої особи на телефоні: скидаємо перемикачі й полегшуємо картинку (без тіней, роздільність 1×)
+// початок гри від першої особи на телефоні: скидаємо перемикачі й ставимо роздільність
+// телефон: на весь екран і горизонтально (викликається з натискання кнопки — інакше браузер не дозволить); iPhone цього не вміє — там підказка «поверни»
+function touchFs() {
+  if (!SO_TOUCH) return;
+  try {
+    const d = document.documentElement, rq = d.requestFullscreen || d.webkitRequestFullscreen; if (!rq || document.fullscreenElement) return;
+    const lock = () => { try { const o = window.screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => {}); } catch (e) {} };
+    const r = rq.call(d, { navigationUI: 'hide' }); if (r && r.then) r.then(lock, () => {}); else lock();
+  } catch (e) {}
+}
 function touchBegin() {
   if (!SO_TOUCH) return;
   LOC.st.id = null; LOC.st.dx = LOC.st.dy = 0; LOC.look = null; LOC.adsT = LOC.crT = false;
   const root = $('royale-shootout'); root.classList.add('sf-touch', 'sf-locked');
   ['ads', 'crouch'].forEach(k => { const b = $('sf-tb-' + k); if (b) b.classList.remove('on'); });
   { const st = $('sf-stick'); if (st) st.classList.remove('on', 'run'); }
-  try { if (W && W.R) W.R.setPixelRatio(Math.min(1, window.devicePixelRatio || 1)); if (RV.L) RV.L.sun.castShadow = false; } catch (e) {}
+  // роздільність: до 2× (на екранах із щільністю 3× нижча дає великі «пікселі»); тіні не чіпаємо — так само, як у комп'ютерній версії
+  try { if (W && W.R) W.R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); } catch (e) {}
 }
 function sbxBind() {
   if (LOC.bound) return; LOC.bound = true;
@@ -1877,6 +1963,7 @@ function sbxBind() {
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === root && LOC.free) sbxFree(false); root.classList.toggle('sf-locked', sbxLocked()); if (!sbxLocked()) LOC.fire = LOC.ads = false; });
 }
 function sandbox(spawn) {
+  touchFs();
   // відкрито й на сайті (з 2026-12-10): кнопка — у тестовій панелі поруч із «Запустить ботов»
   start([{ nick: 'Ты', startHP: 100 }], { sandbox: true, spawn: spawn || { x: 0, z: 0 } });
   return true;
