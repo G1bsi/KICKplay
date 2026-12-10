@@ -1,0 +1,82 @@
+/* KICKplay — режим «Ставка» (stake.js). Стриманий плоский вигляд: темне тло, матові сектори, колір — лише акцент поля. */
+.sk-overlay { position: fixed; inset: 0; z-index: 900; display: none; flex-direction: column; background: #2a0810; color: var(--text); font-family: var(--font-ui); overflow: hidden; }
+.sk-overlay.visible { display: flex; }
+/* віньєтка: краї кадру темніші — картинка контрастніша, погляд тягнеться до колеса */
+.sk-overlay::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, transparent 48%, rgba(10,0,4,.5) 100%); }
+.sk-close { position: absolute; top: 16px; left: 16px; z-index: 5; width: 38px; height: 38px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); color: var(--text-muted); font-size: 15px; cursor: pointer; }
+.sk-close:hover { color: #fff; }
+.sk-top { position: absolute; top: 16px; right: 20px; z-index: 4; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.sk-who { display: flex; align-items: center; gap: 12px; padding: 8px 22px 8px 8px; border-radius: 999px; background: #14141f; border: 1px solid rgba(255,255,255,.1); }
+.sk-av { position: relative; width: 46px; height: 46px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: #2a2a40; }
+.sk-av span { font: 800 19px/1 var(--font-display); color: #fff; }
+.sk-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.sk-av img.ok { opacity: 1; }
+.sk-who-k { font: 800 10px/1 var(--font-ui); letter-spacing: 3px; text-transform: uppercase; color: var(--text-muted); }
+.sk-who-n { margin-top: 5px; font: 800 20px/1 var(--font-display); color: #fff; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-chat { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(360px, 30vw); }
+.sk-chat:empty { display: none; }
+.sk-msg { padding: 8px 13px; border-radius: 14px 14px 4px 14px; background: #1b1b2a; border: 1px solid rgba(255,255,255,.1); font: 600 14px/1.35 var(--font-ui); word-break: break-word; transition: opacity .5s, transform .5s; }
+.sk-msg img { height: 1.6em; vertical-align: middle; }
+.sk-msg.out { opacity: 0; transform: translateX(16px); }
+
+.sk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sk-bank { position: absolute; top: 16px; left: 68px; z-index: 3; display: flex; align-items: baseline; gap: 14px; padding: 10px 22px; border-radius: 999px; background: rgba(16,16,26,.82); border: 1px solid rgba(255,255,255,.1); transition: opacity .3s; }
+.sk-bank.hide { opacity: 0; pointer-events: none; }
+.sk-bank label { display: flex; align-items: baseline; gap: 10px; font: 800 11px/1 var(--font-ui); letter-spacing: 2.5px; text-transform: uppercase; color: var(--text-muted); }
+.sk-bank input { width: 128px; padding: 4px 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16); background: rgba(0,0,0,.35); color: #ffcf5a; font: 800 22px/1 var(--font-display); outline: none; font-variant-numeric: tabular-nums; }
+.sk-bank input:focus { border-color: #ffcf5a; }
+.sk-bank i { align-self: stretch; width: 1px; background: rgba(255,255,255,.14); }
+.sk-bank span { font: 800 11px/1 var(--font-ui); letter-spacing: 2.5px; text-transform: uppercase; color: var(--text-muted); }
+.sk-bank b { font: 800 28px/1 var(--font-display); color: #fff; font-variant-numeric: tabular-nums; }
+.sk-bank.zero b { color: var(--text-faint); }
+.sk-bar { position: absolute; left: 0; right: 0; bottom: 14px; z-index: 3; display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; padding: 0 16px; pointer-events: none; }
+.sk-bar > * { pointer-events: auto; }
+.sk-tools { display: flex; align-items: center; gap: 8px; }
+.sk-tools:empty, .sk-ctrl:empty, .sk-say:empty { display: none; }
+.sk-chips { display: flex; gap: 6px; margin-right: 6px; }
+.sk-chip { height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(16,16,26,.82); color: var(--text-muted); font: 800 13px/1 var(--font-ui); cursor: pointer; }
+.sk-chip.on { color: #0a0a11; background: #fff; border-color: #fff; }
+.sk-say { padding: 9px 16px; border-radius: 12px; background: rgba(16,16,26,.82); font: 600 14px/1.3 var(--font-ui); color: var(--text-muted); }
+.sk-say b { color: #fff; }
+.sk-ctrl { display: flex; gap: 10px; }
+.sk-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 28px; border-radius: 16px; font: 800 16px/1 var(--font-ui); cursor: pointer; border: 1px solid transparent; transition: transform .12s, opacity .15s; }
+.sk-btn:hover { transform: translateY(-1px); }
+.sk-btn:disabled { opacity: .35; cursor: not-allowed; transform: none; }
+.sk-go { color: #0a0a11; background: #fff; }
+.sk-ghost { color: #fff; background: rgba(30,30,44,.9); border-color: rgba(255,255,255,.14); }
+.sk-sm { height: 38px; padding: 0 15px; border-radius: 12px; font-size: 13px; }
+.sk-spin { min-width: 220px; }
+
+/* ── бонуси: табло з поточним множником і затемнення між сценами ── */
+.sk-info { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 3; display: none; align-items: baseline; gap: 16px; padding: 12px 26px; border-radius: 999px; background: rgba(16,16,26,.86); border: 1px solid rgba(255,255,255,.12); white-space: nowrap; }
+.sk-info.show { display: flex; }
+.sk-info span { font: 800 13px/1 var(--font-ui); letter-spacing: 2.5px; text-transform: uppercase; color: var(--text-muted); }
+.sk-info b { font: 800 30px/1 var(--font-display); color: #ffcf5a; font-variant-numeric: tabular-nums; }
+.sk-fade { position: absolute; inset: 0; z-index: 2; background: #0a0306; opacity: 0; pointer-events: none; transition: opacity .36s; }
+.sk-fade.on { opacity: 1; }
+
+/* ── підсумок ── */
+.sk-result { position: absolute; inset: 0; z-index: 6; display: none; align-items: center; justify-content: center; background: rgba(8,8,14,.8); }
+.sk-result.show { display: flex; }
+.sk-result-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 54px; border-radius: 26px; background: #14141f; border: 1px solid rgba(255,255,255,.12); max-width: 90vw; text-align: center; }
+.sk-result-k { font: 700 20px/1.2 var(--font-ui); color: var(--text-muted); }
+.sk-result-k b { color: #fff; }
+.sk-result-v { font: 800 clamp(56px, 11vh, 96px)/1 var(--font-display); color: #3ddc84; font-variant-numeric: tabular-nums; }
+.sk-result-v.lose { color: var(--text-faint); }
+.sk-result-s { font: 600 14px/1.4 var(--font-ui); color: var(--text-muted); }
+.sk-result-b { display: flex; gap: 10px; margin-top: 12px; }
+
+/* ── вікно «Кто играет» ── */
+.sk-start { position: fixed; inset: 0; z-index: 950; display: none; align-items: center; justify-content: center; background: rgba(5,5,10,.74); font-family: var(--font-ui); }
+.sk-start.show { display: flex; }
+.sk-start-card { position: relative; display: flex; flex-direction: column; gap: 16px; width: min(480px, 92vw); padding: 28px; border-radius: 22px; background: #14141f; border: 1px solid rgba(255,255,255,.12); }
+.sk-start-t { font: 800 22px/1.15 var(--font-display); color: #fff; padding-right: 36px; }
+.sk-start-row { display: flex; gap: 10px; }
+.sk-start-row input, .sk-start-bank input { flex: 1; min-width: 0; height: 54px; padding: 0 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,.14); background: rgba(0,0,0,.35); color: #fff; font: 700 16px/1 var(--font-ui); outline: none; }
+.sk-start-row input:focus, .sk-start-bank input:focus { border-color: #fff; }
+.sk-start-row input.err { border-color: #ff5a6e; }
+.sk-start-or { display: flex; align-items: center; gap: 12px; font: 700 11px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase; color: var(--text-faint); }
+.sk-start-or::before, .sk-start-or::after { content: ''; flex: 1; height: 1px; background: rgba(255,255,255,.1); }
+.sk-start-bank { display: flex; align-items: center; gap: 12px; font: 700 13px/1 var(--font-ui); color: var(--text-muted); }
+.sk-start-bank input { flex: none; width: 150px; height: 44px; }
+.sk-start-x { position: absolute; top: 16px; right: 16px; width: 34px; height: 34px; border-radius: 11px; cursor: pointer; color: var(--text-muted); background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); padding: 0; }

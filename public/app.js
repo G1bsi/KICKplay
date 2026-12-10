@@ -236,6 +236,7 @@ chatEvtSource.onmessage = (e) => {
   }
   // «Нищий кейс»: запам'ятати ніки з чату (підказки для поля гравця) і показати, що пише гравець
   if (typeof dndChat === 'function') dndChat(username, content);
+  if (typeof stakeChat === 'function') stakeChat(username, content);
   // В режиме БАТЛ РОЯЛЬ — занимаем клетку по координате
   if (gameMode === 'royale' && !(typeof isBlacklisted === 'function' && isBlacklisted(username))) {
     royHandleMessage(username, content);
@@ -568,6 +569,7 @@ function setGameMode(mode) {
   if (typeof closePlinkoOverlay === 'function') closePlinkoOverlay(true);
   if (typeof closeDndOverlay === 'function') closeDndOverlay(true);
   if (typeof closeWheelOverlay === 'function') closeWheelOverlay();
+  if (typeof closeStakeOverlay === 'function') closeStakeOverlay();
   phase = 'idle';
 
   gameMode = mode;
@@ -630,6 +632,7 @@ async function startGame() {
   if (gameMode === 'plinko' && typeof startPlinko === 'function') return startPlinko();
   if (gameMode === 'dnd' && typeof startDnd === 'function') return startDnd();
   if (gameMode === 'wheel' && typeof startWheel === 'function') return startWheel();
+  if (gameMode === 'stake' && typeof startStake === 'function') return startStake();
 
   const n = 1;   // Cash Hunt: завжди один переможець
   const res = await fetch('/api/raffle/start', {
@@ -645,6 +648,7 @@ async function startGame() {
 }
 
 async function reroll() {
+  if (gameMode === 'stake' && typeof startStake === 'function') return startStake();
   if (gameMode === 'dnd' && typeof startDnd === 'function') return startDnd();
   if (gameMode === 'race' && typeof startF1Race === 'function') return startRaceGame();
   if (gameMode === 'race') {
@@ -2599,7 +2603,7 @@ function saveWinnersToServer() {
 function addWinner(name) {
   const seconds = getConfirmSeconds();
   /* «Нищий кейс» (dnd): гравець і так грав на очах — чекати відповіді в чаті не треба */
-  const confirmOn = gameMode !== 'dnd' && document.getElementById('toggle-confirm').checked && seconds > 0; // 0 = времени не надо, ждать не нужно
+  const confirmOn = gameMode !== 'dnd' && gameMode !== 'stake' && document.getElementById('toggle-confirm').checked && seconds > 0; // 0 = времени не надо, ждать не нужно
   const time = new Date().toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
   const entry = { name, time, status: confirmOn ? 'pending' : 'ok', message: null, at: Date.now(), msgs: [] };
@@ -2611,7 +2615,7 @@ function addWinner(name) {
      або банер з короною на мапі) — загальна поверх неї дублювалась і зайва.
      Решта конвеєра (історія, сервер, чат-анонс, таймер підтвердження) працює як скрізь */
   /* «Нищий кейс» показує власну картку виграшу — загальна заставка з таймером там зайва */
-  if (gameMode !== 'royale' && gameMode !== 'dnd') showAnnounce(name, seconds, confirmOn);
+  if (gameMode !== 'royale' && gameMode !== 'dnd' && gameMode !== 'stake') showAnnounce(name, seconds, confirmOn);
   // у Батл Роялі загальної картки немає — відповідь переможця показуємо плашкою поверх лобі
   if (gameMode === 'royale' && confirmOn) kpReplyShow(name, null);
   renderRollSource();

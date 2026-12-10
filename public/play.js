@@ -132,12 +132,44 @@ function init3d() {
     document.body.classList.toggle('vm', !!W.vm);
     if (BR3.sndInit) BR3.sndInit();
     setLoad(1, 'карта загружена — ждём старт');
-    window.addEventListener('resize', resize); resize();
+    window.addEventListener('resize', resize); applyQ();
     if (pendingMap) { const pm = pendingMap; pendingMap = null; onMap(pm); }
     requestAnimationFrame(loop);
     return true;
   }).catch(e => { console.warn('[play] 3D не завантажилось', e); setLoad(0, 'не удалось загрузить — обнови страницу'); loadP = null; return false; });
   return loadP;
+}
+// ── автоякість: якщо більшість кадрів довші за 24 мс (менше ~42 к/с), знижуємо якість на щабель (назад не піднімаємо — щоб не гойдалось).
+//    0 — усе; 1 — роздільність не вища за 1×, тіні лише від карти й оновлюються раз на 4 кадри; 2 — без тіней, 0.8×; 3 — 0.62×, дальніх бійців не малюємо.
+//    Щабель живе до закриття вкладки (sessionStorage), тож наступний фінал одразу стартує на підібраному. ──
+let Q = 0, qN = 0, qSlow = 0, qHold = 0, qFrame = 0;
+try { Q = Math.max(0, Math.min(3, +sessionStorage.getItem('br_play_q') || 0)); } catch (e) {}
+function applyQ() {
+  if (!W) return;
+  W.R.setPixelRatio(Math.min([TOUCH ? 1.25 : 1.5, 1, 0.8, 0.62][Q], window.devicePixelRatio || 1));
+  if (!TOUCH) { W.L.sun.castShadow = Q < 2; W.R.shadowMap.autoUpdate = Q === 0; W.R.shadowMap.needsUpdate = true; }
+  resize();
+}
+function qTick(ms) {
+  if (!W || Q >= 3 || !W.fighters.length || document.hidden || ms > 250) return;
+  const now = performance.now(); if (now < qHold) return;
+  qN++; if (ms > 24) qSlow++;
+  if (qN < 90) return;
+  if (qSlow > 54) { Q++; applyQ(); qHold = now + 1500; try { sessionStorage.setItem('br_play_q', Q); } catch (e) {} }
+  qN = qSlow = 0;
+}
+// бійців поза кадром не малюємо (у солдата 12 тис. трикутників і кістки — це найдорожче в сцені); тінь кидають лише ближні
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere();
+function cullFighters() {
+  const c = W.camera; c.updateMatrixWorld(); _pm.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
+  const sh = Q === 0 && !TOUCH, cp = c.position;
+  for (const f of W.fighters) {
+    _sp.center.set(f.x, f.y + 1, f.z); _sp.radius = 2.4;
+    const on = f.vis && _fr.intersectsSphere(_sp); f.obj.visible = on;
+    if (!on) continue;
+    const near = sh && (f.x - cp.x) * (f.x - cp.x) + (f.z - cp.z) * (f.z - cp.z) < 2025;
+    if (f.sh !== near) { f.sh = near; for (const n of f.ms) n.castShadow = near; }
+  }
 }
 function resize() {
   if (!W) return;
@@ -176,12 +208,13 @@ function onMap(m) {
   for (const fz of m.finalists) {
     const o = THREE.SkeletonUtils.clone(W.sold.scene);
     const uni = new THREE.Color().setHSL(BR3.hue(fz.nick) / 360, 0.85, 0.36), mat = soldierMat(uni); mat.map = BR3.soldMap(W.sold);
-    o.traverse(n => { if (n.isMesh) { n.material = mat; n.castShadow = !TOUCH; n.frustumCulled = false; } });
+    const ms = [];
+    o.traverse(n => { if (n.isMesh) { n.material = mat; n.castShadow = false; n.frustumCulled = false; ms.push(n); } });   // тінь вмикає cullFighters — лише ближнім
     W.scene.add(o);
     const me = fz.nick.toLowerCase() === nick.toLowerCase();
     const ring = new THREE.Mesh(W.ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(fz.col || '#fff'), transparent: true, opacity: me ? 1 : 0.7, toneMapped: false, depthWrite: false }));
     W.scene.add(ring);
-    W.fighters.push({ nick: fz.nick, col: fz.col, obj: o, ring, mixer: new THREE.AnimationMixer(o), act: null, actName: '', me, x: 0, y: 0, z: 0, yaw: 0, hp: 100, alive: true });
+    W.fighters.push({ nick: fz.nick, col: fz.col, obj: o, ring, mixer: new THREE.AnimationMixer(o), act: null, actName: '', me, ms, sh: false, vis: true, x: 0, y: 0, z: 0, yaw: 0, hp: 100, alive: true });
   }
   // ящики (власна модель з набору острова — L_crate)
   const parts = W.protos.L_crate || [];
@@ -196,6 +229,8 @@ function onMap(m) {
   { const mf = W.fighters[myIdx]; if (mf && W.vm) W.vm.tint.value.setHSL(BR3.hue(mf.nick) / 360, 0.85, 0.36); }
   if (m.cx != null && !m.sq) BR3.focusSun(W.L.sun, m.cx, m.cz, 46);   // тіні — навколо поля бою (на широкому полі їдуть за камерою, див. loop)
   W.sunX = W.sunZ = 1e9;
+  qN = qSlow = 0; qHold = performance.now() + 3000;   // перші секунди — компіляція шейдерів, їх не рахуємо
+  if (!TOUCH) W.R.shadowMap.needsUpdate = true;
 }
 function play(f, name, once) {
   const clip = W.clips[name]; if (!clip || f.actName === name) return;
@@ -344,7 +379,7 @@ const STEPS = ['br-step1', 'br-step2', 'br-step3', 'br-step4'];
 function stepSnd(vol, pan) { BR3.snd(STEPS[(Math.random() * 4) | 0], vol, 0.88 + Math.random() * 0.24, 0, pan || 0); }
 function loop() {
   requestAnimationFrame(loop);
-  const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  const now = performance.now(), raw = now - lastT, dt = Math.min(0.05, raw / 1000); lastT = now; qTick(raw);
   if (!W || !W.fighters.length || !states.length) { if (W) render(); return; }
   // дві сусідні копії стану навколо «зараз мінус затримка»
   const rt = now - LERP_DELAY; let a = states[0], b = states[states.length - 1];
@@ -365,10 +400,10 @@ function loop() {
     f.lx = f.x; f.lz = f.z;
     const an = ANIMS[B[6]] || 'Idle'; play(f, an, an === 'Death' || an === 'HitReact');
     const cd = many ? Math.hypot(f.x - W.camera.position.x, f.z - W.camera.position.z) : 0;
-    if (cd < 140) f.mixer.update(dt);
+    if (cd < 140 && (f.obj.visible || !f.alive || f.me)) f.mixer.update(dt);   // живих за кадром не анімуємо
     f.obj.position.set(f.x, f.y, f.z); f.obj.rotation.set(0, f.yaw, 0); f.obj.scale.set(1, f.cs, 1);
     f.ring.visible = f.alive && !f.me && cd < 200; f.ring.position.set(f.x, ground(f.x, f.z) + 0.08, f.z);
-    f.obj.visible = !(f.me && f.alive && fpsOn()) && cd < 330;   // від першої особи себе не бачимо; дуже далеких не малюємо
+    f.vis = !(f.me && f.alive && fpsOn()) && cd < (Q >= 3 ? 160 : 330);   // від першої особи себе не бачимо; дуже далеких не малюємо. Остаточно видимість ставить cullFighters()
   });
   const dead = new Set(b.cr || []); W.crates.forEach((g, i) => { g.visible = !dead.has(i); });
   const ns = b.n || [];
@@ -417,6 +452,8 @@ function canAct() { return !!(lastState && lastState.ph === 'fight'); }
 function fpsOn() { const me = myF(); return !!(me && me.alive && phase === 'fight' && !endShown); }
 function render() {
   W.isl.step(0, W.camera);   // небо — за камерою; вітряк і човни беруть час із uTime
+  cullFighters();
+  if (Q === 1 && !TOUCH && (++qFrame & 3) === 0) W.R.shadowMap.needsUpdate = true;
   W.R.autoClear = true; W.R.render(W.scene, W.camera);
   if (fpsOn() && W.vm) W.vm.draw(W.R, W.camera.aspect);
 }
@@ -801,7 +838,7 @@ setInterval(() => {
   inp.nade = false;
 }, 50);
 
-window.__pl = { get W() { return W; }, get me() { return myF(); }, view, PST, gun, shots, ammo, set ads(v) { adsToggle = !!v; }, set fire(v) { fireTouch = !!v; }, reload: () => startReload() };   // для перевірок
+window.__pl = { get W() { return W; }, get q() { return Q; }, set q(v) { Q = Math.max(0, Math.min(3, v | 0)); applyQ(); }, map: m => onMap(m), draw: () => render(), get me() { return myF(); }, view, PST, gun, shots, ammo, set ads(v) { adsToggle = !!v; }, set fire(v) { fireTouch = !!v; }, reload: () => startReload() };   // для перевірок
 // старт
 if (!ROOM) { $('p-off-t').textContent = 'Открой ссылку из чата стримера — в ней указан канал.'; screen('scr-off'); }
 else connect();
