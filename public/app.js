@@ -271,7 +271,8 @@ async function loadState() {
   renderAccount(state);
 
   const cmdInput = document.getElementById('raffle-cmd');
-  if (document.activeElement !== cmdInput) {
+  // не перетираємо слово, яке стрімер щойно змінив і воно ще зберігається (раніше стерте «123» поверталося з сервера)
+  if (document.activeElement !== cmdInput && !cmdDirty) {
     cmdInput.value = state.joinCmd || '';
   }
   raffleOpen = state.accepting;
@@ -355,12 +356,22 @@ function downloadCSV() {
 
 let raffleOpen = false;
 
+// слово для участі зберігається саме: через пів секунди після введення і при виході з поля (не лише по Enter)
+let cmdDirty = false, cmdSaveT = null;
+(document.readyState === 'loading' ? (f => document.addEventListener('DOMContentLoaded', f)) : (f => f()))(() => {
+  const el = document.getElementById('raffle-cmd'); if (!el) return;
+  const saveSoon = (ms) => { cmdDirty = true; clearTimeout(cmdSaveT); cmdSaveT = setTimeout(() => { if (!raffleOpen) saveRaffleCmd(); else cmdDirty = false; }, ms); };
+  el.addEventListener('input', () => saveSoon(700));
+  el.addEventListener('blur', () => { if (cmdDirty) saveSoon(0); });
+});
 async function saveRaffleCmd() {
   const cmd = document.getElementById('raffle-cmd').value.trim();   // порожнє — участь за будь-яке повідомлення
   const res = await fetch('/api/raffle/setcmd', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ cmd })
   });
+  clearTimeout(cmdSaveT); cmdDirty = false;
+  if (state && res.ok) state.joinCmd = cmd.toLowerCase();
   regNote(res.ok ? 'ok' : 'err', !res.ok ? 'Не удалось сохранить слово'
     : cmd ? 'Слово «' + cmd + '» сохранено' : 'Без слова: участвует любое сообщение в чате');
   return res.ok;
