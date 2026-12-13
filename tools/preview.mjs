@@ -58,16 +58,16 @@ const mockChecks = {};  // таймери підтвердження перем�
 
 /* кольори — як шле реальний Kick (sender.identity.color): у кожного свій */
 const MOCK_CHAT = [
-  ['katya_777',    '!призи мене мене мене', '#e9709b'],
-  ['ЛютийДраник',  'го вже крути',          '#f86754'],
-  ['ZeroCool',     '!призи',                '#1e9df2'],
-  ['Оксана',       'удачі всім 💛',         '#ff9d00'],
+  ['katya_777',    '!призы меня меня меня', '#e9709b'],
+  ['ЗлойПельмень', 'го уже крути',          '#f86754'],
+  ['ZeroCool',     '!призы',                '#1e9df2'],
+  ['Оксана',       'удачи всем 💛',         '#ff9d00'],
   ['BigChungus',   'LETS GOOO',             '#75fd46'],
-  ['Мурчик',       '!призи',                '#ffd93d'],
-  ['tvoy_batya',   'я виграю 100%',         '#e05ecb'],
-  ['Ліна',         'o_O',                   '#31ec9f'],
-  ['deadinside',   '!призи',                '#a970ff'],
-  ['Гриць',        'ну шо там',             '#53fc18'],
+  ['Мурчик',       '!призы',                '#ffd93d'],
+  ['tvoy_batya',   'я выиграю 100%',         '#e05ecb'],
+  ['Лина',         'o_O',                   '#31ec9f'],
+  ['deadinside',   '!призы',                '#a970ff'],
+  ['Гриша',        'ну что там',             '#53fc18'],
 ];
 
 let MOCK_WHEEL = null, MOCK_WHEEL_TS = 0;   // «Колесо стріма» — налаштування в памʼяті превʼю
@@ -167,6 +167,7 @@ const server = http.createServer((req, res) => {
       });
       return;
     }
+    if (url === '/api/contact') return res.end(JSON.stringify({ url: 'https://t.me/g1bsi', label: 'Telegram' }));   // як у bot.js
     if (url === '/api/raffle/subsonly' && req.method === 'POST') {
       let body = ''; req.on('data', d => body += d);
       req.on('end', () => { try { MOCK_SUBS = JSON.parse(body).on === true; } catch { /* ок */ } res.end(JSON.stringify({ ok: true, on: MOCK_SUBS })); });
@@ -175,7 +176,7 @@ const server = http.createServer((req, res) => {
     if (url === '/api/raffle/state') {
       const parts = MOCK_PLAYERS;   // тіньовий бан: заблоковані лишаються в списку (як у bot.js)
       return res.end(JSON.stringify({
-        joinCmd: '!призи', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
+        joinCmd: '!призы', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
         participants: parts, count: parts.length,
         game: null, winners: [], chatgameWinners: [], blacklist: MOCK_BL,
       }));

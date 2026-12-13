@@ -295,6 +295,18 @@ function getAsset(name) {
   return assetCache.get(name);
 }
 
+// адреса сайту для robots.txt / sitemap.xml (інший домен — змінною SITE_URL на Render)
+const SITE_URL = (process.env.SITE_URL || 'https://kickplay.app').replace(/\/+$/, '');
+// контакт для «хочу доступ»: @нік → Telegram; приймаємо лише https/http/mailto, щоб у сторінку не потрапив javascript:
+const CONTACT = (() => {
+  let v = (process.env.CONTACT ?? '@g1bsi').trim();   // за замовчуванням — Telegram власника; порожня змінна CONTACT ховає контакт
+  if (!v) return null;
+  if (/^@?[A-Za-z0-9_]{4,32}$/.test(v)) v = 'https://t.me/' + v.replace(/^@/, '');
+  if (!/^(https?:\/\/|mailto:)/i.test(v)) { console.log('[CONTACT] не схоже на посилання — ігнорую'); return null; }
+  let label = (process.env.CONTACT_LABEL || '').trim().slice(0, 60);
+  if (!label) { const m = v.match(/t\.me\/([^/?#]+)/i); label = m ? 'Telegram' : v.replace(/^(https?:\/\/|mailto:)/i, '').replace(/\/$/, ''); }
+  return { url: v, label };
+})();
 // Віддає файл із public/. cacheControl: 'no-cache' для HTML, 'immutable' для /assets/*?v=
 function sendAsset(req, res, name, cacheControl) {
   const a = getAsset(name);
@@ -443,6 +455,25 @@ const server = http.createServer((req, res) => {
     sendAsset(req, res, 'play.html', 'no-cache');
     return;
   }
+  // Для пошуковиків (Google / Яндекс): robots.txt і sitemap.xml — публічні, до сесійного гейта.
+  // Індексується лише стартова сторінка, API й сторінки гравців — ні.
+  if (req.url === '/robots.txt') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+    res.end('User-agent: *\nDisallow: /api/\nDisallow: /play\nDisallow: /run\nSitemap: ' + SITE_URL + '/sitemap.xml\n');
+    return;
+  }
+  if (req.url === '/sitemap.xml') {
+    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+    res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + SITE_URL + '/</loc><changefreq>weekly</changefreq></url></urlset>\n');
+    return;
+  }
+  // Контакт власника на стартовій сторінці (щодо доступу): Render → CONTACT = https://t.me/нік або @нік; CONTACT_LABEL — підпис (необовʼязково)
+  if (req.url === '/api/contact') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' });
+    res.end(JSON.stringify(CONTACT || { url: null }));
+    return;
+  }
+
   // «Ледоход» — забіг для всіх глядачів, теж без пароля (вхід — кодом «!1234» у чаті)
   if (MP_ENABLED && (req.url === '/run' || req.url === '/run/' || req.url.startsWith('/run?'))) {
     sendAsset(req, res, 'run.html', 'no-cache');

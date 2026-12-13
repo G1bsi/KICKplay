@@ -81,3 +81,57 @@ button:hover { transform: translateY(-2px); box-shadow: 0 14px 44px rgba(var(--a
 button:active { transform: translateY(0) scale(.98); }
 
 .err { color: var(--danger); font-size: var(--fs-xs); margin-top: 12px; min-height: 16px; text-align: center; font-weight: 600; }
+
+/* картка входу + кнопка Telegram під нею */
+.wrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 24px 16px; }
+.tg-btn[hidden], .tg-btn[hidden] + * { display: none; }
+.tg-ask { display: none; margin-bottom: -8px; color: var(--text); font: 700 13px var(--font-ui); text-align: center; }
+.tg-ask:has(+ .tg-btn:not([hidden])) { display: block; }   /* підпис — лише коли є кнопка */
+.tg-btn {
+  display: inline-flex; align-items: center; gap: 9px; padding: 10px 18px 10px 14px; border-radius: 999px;
+  background: rgba(42,171,238,.12); border: 1px solid rgba(42,171,238,.35); color: #e8f6ff;
+  font: 700 14px var(--font-ui); text-decoration: none; transition: background var(--t-fast), transform var(--t-fast), box-shadow var(--t-fast);
+}
+.tg-btn svg { width: 18px; height: 18px; fill: #2aabee; }
+.tg-btn:hover { background: rgba(42,171,238,.22); transform: translateY(-1px); box-shadow: 0 8px 26px rgba(42,171,238,.25); }
+@media (max-width: 420px) { .box { width: 100%; } }
+@media (max-height: 560px) { body { overflow: auto; align-items: flex-start; } }
+
+/* ── міні-огляд режимів (слайдшоу) ліворуч від входу; на вузьких екранах — під ним ── */
+.wrap { flex-direction: row; align-items: center; gap: 40px; }
+.side { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.tour { width: min(640px, 52vw); }
+.tour-frame {
+  position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-xl); overflow: hidden;
+  border: 1px solid var(--border); background: #08080b; box-shadow: var(--shadow-3);
+}
+.tour-slide { position: absolute; inset: 0; margin: 0; opacity: 0; transition: opacity .6s ease; pointer-events: none; }
+.tour-slide.on { opacity: 1; pointer-events: auto; }
+.tour-slide img { width: 100%; height: 100%; object-fit: cover; display: block; transform: scale(1.04); transition: transform 5s linear; }
+.tour-slide.on img { transform: scale(1); }
+.tour-slide figcaption {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 36px 18px 14px; display: flex; flex-direction: column;
+  background: linear-gradient(transparent, rgba(0,0,0,.82)); text-align: left;
+}
+.tour-slide figcaption b { font-family: var(--font-display); font-size: 17px; font-weight: 800; color: #fff; }
+.tour .tour-nav {
+  position: absolute; top: 50%; width: 38px; height: 38px; padding: 0; margin-top: -19px; border-radius: 50%;
+  background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.18); color: #fff; box-shadow: none;
+  font: 400 24px/1 var(--font-ui); letter-spacing: 0; text-transform: none; opacity: 0; transition: opacity .2s, background .2s;
+}
+.tour .tour-nav.prev { left: 10px; } .tour .tour-nav.next { right: 10px; }
+.tour-frame:hover .tour-nav, .tour .tour-nav:focus-visible { opacity: 1; }
+.tour .tour-nav:hover { transform: none; background: rgba(0,0,0,.7); box-shadow: none; }
+.tour-dots { display: flex; justify-content: center; gap: 7px; margin-top: 12px; }
+.tour .tour-dot {
+  width: 8px; height: 8px; padding: 0; border-radius: 999px; background: rgba(255,255,255,.22); box-shadow: none;
+  transition: width .3s, background .3s;
+}
+.tour .tour-dot:hover { transform: none; box-shadow: none; background: rgba(255,255,255,.45); }
+.tour .tour-dot.on { width: 22px; background: var(--accent); }
+@media (hover: none) { .tour .tour-nav { opacity: .85; } }
+@media (max-width: 900px) {
+  body { overflow: auto; align-items: flex-start; }
+  .wrap { flex-direction: column-reverse; gap: 26px; width: 100%; }
+  .tour { width: min(640px, 100%); }
+}

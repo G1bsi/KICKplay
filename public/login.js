@@ -21,6 +21,15 @@ async function login(pw) {
   }
 }
 
+// Контакт власника щодо доступу (змінна CONTACT на Render); не задано — блок лишається схованим
+fetch('/api/contact').then(r => r.json()).then(c => {
+  if (!c || !c.url) return;
+  const btn = document.getElementById('contact');
+  btn.href = c.url; btn.title = 'Написать по поводу доступа';
+  if (c.label) document.getElementById('contact-link').textContent = c.label;
+  btn.hidden = false;
+}).catch(() => {});
+
 // Автологін при відкритті сторінки
 (async () => {
   const saved = localStorage.getItem('botpw');
