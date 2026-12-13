@@ -231,7 +231,7 @@ body.reg-open .reg-count i { opacity: 1; box-shadow: 0 0 10px var(--accent); ani
 .reg-bar #raffle-cmd:disabled { cursor: default; }
 /* під час реєстрації — зелена рамка й «сканер», що пробігає смугою: бот ловить це слово */
 /* повзунок «Только платные подписчики» під полем слова */
-.reg-subs { display: flex; align-items: center; gap: 9px; margin-top: 10px; cursor: pointer; user-select: none; font: 700 12.5px var(--font-ui, Manrope, sans-serif); color: var(--text-muted, rgba(255,255,255,.6)); }
+.reg-subs { display: flex; align-items: center; gap: 9px; margin-top: 12px; padding-left: 2px; cursor: pointer; user-select: none; font: 700 12.5px var(--font-ui, Manrope, sans-serif); color: var(--text-muted, rgba(255,255,255,.6)); }
 .reg-subs input { position: absolute; opacity: 0; pointer-events: none; }
 .reg-sw { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: rgba(255,255,255,.12); transition: background .2s; }
 .reg-sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .2s; }
@@ -540,6 +540,8 @@ body.reg-open .reg-sub .rs-off { display: none; }
   font: 700 12px/1 var(--font-ui); font-family: var(--font-ui);
   transform: translateY(-4px); transition: opacity .2s, transform .25s var(--ease-spring), height .2s, margin-top .2s;
 }
+/* поки плашки не було жодного разу — порожній рядок не займає місця внизу картки */
+.reg-card #saved-msg:not(.reg-note) { display: none; }
 #saved-msg.reg-note.show { height: 30px; margin-top: 10px; opacity: 1; transform: none; }
 #saved-msg.reg-note i {
   width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto;
