@@ -6,6 +6,7 @@ import http from 'http';
 import crypto from 'crypto';
 import zlib from 'zlib';
 import { createPlayRelay } from './ws-play.js';
+import { createRunRelay } from './ws-run.js';
 import { createGuessBook, normCmd } from './guesses.js';
 const MP_ENABLED = process.env.MP !== '0';   // мультиплеєр фіналу Батл Рояля (фіналісти грають самі); MP=0 — вимкнути
 
@@ -61,6 +62,12 @@ function parseStreamers() {
     botToken: c.botToken || (i === 0 ? process.env.BOT_TOKEN || '' : ''),
   }));
 }
+// «Только подписчики» (повзунок у панелі, T.subsOnly): у розіграш реєструються лише ті, у кого в чаті Kick значок
+// subscriber / founder. Подарована підписка дає той самий значок — чат Kick їх не розрізняє.
+// Повзунок є лише в каналів зі списку SUBS_CHANNELS (за замовчуванням zloyn; інший список — змінною на Render, як WHEEL_CHANNELS).
+const SUBS_CHANNELS = (process.env.SUBS_CHANNELS ?? 'zloyn').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+const subsAllowed = T => SUBS_CHANNELS.includes(String(T.channel || '').toLowerCase());
+const isSubscriber = badges => Array.isArray(badges) && badges.some(b => b && /^(subscriber|founder)$/i.test(String(b.type || '')));
 function newKickState() {
   return { state: 'init', subscribed: false, msgs: 0, lastMsgAt: 0, lastError: '', reconnects: 0, since: Date.now() };
 }
@@ -70,6 +77,7 @@ const TENANTS = parseStreamers().map((c, i) => ({
   // перший стрімер лишається на старому файлі стану (сумісність), решта — на своїх
   stateFile: i === 0 ? STATE_FILE : path.join(STATE_DIR, 'state_' + (c.channel || 'main').replace(/[^\w-]/g, '_') + '.json'),
   players: [], accepting: false, joinCmd: '', game: null, checks: {}, blacklist: [],
+  subsOnly: false,   // повзунок «Только подписчики» в панелі
   savedWinners: [], savedChatgameWinners: [],
   chatClients: [],        // SSE-підключення панелі цього стрімера (живий чат)
   kick: newKickState(),   // стан звʼязку з чатом — лампочка BOT STATUS у панелі
@@ -195,7 +203,7 @@ const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS ?? 'kosteze231').split(/[,;\s
 function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
 function saveState(T) {
   const state = {
-    rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd,
+    rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly,
     savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist,
     wheelConfig: T.wheel || null, wheelTs: T.wheelTs || 0,
     savedAt: new Date().toISOString()
@@ -214,6 +222,7 @@ function loadState(T) {
     T.players   = Array.isArray(state.rafflePlayers) ? state.rafflePlayers : [];
     T.accepting = typeof state.raffleAccepting === 'boolean' ? state.raffleAccepting : false;
     T.joinCmd   = state.raffleJoinCmd || '';
+    T.subsOnly  = state.raffleSubsOnly === true;
     T.savedWinners = Array.isArray(state.savedWinners) ? state.savedWinners : [];
     T.savedChatgameWinners = Array.isArray(state.savedChatgameWinners) ? state.savedChatgameWinners : [];
     T.blacklist = Array.isArray(state.raffleBlacklist) ? state.raffleBlacklist.map(normNick).filter(Boolean) : [];
@@ -434,6 +443,11 @@ const server = http.createServer((req, res) => {
     sendAsset(req, res, 'play.html', 'no-cache');
     return;
   }
+  // «Ледоход» — забіг для всіх глядачів, теж без пароля (вхід — кодом «!1234» у чаті)
+  if (MP_ENABLED && (req.url === '/run' || req.url === '/run/' || req.url.startsWith('/run?'))) {
+    sendAsset(req, res, 'run.html', 'no-cache');
+    return;
+  }
 
   // Публічна перевірка живості — без пароля, щоб її міг смикати пінгер
   // (і щоб із телефона було видно, чи бот узагалі слухає чат)
@@ -567,6 +581,8 @@ const server = http.createServer((req, res) => {
       channel: T.channel || null,
       joinCmd: T.joinCmd,
       accepting: T.accepting,
+      subsOnly: !!T.subsOnly && subsAllowed(T),
+      subsAllowed: subsAllowed(T),
       participants: T.players,
       count: T.players.length,
       game: T.game,
@@ -653,6 +669,20 @@ const server = http.createServer((req, res) => {
         console.log('[РОЗІГРАШ] Слово реєстрації: ' + (T.joinCmd || '(будь-яке повідомлення)'));
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, cmd: T.joinCmd }));
+      } catch { res.writeHead(400); res.end(); }
+    });
+    return;
+  }
+
+  // повзунок «Только подписчики»; панель ще й тримає його в localStorage і повторює після деплою (файл стану на Render зникає)
+  if (req.url === '/api/raffle/subsonly' && req.method === 'POST') {
+    let body = '';
+    req.on('data', d => { body += d; if (body.length > 200) req.destroy(); });
+    req.on('end', () => {
+      try {
+        T.subsOnly = subsAllowed(T) && JSON.parse(body).on === true; saveState(T);
+        console.log(`[РОЗІГРАШ ${T.id}] Только подписчики: ` + (T.subsOnly ? 'ВКЛ' : 'выкл'));
+        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, on: T.subsOnly }));
       } catch { res.writeHead(400); res.end(); }
     });
     return;
@@ -972,6 +1002,13 @@ const playRelay = MP_ENABLED ? createPlayRelay({
   // кімната = канал стрімера: хост — за сесією, гравець — за ?c= у посиланні з чату
   hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T ? T.id : null; },
   playerRoom: (req) => { try { return new URL(req.url, 'http://x').searchParams.get('c') || TENANTS[0].id; } catch { return TENANTS[0].id; } },
+}) : { chatCode: () => false };
+// «Ледоход»: те саме, але в гру пускаємо всіх, крім блеклисту
+const runRelay = MP_ENABLED ? createRunRelay({
+  server,
+  hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T ? T.id : null; },
+  playerRoom: (req) => { try { return new URL(req.url, 'http://x').searchParams.get('c') || TENANTS[0].id; } catch { return TENANTS[0].id; } },
+  isBanned: (room, nick) => { const T = TENANTS.find(t => t.id === room); return !!(T && isBanned(T, nick)); },
 }) : { chatCode: () => false };
 
 // ── Справжня випадковість: random.org (з фолбеком на crypto) ──
@@ -1295,6 +1332,7 @@ async function connect(T) {
     // Привʼязка гравця перестрілки: у повідомленні є 4-значний код зі
     // сторінки гравця → реле привʼязує його сокет до цього ніка
     try { playRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
+    try { runRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
 
     // Прогноз для віджета трекера: «!даст 15000» (чат-ботів не слухаємо)
     try { if (!CHAT_BOTS.has(username.toLowerCase())) T.guesses.note(username, content); } catch (e) { /* не валить чат */ }
@@ -1324,7 +1362,7 @@ async function connect(T) {
     const cmdMatch = !T.joinCmd ? (unameL !== T.channel && !CHAT_BOTS.has(unameL)) : (lower === T.joinCmd
       || lower === '!' + T.joinCmd
       || (T.joinCmd[0] === '!' && lower === T.joinCmd.slice(1)));
-    if (T.accepting && cmdMatch) {
+    if (T.accepting && cmdMatch && (!(T.subsOnly && subsAllowed(T)) || isSubscriber(badges))) {
       if (!T.players.includes(username)) {
       T.players.push(username);
       avatarWant(username);

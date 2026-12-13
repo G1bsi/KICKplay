@@ -15,6 +15,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createPlayRelay } from '../ws-play.js';
+import { createRunRelay } from '../ws-run.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const PORT = parseInt(process.env.PORT) || 4321;
@@ -70,6 +71,7 @@ const MOCK_CHAT = [
 ];
 
 let MOCK_WHEEL = null, MOCK_WHEEL_TS = 0;   // «Колесо стріма» — налаштування в памʼяті превʼю
+let MOCK_SUBS = false;   // повзунок «Только подписчики»
 let MOCK_BL = [];   // блеклист у памʼяті превʼю (як raffleBlacklist у bot.js)
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
@@ -140,7 +142,7 @@ const server = http.createServer((req, res) => {
       req.on('end', () => {
         try {
           const { code, nick } = JSON.parse(body);
-          const ok = playRelay.chatCode('main', String(nick || '').trim(), String(code || ''));
+          const ok = playRelay.chatCode('main', String(nick || '').trim(), String(code || '')) || runRelay.chatCode('main', String(nick || '').trim(), '!' + String(code || ''));
           res.end(JSON.stringify({ ok }));
         } catch { res.end('{"ok":false}'); }
       });
@@ -165,10 +167,15 @@ const server = http.createServer((req, res) => {
       });
       return;
     }
+    if (url === '/api/raffle/subsonly' && req.method === 'POST') {
+      let body = ''; req.on('data', d => body += d);
+      req.on('end', () => { try { MOCK_SUBS = JSON.parse(body).on === true; } catch { /* ок */ } res.end(JSON.stringify({ ok: true, on: MOCK_SUBS })); });
+      return;
+    }
     if (url === '/api/raffle/state') {
       const parts = MOCK_PLAYERS;   // тіньовий бан: заблоковані лишаються в списку (як у bot.js)
       return res.end(JSON.stringify({
-        joinCmd: '!призи', accepting: true,
+        joinCmd: '!призи', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
         participants: parts, count: parts.length,
         game: null, winners: [], chatgameWinners: [], blacklist: MOCK_BL,
       }));
@@ -323,6 +330,7 @@ const server = http.createServer((req, res) => {
   // /play — сторінка гравця (у проді bot.js теж віддає її без сесії)
   const rel  = url === '/' ? 'index.html'
              : url === '/play' ? 'play.html'
+             : url === '/run' ? 'run.html'
              : url.replace(/^\/assets\//, '/');
   const file = path.resolve(ROOT, '.' + (rel.startsWith('/') ? rel : '/' + rel));
   if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end('403'); }
@@ -339,6 +347,7 @@ const server = http.createServer((req, res) => {
 
 // Те саме реле /ws/play, що в bot.js; у моці хост приймається БЕЗ куки
 const playRelay = createPlayRelay({ server, hostRoom: () => 'main', playerRoom: () => 'main' });
+const runRelay = createRunRelay({ server, hostRoom: () => 'main', playerRoom: () => 'main' });
 
 server.listen(PORT, () => {
   console.log('');

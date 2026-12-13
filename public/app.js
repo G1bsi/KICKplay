@@ -275,6 +275,7 @@ async function loadState() {
     cmdInput.value = state.joinCmd || '';
   }
   raffleOpen = state.accepting;
+  syncSubsOnly(state);
 
   document.getElementById('participants-count-title').textContent = state.count;
   renderBotStatus(state);
@@ -373,6 +374,26 @@ function regNote(kind, text) {
   el.style.color = '';
   void el.offsetWidth; el.classList.add('show');
   clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+// ── повзунок «Только платные подписчики» ──
+// Сервер на Render забуває файл стану при кожному деплої, тож вибір стрімера живе ще й у localStorage (окремо для кожного каналу)
+// і повторюється на сервер, якщо там інше значення.
+const subsKey = st => 'kp_subs_only_' + ((st && st.channel) || 'main');
+function syncSubsOnly(st) {
+  const box = document.getElementById('reg-subs'), row = document.getElementById('reg-subs-row'); if (!box || !st) return;
+  if (row) row.style.display = st.subsAllowed ? '' : 'none';   // повзунок — лише для каналів зі SUBS_CHANNELS (zloyn)
+  if (!st.subsAllowed) { box.checked = false; document.body.classList.remove('subs-only'); return; }
+  let want = null; try { const v = localStorage.getItem(subsKey(st)); if (v === '1' || v === '0') want = v === '1'; } catch (e) {}
+  if (want !== null && want !== !!st.subsOnly && !syncSubsOnly.busy) { syncSubsOnly.busy = true; postSubsOnly(want).finally(() => { syncSubsOnly.busy = false; }); }
+  box.checked = want !== null ? want : !!st.subsOnly;
+  document.body.classList.toggle('subs-only', box.checked);
+}
+function postSubsOnly(on) { return fetch('/api/raffle/subsonly', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) }).catch(() => {}); }
+async function setSubsOnly(on) {
+  try { localStorage.setItem(subsKey(state), on ? '1' : '0'); } catch (e) {}
+  document.body.classList.toggle('subs-only', on);
+  await postSubsOnly(on);
 }
 
 async function toggleRegistration() {
@@ -570,6 +591,7 @@ function setGameMode(mode) {
   if (typeof closeDndOverlay === 'function') closeDndOverlay(true);
   if (typeof closeWheelOverlay === 'function') closeWheelOverlay();
   if (typeof closeStakeOverlay === 'function') closeStakeOverlay();
+  if (typeof closeIcerunOverlay === 'function') closeIcerunOverlay();
   phase = 'idle';
 
   gameMode = mode;
@@ -633,6 +655,7 @@ async function startGame() {
   if (gameMode === 'dnd' && typeof startDnd === 'function') return startDnd();
   if (gameMode === 'wheel' && typeof startWheel === 'function') return startWheel();
   if (gameMode === 'stake' && typeof startStake === 'function') return startStake();
+  if (gameMode === 'icerun' && typeof startIcerun === 'function') return startIcerun();
 
   const n = 1;   // Cash Hunt: завжди один переможець
   const res = await fetch('/api/raffle/start', {
@@ -648,6 +671,7 @@ async function startGame() {
 }
 
 async function reroll() {
+  if (gameMode === 'icerun' && typeof startIcerun === 'function') return startIcerun();
   if (gameMode === 'stake' && typeof startStake === 'function') return startStake();
   if (gameMode === 'dnd' && typeof startDnd === 'function') return startDnd();
   if (gameMode === 'race' && typeof startF1Race === 'function') return startRaceGame();
@@ -2603,7 +2627,7 @@ function saveWinnersToServer() {
 function addWinner(name) {
   const seconds = getConfirmSeconds();
   /* «Нищий кейс» (dnd): гравець і так грав на очах — чекати відповіді в чаті не треба */
-  const confirmOn = gameMode !== 'dnd' && gameMode !== 'stake' && document.getElementById('toggle-confirm').checked && seconds > 0; // 0 = времени не надо, ждать не нужно
+  const confirmOn = gameMode !== 'dnd' && gameMode !== 'stake' && gameMode !== 'icerun' && document.getElementById('toggle-confirm').checked && seconds > 0; // 0 = времени не надо, ждать не нужно
   const time = new Date().toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
   const entry = { name, time, status: confirmOn ? 'pending' : 'ok', message: null, at: Date.now(), msgs: [] };
@@ -2615,7 +2639,7 @@ function addWinner(name) {
      або банер з короною на мапі) — загальна поверх неї дублювалась і зайва.
      Решта конвеєра (історія, сервер, чат-анонс, таймер підтвердження) працює як скрізь */
   /* «Нищий кейс» показує власну картку виграшу — загальна заставка з таймером там зайва */
-  if (gameMode !== 'royale' && gameMode !== 'dnd' && gameMode !== 'stake') showAnnounce(name, seconds, confirmOn);
+  if (gameMode !== 'royale' && gameMode !== 'dnd' && gameMode !== 'stake' && gameMode !== 'icerun') showAnnounce(name, seconds, confirmOn);
   // у Батл Роялі загальної картки немає — відповідь переможця показуємо плашкою поверх лобі
   if (gameMode === 'royale' && confirmOn) kpReplyShow(name, null);
   renderRollSource();

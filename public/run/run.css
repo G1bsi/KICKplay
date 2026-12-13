@@ -1,0 +1,67 @@
+/* «Ледоход» — сторінка гравця. Плоско: темні напівпрозорі плашки, один акцент — крижаний блакитний. */
+:root { --ice: #7fe3ff; --ice2: #c9f3ff; --ink: #0b1220; --glass: rgba(10, 18, 34, .72); --line: rgba(255, 255, 255, .12); --ok: #53fc18; --bad: #ff5d6c; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1b2d5c; color: #fff; font: 600 15px/1.35 Manrope, system-ui, sans-serif; user-select: none; -webkit-user-select: none; touch-action: none; }
+#rv { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
+.hidden { display: none !important; }
+.r-spin { display: inline-block; width: 12px; height: 12px; border: 2px solid rgba(255, 255, 255, .25); border-top-color: var(--ice); border-radius: 50%; animation: rspin .8s linear infinite; vertical-align: -1px; }
+@keyframes rspin { to { transform: rotate(360deg); } }
+
+.r-top { position: fixed; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 12px; padding: max(10px, env(safe-area-inset-top)) 14px 10px; pointer-events: none; z-index: 5; }
+.r-brand { display: flex; align-items: center; gap: 8px; font: 900 15px Unbounded, sans-serif; letter-spacing: .02em; text-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.r-badge { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; background: var(--glass); font-size: 17px; }
+.r-name em { font-style: normal; color: var(--ice); }
+.r-who { margin-left: auto; padding: 6px 12px; border-radius: 99px; background: var(--glass); font-weight: 800; font-size: 13px; }
+.r-who i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.r-conn { padding: 6px 12px; border-radius: 99px; background: rgba(255, 93, 108, .85); font-size: 13px; }
+.r-who:not(.hidden) + .r-conn { margin-left: 0; }
+.r-who.hidden + .r-conn { margin-left: auto; }
+
+.r-scr { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(8, 14, 30, .35); z-index: 4; }
+.r-card { width: min(420px, 100%); padding: 26px 24px; border-radius: 22px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-align: center; }
+.r-label { font-size: 12px; text-transform: uppercase; letter-spacing: .14em; color: rgba(255, 255, 255, .6); }
+.r-code { margin: 12px 0 10px; font: 900 54px/1 Unbounded, sans-serif; letter-spacing: .06em; color: var(--ice); user-select: all; -webkit-user-select: all; }
+.r-big { margin: 10px 0; font: 800 22px Unbounded, sans-serif; }
+.r-hint { color: rgba(255, 255, 255, .78); font-weight: 600; }
+.r-hint b { color: #fff; }
+.r-wait { margin-top: 16px; font-size: 13px; color: rgba(255, 255, 255, .6); }
+.r-denied { margin-top: 12px; padding: 10px; border-radius: 12px; background: rgba(255, 93, 108, .18); color: #ffc2c8; }
+.r-dev { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; font-size: 11px; color: rgba(255, 255, 255, .5); }
+.r-dev button { font: 700 12px Manrope; color: #fff; background: rgba(255, 255, 255, .12); border: 0; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+.h-title { position: absolute; top: max(54px, calc(env(safe-area-inset-top) + 46px)); left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 2px 10px rgba(0, 0, 0, .45); transition: opacity .6s; max-width: 92vw; }
+.h-title b { display: block; font: 900 clamp(22px, 4.6vw, 40px) Unbounded, sans-serif; letter-spacing: .02em; }
+.h-title span { display: block; margin-top: 4px; font-size: 14px; font-weight: 700; color: var(--ice2); }
+.h-title.fade { opacity: 0; }
+.h-st { position: absolute; top: max(54px, calc(env(safe-area-inset-top) + 46px)); left: 14px; display: flex; flex-direction: column; gap: 6px; }
+.h-st div { padding: 6px 12px; border-radius: 10px; background: var(--glass); font-weight: 800; font-size: 14px; }
+.h-st em { font-style: normal; color: var(--ice); }
+.h-time { position: absolute; top: max(54px, calc(env(safe-area-inset-top) + 46px)); right: 14px; padding: 6px 12px; border-radius: 10px; background: var(--glass); font: 800 16px Unbounded, sans-serif; }
+.h-time:empty { display: none; }
+.h-count { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); font: 900 min(28vw, 180px)/1 Unbounded, sans-serif; color: #fff; text-shadow: 0 6px 30px rgba(0, 0, 0, .5); }
+.h-count.go { color: var(--ok); }
+.h-count.pop { animation: rpop .6s ease-out; }
+@keyframes rpop { from { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+.h-msg { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); text-align: center; text-shadow: 0 4px 22px rgba(0, 0, 0, .55); }
+.h-msg b { display: block; font: 900 clamp(34px, 8vw, 76px)/1.05 Unbounded, sans-serif; }
+.h-msg span { display: block; margin-top: 8px; font-size: 16px; font-weight: 700; }
+.h-msg.ok b { color: var(--ok); } .h-msg.bad b { color: var(--bad); } .h-msg.win b { color: #ffd24a; }
+.h-msg:empty { display: none; }
+.h-spec { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 99px; background: var(--glass); pointer-events: auto; }
+.h-spec span { min-width: 140px; text-align: center; font-weight: 800; }
+.h-spec button { width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .12); color: #fff; font-size: 15px; cursor: pointer; }
+.h-keys { position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: 14px; font-size: 12px; color: rgba(255, 255, 255, .7); text-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+body.touch .h-keys { display: none; }
+
+#labels { position: fixed; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.lb { position: absolute; left: 0; top: 0; padding: 2px 7px; border-radius: 7px; background: rgba(8, 14, 30, .55); font-size: 12px; font-weight: 800; white-space: nowrap; transform: translate(-50%, -100%); will-change: transform; }
+
+.tc { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+.tc-stick { position: absolute; width: 120px; height: 120px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .28); background: rgba(10, 18, 34, .25); opacity: 0; transform: translate(-50%, -50%); }
+.tc-stick.on { opacity: 1; }
+.tc-stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: rgba(255, 255, 255, .55); }
+.tc-b { position: absolute; pointer-events: auto; border: 2px solid rgba(255, 255, 255, .5); border-radius: 50%; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .5); font: 900 11px Unbounded, sans-serif; letter-spacing: .02em; touch-action: none; }
+.tc-jump { right: max(22px, env(safe-area-inset-right)); bottom: max(26px, env(safe-area-inset-bottom)); width: 92px; height: 92px; background: rgba(20, 120, 170, .7); }
+.tc-slide { right: calc(max(22px, env(safe-area-inset-right)) + 104px); bottom: max(30px, env(safe-area-inset-bottom)); width: 70px; height: 70px; background: rgba(10, 18, 34, .6); }
+.tc-b:active { filter: brightness(1.3); }

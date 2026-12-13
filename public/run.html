@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>KICKPLAY — Ледоход</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2353fc18'/%3E%3Cpath d='M36 8 16 38h12l-4 18 24-32H34l6-16z' fill='%230a0a0c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Unbounded:wght@600;800;900&display=swap">
+<link rel="stylesheet" href="/assets/run/run.css?v=20261211a">
+</head>
+<body>
+<canvas id="rv"></canvas>
+<div id="labels"></div>
+
+<header class="r-top">
+  <div class="r-brand"><span class="r-badge">🐧</span><span class="r-name">ЛЕДО<em>ХОД</em></span></div>
+  <div id="r-who" class="r-who hidden"></div>
+  <div id="r-conn" class="r-conn hidden"><span class="r-spin"></span> соединение…</div>
+</header>
+
+<!-- вхід: код у чат -->
+<main id="scr-code" class="r-scr hidden">
+  <div class="r-card">
+    <div class="r-label">Напиши в чат Kick</div>
+    <div id="r-code" class="r-code">!····</div>
+    <div class="r-hint">Отправь это сообщение <b>со своего аккаунта</b> — так игра узнает твой ник. Играть может любой зритель.</div>
+    <div id="r-denied" class="r-denied hidden"></div>
+    <div class="r-wait"><span class="r-spin"></span> ждём сообщение в чате…</div>
+    <div id="r-dev"></div>
+  </div>
+</main>
+<main id="scr-closed" class="r-scr hidden">
+  <div class="r-card">
+    <div class="r-label">Ледоход</div>
+    <div class="r-big">Игра ещё не открыта</div>
+    <div class="r-hint">Как только стример откроет забег, здесь появится код для входа. Страницу можно не обновлять.</div>
+    <div class="r-wait"><span class="r-spin"></span> ждём стримера…</div>
+  </div>
+</main>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="h-title" class="h-title"><b></b><span></span></div>
+  <div id="h-st" class="h-st"></div>
+  <div id="h-time" class="h-time"></div>
+  <div id="h-count" class="h-count"></div>
+  <div id="h-msg" class="h-msg"></div>
+  <div id="h-spec" class="h-spec hidden"><button type="button" data-d="-1">◀</button><span></span><button type="button" data-d="1">▶</button></div>
+  <div id="h-keys" class="h-keys">WASD — бег · Пробел — прыжок · Shift / ЛКМ — нырок · мышь — камера</div>
+</div>
+
+<!-- керування на телефоні -->
+<div id="tc" class="tc hidden">
+  <div id="tc-stick" class="tc-stick"><i></i></div>
+  <button id="tc-slide" class="tc-b tc-slide" type="button">НЫРОК</button>
+  <button id="tc-jump" class="tc-b tc-jump" type="button">ПРЫЖОК</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="/assets/kpsfx.js?v=20261211c"></script>
+<script src="/assets/run/run-core.js?v=20261211a"></script>
+<script src="/assets/run/run-view.js?v=20261211a"></script>
+<script src="/assets/run/run-net.js?v=20261211a"></script>
+<script src="/assets/run/run-page.js?v=20261211a"></script>
+</body>
+</html>
