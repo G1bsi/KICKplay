@@ -5,7 +5,9 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-if (typeof GAME_MODES !== 'undefined' && !GAME_MODES.find(m => m.id === 'icerun')) GAME_MODES.push({ id: 'icerun', icon: '🐧', label: 'Ледоход' });
+// ПОКИ ПРИХОВАНО НА САЙТІ: плитка режиму є лише на локалці. Щоб відкрити всім — прибрати перевірку IR_LOCAL у наступному рядку.
+const IR_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+if (IR_LOCAL && typeof GAME_MODES !== 'undefined' && !GAME_MODES.find(m => m.id === 'icerun')) GAME_MODES.push({ id: 'icerun', icon: '🐧', label: 'Ледоход' });
 const C = RUN, EV = C.EV, BOT_ID = 10000, DT = 1 / 60;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
