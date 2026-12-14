@@ -72,7 +72,7 @@ const MOCK_CHAT = [
 
 let MOCK_WHEEL = null, MOCK_WHEEL_TS = 0;   // «Колесо стріма» — налаштування в памʼяті превʼю
 let MOCK_SUBS = false;   // повзунок «Только подписчики»
-let MOCK_BL = [];   // блеклист у памʼяті превʼю (як raffleBlacklist у bot.js)
+let MOCK_BL = [], MOCK_BL_REV = 0;   // блеклист у памʼяті превʼю (як raffleBlacklist у bot.js)
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
 
@@ -162,9 +162,12 @@ const server = http.createServer((req, res) => {
       req.on('data', d => body += d);
       req.on('end', () => {
         try {
-          const { list } = JSON.parse(body);
+          const { list, rev } = JSON.parse(body);
+          const r = Math.min(+rev || 0, Date.now() + 60000);   // як у bot.js: старіша копія не перезаписує новішу
+          if (MOCK_BL_REV && r < MOCK_BL_REV) return res.end(JSON.stringify({ ok: false, stale: true, list: MOCK_BL, rev: MOCK_BL_REV }));
           MOCK_BL = [...new Set((list || []).map(n => String(n).trim().replace(/^@+/, '').toLowerCase()).filter(Boolean))];
-          res.end(JSON.stringify({ ok: true, list: MOCK_BL }));
+          MOCK_BL_REV = r || Date.now();
+          res.end(JSON.stringify({ ok: true, list: MOCK_BL, rev: MOCK_BL_REV }));
         } catch { res.end('{"ok":false}'); }
       });
       return;
@@ -180,7 +183,7 @@ const server = http.createServer((req, res) => {
       return res.end(JSON.stringify({
         joinCmd: '!призы', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
         participants: parts, count: parts.length,
-        game: null, winners: [], chatgameWinners: [], blacklist: MOCK_BL,
+        game: null, winners: [], chatgameWinners: [], blacklist: MOCK_BL, blacklistRev: MOCK_BL_REV,
       }));
     }
     if (url === '/api/raffle/check/state') return res.end(JSON.stringify({ checks: {} }));

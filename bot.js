@@ -214,7 +214,7 @@ function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || ''
 function saveState(T) {
   const state = {
     rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000),
-    savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist,
+    savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist, raffleBlacklistRev: T.blacklistRev || 0,
     wheelConfig: T.wheel || null, wheelTs: T.wheelTs || 0,
     savedAt: new Date().toISOString()
   };
@@ -237,6 +237,7 @@ function loadState(T) {
     T.savedWinners = Array.isArray(state.savedWinners) ? state.savedWinners : [];
     T.savedChatgameWinners = Array.isArray(state.savedChatgameWinners) ? state.savedChatgameWinners : [];
     T.blacklist = Array.isArray(state.raffleBlacklist) ? state.raffleBlacklist.map(normNick).filter(Boolean) : [];
+    T.blacklistRev = +state.raffleBlacklistRev || 0;
     T.wheel = state.wheelConfig && typeof state.wheelConfig === 'object' ? state.wheelConfig : null;
     T.wheelTs = +state.wheelTs || 0;
     console.log(`[STATE ${T.id}] Восстановлено: ${T.players.length} участников, ${T.savedWinners.length} победителей, ${T.savedChatgameWinners.length} в чат-режиме`);
@@ -641,7 +642,7 @@ const server = http.createServer((req, res) => {
       game: T.game,
       savedWinners: T.savedWinners,
       savedChatgameWinners: T.savedChatgameWinners,
-      blacklist: T.blacklist,
+      blacklist: T.blacklist, blacklistRev: T.blacklistRev || 0,
       // звʼязок із чатом Kick — щоб «бот не реєструє» було видно одразу в панелі
       kick: {
         ok: T.kick.subscribed,
@@ -806,12 +807,21 @@ const server = http.createServer((req, res) => {
     req.on('data', d => body += d);
     req.on('end', () => {
       try {
-        const { list } = JSON.parse(body);
+        const { list, rev } = JSON.parse(body);
         if (!Array.isArray(list)) { res.writeHead(400); res.end(); return; }
+        // rev — коли список востаннє міняли руками. Старіша копія (друга вкладка/OBS/інший ПК з давнім списком) не перезаписує новішу:
+        // інакше видалені з блеклиста поверталися назад
+        const r = Math.min(+rev || 0, Date.now() + 60000);
+        if (T.blacklistRev && r < T.blacklistRev) {   // і копія без позначки (стара версія панелі, не перезавантажена) — теж
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, stale: true, list: T.blacklist, rev: T.blacklistRev }));
+          return;
+        }
         T.blacklist = [...new Set(list.map(normNick).filter(n => n && n.length <= 40))].slice(0, 5000);
+        T.blacklistRev = r || Date.now();
         saveState(T);
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, list: T.blacklist, count: T.players.length }));
+        res.end(JSON.stringify({ ok: true, list: T.blacklist, rev: T.blacklistRev, count: T.players.length }));
       } catch { res.writeHead(400); res.end(); }
     });
     return;

@@ -14,9 +14,10 @@
   const LEGACY = 'kp_blacklist';
   let KEY = LEGACY;
   const norm = s => String(s || '').trim().replace(/^@+/, '').toLowerCase();
-  let list = [];
+  let list = [], rev = 0;   // rev — час останньої ручної зміни списку (мс); новіша версія перемагає стару між вкладками/ПК
   function loadKey(k) {
     KEY = k;
+    rev = +localStorage.getItem(k + ':rev') || 0;
     try {
       let raw = localStorage.getItem(k);
       if (raw == null && k !== LEGACY && !localStorage.getItem('kp_blacklist_migrated')) { raw = localStorage.getItem(LEGACY); localStorage.setItem('kp_blacklist_migrated', k); }
@@ -26,15 +27,24 @@
   let synced = false, pushing = null, lastSrv = '', tenant = null;
   const ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg>';
 
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { /* приватний режим */ } }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(list)); localStorage.setItem(KEY + ':rev', String(rev)); } catch (e) { /* приватний режим */ } }
   const has = n => list.includes(norm(n));
   const same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
 
   function push() {
-    const body = JSON.stringify({ list });
+    const body = JSON.stringify({ list, rev });
     pushing = fetch('/api/blacklist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
       .then(r => r.ok ? r.json() : null).catch(() => null)
-      .then(j => { pushing = null; if (j && j.ok && typeof loadState === 'function') loadState(); return j; });
+      .then(j => {
+        pushing = null;
+        if (j && Array.isArray(j.list) && j.rev) {
+          // сервер має новіший список (змінили в іншому місці) — беремо його; інакше запам'ятовуємо підтверджену версію
+          if (j.stale) list = j.list.map(norm);
+          rev = j.rev; save(); render();
+        }
+        if (j && typeof loadState === 'function') loadState();
+        return j;
+      });
     return pushing;
   }
 
@@ -43,13 +53,17 @@
     // список саме цього стрімера (до першого стану з сервера не знаємо, хто увійшов)
     if (tenant === null) { tenant = st.tenant || ''; loadKey(tenant ? LEGACY + ':' + tenant : LEGACY); render(); }
     const srv = Array.isArray(st.blacklist) ? st.blacklist.map(norm) : null;   // null — сервер без підтримки блеклиста
+    const srvRev = +st.blacklistRev || 0;
     if (srv && !pushing) {
-      if (!synced) {
-        synced = true;
-        if (!list.length && srv.length) { list = srv.slice(); save(); render(); }
-        else if (!same(list, srv)) push();
-      } else if (!same(list, srv) && lastSrv !== srv.join(',')) push();   // сервер перезапустився (порожній) — повертаємо список
-      lastSrv = srv.join(',');
+      if (same(list, srv)) { if (srvRev > rev) { rev = srvRev; save(); } }
+      else if (srvRev > rev) { list = srv.slice(); rev = srvRev; save(); render(); }   // список змінили в іншій вкладці/на іншому ПК — беремо новіший
+      else if (srvRev < rev || !synced) {
+        // сервер старіший (перезапуск/деплой стер стан) — повертаємо свій. Перший запуск після оновлення (обидва без позначки):
+        // порожня панель бере серверний список, непорожня — свій
+        if (!rev && !list.length && srv.length) { list = srv.slice(); save(); render(); }
+        else push();
+      }
+      synced = true;
     }
     updCount();
   };
@@ -69,10 +83,16 @@
   function add(names) {
     const add = names.map(norm).filter(n => n && n.length <= 40 && !list.includes(n));
     if (!add.length) return [];
-    list = add.concat(list); save(); render(); push();
+    list = add.concat(list); rev = Date.now(); save(); render(); push();
     return add;
   }
-  function remove(n) { n = norm(n); list = list.filter(x => x !== n); save(); render(); push(); }
+  function remove(n) { n = norm(n); list = list.filter(x => x !== n); rev = Date.now(); save(); render(); push(); }
+  function clearAll() {
+    if (!list.length) return;
+    const was = list.slice();
+    list = []; rev = Date.now(); save(); render(); push();
+    note('Блеклист очищен (' + was.length + ')', () => { list = was; rev = Date.now(); save(); render(); push(); });
+  }
 
   // ── UI ──
   let dom = null;
@@ -89,6 +109,7 @@
     m.innerHTML = `
       <div class="bl-card" role="dialog" aria-label="Блеклист">
         <div class="bl-head"><span class="bl-hico">${ICO}</span><h3>Блеклист</h3><span class="count-badge" id="bl-n">0</span><span class="head-spacer"></span>
+          <button class="bl-clear" type="button" title="Убрать всех из блеклиста">Очистить всё</button>
           <button class="bl-x" type="button" title="Закрыть">✕</button></div>
         <form class="bl-add">
           <svg class="bl-lead" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.6"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17 8h5"/></svg>
@@ -103,6 +124,7 @@
     btn.onclick = open;
     m.addEventListener('mousedown', e => { if (e.target === m) close(); });
     m.querySelector('.bl-x').onclick = close;
+    m.querySelector('.bl-clear').onclick = clearAll;
     m.querySelector('form').onsubmit = e => {
       e.preventDefault();
       const added = add(dom.input.value.split(/[\s,;]+/));
@@ -207,6 +229,7 @@
     if (!dom) return;
     dom.count.textContent = list.length; dom.btn.classList.toggle('has', list.length > 0);
     dom.n.textContent = list.length;
+    dom.m.querySelector('.bl-clear').hidden = !list.length;
   }
   function render() {
     if (!dom) return;
