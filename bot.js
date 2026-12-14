@@ -63,8 +63,11 @@ function parseStreamers() {
     botToken: c.botToken || (i === 0 ? process.env.BOT_TOKEN || '' : ''),
     // мультистрім: YouTube-канал стрімера (@нік або id UC…) — його чат теж читаємо (потрібен YOUTUBE_API_KEY)
     youtube: String(c.youtube || '').trim(),
-  }));
+  })).map(c => ({ ...c, youtube: c.youtube || YT_DEFAULTS[c.channel] || '' }));
 }
+// YouTube-канали за замовчуванням (якщо в STREAMERS поле youtube не вписано): канал=@нік через кому. Інший список — змінною YOUTUBE_CHANNELS на Render.
+var YT_DEFAULTS = Object.fromEntries((process.env.YOUTUBE_CHANNELS ?? 'zloyn=@ZLOYnMoney').split(/[,;\s]+/).filter(x => x.includes('='))
+  .map(x => { const [k, v] = x.split('='); return [k.trim().toLowerCase().replace(/^@/, ''), v.trim()]; }));
 // «Только подписчики» (повзунок у панелі, T.subsOnly): у розіграш реєструються лише ті, у кого в чаті Kick значок
 // subscriber / founder. Подарована підписка дає той самий значок — чат Kick їх не розрізняє.
 // Повзунок є лише в каналів зі списку SUBS_CHANNELS (за замовчуванням zloyn; інший список — змінною на Render, як WHEEL_CHANNELS).
