@@ -37,11 +37,33 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
       headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.8', Cookie: 'CONSENT=YES+1; SOCS=CAI' },
       signal: AbortSignal.timeout(15000),
     });
-    if (!r.ok) return null;
-    const html = await r.text();
-    const canon = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/);
-    if (!canon) return null;
-    return /"isLiveNow":true/.test(html) ? canon[1] : null;   // анонс ефіру, що ще не почався, — не ефір
+    const html = r.ok ? await r.text() : '';
+    // сторінка нормальна (є canonical): вона й каже, чи йде ефір. Нема — YouTube не пустив сервер (дата-центрам Render
+    // часто показує перевірку «не бот» або згоду на cookie) → шукаємо через API
+    if (/<link rel="canonical"/.test(html)) {
+      st.via = 'page';
+      const canon = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/);
+      return canon && /"isLiveNow":true/.test(html) ? canon[1] : null;   // анонс ефіру, що ще не почався, — не ефір
+    }
+    st.via = 'api';
+    return findLiveApi();
+  }
+
+  // запасний пошук через API: останні відео з «завантажень» каналу (1 од.) + чи є серед них ефір, що йде (1 од.)
+  let uploads = null;
+  async function findLiveApi() {
+    if (!uploads) {
+      const q = /^UC[\w-]{20,}$/.test(handle) ? { id: handle } : { forHandle: handle.startsWith('@') ? handle : '@' + handle };
+      const c = await api('channels', { part: 'contentDetails', ...q });
+      uploads = c.items?.[0]?.contentDetails?.relatedPlaylists?.uploads || null;
+      if (!uploads) return null;
+    }
+    const pl = await api('playlistItems', { part: 'contentDetails', playlistId: uploads, maxResults: '5' });
+    const ids = (pl.items || []).map(i => i.contentDetails?.videoId).filter(Boolean);
+    if (!ids.length) return null;
+    const v = await api('videos', { part: 'liveStreamingDetails,snippet', id: ids.join(',') });
+    const live = (v.items || []).find(x => x.snippet?.liveBroadcastContent === 'live' && x.liveStreamingDetails?.activeLiveChatId);
+    return live ? live.id : null;
   }
 
   // як часто питати чат (мс): API сам радить мінімум (pollingIntervalMillis), більше — економимо квоту
@@ -53,7 +75,7 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
   // поза набором ефір усе одно перевіряємо раз на хвилину — сторінка /live квоти не їсть; панель показує «эфир идёт» зеленим
   let probedAt = 0;
   async function probe() {
-    if (Date.now() - probedAt < 60000) return;
+    if (Date.now() - probedAt < (st.via === 'api' ? 300000 : 60000)) return;   // через API — раз на 5 хв (квота)
     probedAt = Date.now();
     try { st.live = !!(await findLive()); } catch (e) { /* мережа — спробуємо за хвилину */ }
   }

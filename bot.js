@@ -667,8 +667,9 @@ const server = http.createServer((req, res) => {
         reconnects: T.kick.reconnects,
       },
       // чат YouTube (мультистрім), якщо для стрімера вказано канал
+      // via: як знайшли ефір — page (сторінка каналу) чи api (запасний шлях, коли YouTube не пускає сервер)
       youtube: T.youtube && T.ytOn === false ? { handle: T.youtube, off: true, state: 'off', live: false, msgs: 0, lastMsgAgo: null, error: null }
-        : T.yt ? (s => ({ handle: s.handle, state: s.state, live: s.live, msgs: s.msgs, lastMsgAgo: s.lastMsgAt ? Math.round((Date.now() - s.lastMsgAt) / 1000) : null, error: s.error }))(T.yt.status())
+        : T.yt ? (s => ({ handle: s.handle, via: s.via || null, state: s.state, live: s.live, msgs: s.msgs, lastMsgAgo: s.lastMsgAt ? Math.round((Date.now() - s.lastMsgAt) / 1000) : null, error: s.error }))(T.yt.status())
         : T.youtube ? { handle: T.youtube, state: 'error', live: false, msgs: 0, lastMsgAgo: null, error: 'на Render не задан YOUTUBE_API_KEY' } : null,
       twitch: T.tw ? T.tw.status() : { channel: T.twitch || '', state: 'off', msgs: 0, lastMsgAgo: null, error: null },
     }));
