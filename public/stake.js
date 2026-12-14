@@ -15,9 +15,11 @@
    Звуки — готові згенеровані файли через KPS.play (kpsfx.js).
    ══════════════════════════════════════════════════════════════ */
 (function () {
-  // ПОКИ ПРИХОВАНО НА САЙТІ: плитка режиму є лише на локалці. Щоб відкрити всім — прибрати перевірку SK_LOCAL у наступному рядку.
+  // На сайті плитка є лише в каналів зі списку STAKE_CHANNELS (сервер присилає stakeAllowed → kpStakeAllow); на локалці — завжди.
   const SK_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-  if (SK_LOCAL && typeof GAME_MODES !== 'undefined' && !GAME_MODES.find(m => m.id === 'stake')) GAME_MODES.push({ id: 'stake', icon: '🎡', label: 'Крейзи' });
+  const skAddTile = () => { if (typeof GAME_MODES === 'undefined' || GAME_MODES.find(m => m.id === 'stake')) return false; GAME_MODES.push({ id: 'stake', icon: '🎡', label: 'Крейзи' }); return true; };
+  if (SK_LOCAL) skAddTile();
+  window.kpStakeAllow = () => { if (skAddTile() && window.kpBuildModeTiles) window.kpBuildModeTiles(); };
 
   const $ = id => document.getElementById(id);
   const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -34,7 +36,7 @@
   const FIELDS = [
     { k: 'x2',    name: 'x2',         sub: 'ставка × 2',  top: 'x2',        col: '#12c268', col2: '#0aa890', share: '40%' },
     { k: 'tower', name: 'Башня',      sub: 'бонус',       top: 'x0 … x20',    col: '#8650ff', col2: '#8650ff', share: '20%' },
-    { k: 'dice',  name: 'Кубики',     sub: 'бонус',       top: 'x0 … x12',  col: '#ff8414', col2: '#ff8414', share: '20%' },
+    { k: 'dice',  name: 'Кубики',     sub: 'бонус',       top: 'x0 … x15',  col: '#ff8414', col2: '#ff8414', share: '20%' },
     { k: 'cards', name: 'Выше-ниже',  sub: 'бонус',       top: 'x0 … x10',    col: '#1f9dff', col2: '#1f9dff', share: '20%' },
   ];
   const F = Object.fromEntries(FIELDS.map(f => [f.k, f]));
@@ -96,15 +98,15 @@
     const o = document.createElement('div'); o.id = 'stake-overlay'; o.className = 'sk-overlay';
     o.innerHTML =
       '<canvas class="sk-canvas" id="sk-canvas"></canvas>' +
-      '<button class="sk-close" type="button" onclick="closeStakeOverlay()" aria-label="Закрыть">✕</button>' +
-      '<button class="sk-close sk-gear" id="sk-gear" type="button" aria-label="Шансы колеса" title="Шансы колеса">⚙</button>' +
+      '<button class="sk-close" type="button" onclick="closeStakeOverlay()" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
+      '<button class="sk-close sk-gear" id="sk-gear" type="button" aria-label="Шансы колеса" title="Шансы колеса"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>' +
       '<div class="sk-odds" id="sk-odds"></div>' +
       '<div class="sk-top">' +
         '<div class="sk-who"><div class="sk-av" id="sk-av"></div><div><div class="sk-who-k">Играет</div><div class="sk-who-n" id="sk-who-n"></div><div class="kp-winfo" id="sk-winfo"></div></div></div>' +
         '<div class="sk-chat" id="sk-chat"></div>' +
       '</div>' +
       '<div class="sk-bank"><label>Банк<input id="sk-bank-in" type="number" min="100" step="100" inputmode="numeric"></label><i></i><span>Осталось разложить</span><b id="sk-left">0</b></div>' +
-      '<div class="sk-bar"><div class="sk-say" id="sk-say"></div><div class="sk-tools" id="sk-tools"></div><div class="sk-ctrl" id="sk-ctrl"></div></div>' +
+      '<div class="sk-bar"><div class="sk-tools" id="sk-tools"></div><div class="sk-ctrl" id="sk-ctrl"></div></div>' +
       '<div class="sk-info" id="sk-info"><span id="sk-info-t"></span><b id="sk-info-v"></b></div>' +
       '<div class="sk-fade" id="sk-fade"></div>' +
       '<div class="sk-result" id="sk-result"><div class="sk-result-card"><div class="sk-result-k" id="sk-result-k"></div><div class="sk-result-v" id="sk-result-v"></div><div class="sk-result-s" id="sk-result-s"></div><div class="sk-result-b" id="sk-result-b"></div></div></div>';
@@ -123,7 +125,7 @@
       '</div>';
     document.body.appendChild(m);
   }
-  const say = t => { const e = $('sk-say'); if (e) e.innerHTML = t || ''; };
+  const say = () => {};   // текстові підказки внизу прибрано на прохання стрімера — результат видно вгорі (sk-info) і на підсумковій картці
   const setCtrl = h => { const e = $('sk-ctrl'); if (e) e.innerHTML = h || ''; };
 
   // ══ 3D-сцена ══
@@ -131,56 +133,93 @@
   const DESK = { y: 2.0, z: 6.1, tilt: Math.PI / 2 - 0.12 };   // білети висять у повітрі лицем до камери (стола немає)
   const TK = { w: 2.15, h: 1.3, gap: 0.2 };         // розмір білета
 
+  // пластина із заокругленими кутами (карти, білети); групи матеріалів: 0 — торець, 4 — лице (+z), 5 — зворот (−z)
+  function roundSlab(w, h, r, d) {
+    const sh = new THREE.Shape(); sh.moveTo(-w / 2 + r, -h / 2); sh.lineTo(w / 2 - r, -h / 2); sh.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r); sh.lineTo(w / 2, h / 2 - r); sh.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2);
+    sh.lineTo(-w / 2 + r, h / 2); sh.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); sh.lineTo(-w / 2, -h / 2 + r); sh.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 8 }); g.translate(0, 0, -d / 2);
+    const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, n = pos.count;
+    for (let k = 0; k < n; k++) { const nz = nor.getZ(k); if (Math.abs(nz) > 0.5) uv.setXY(k, (nz > 0 ? pos.getX(k) + w / 2 : w / 2 - pos.getX(k)) / w, (pos.getY(k) + h / 2) / h); }
+    g.clearGroups(); let cur = -1, st = 0;
+    for (let k = 0; k < n; k += 3) { const nz = nor.getZ(k), mi = nz > 0.5 ? 4 : nz < -0.5 ? 5 : 0; if (mi !== cur) { if (cur >= 0) g.addGroup(st, k - st, cur); cur = mi; st = k; } }
+    g.addGroup(st, n - st, cur); return g;
+  }
   function canvasTex(w, h) {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
     return { c, x: c.getContext('2d'), t };
   }
   // лице колеса: без написів — лише кольори білетів, золоті перегородки й кільця; hit — індекс сектора, що випав (решта тьмяніє)
+  const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), f = v => Math.max(0, Math.min(255, Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)))); return 'rgb(' + f(n >> 16) + ',' + f(n >> 8 & 255) + ',' + f(n & 255) + ')'; };
+  // значок поля на секторі (білий, вістрям до обода): x2 — напис, Башня — вежа, Кубики — кубик, Выше-ниже — дві карти
+  function fieldIcon(x, k, s) {
+    x.fillStyle = '#fff'; x.strokeStyle = '#fff'; x.lineJoin = 'round';
+    if (k === 'x2') {   // напис підганяємо під ширину значка, щоб не вилазив за сектор
+      let fs = Math.round(s * 0.8); x.font = '900 ' + fs + 'px ' + FONT; const w = x.measureText('x2').width; if (w > s * 0.8) { fs = Math.floor(fs * s * 0.8 / w); x.font = '900 ' + fs + 'px ' + FONT; }
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('x2', 0, s * 0.04); return;
+    }
+    if (k === 'tower') {
+      x.fillRect(-s * 0.26, -s * 0.12, s * 0.52, s * 0.6);
+      x.beginPath(); x.moveTo(-s * 0.36, -s * 0.1); x.lineTo(0, -s * 0.5); x.lineTo(s * 0.36, -s * 0.1); x.closePath(); x.fill();
+      x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(-s * 0.08, s * 0.2, s * 0.16, s * 0.28); x.fillRect(-s * 0.16, -s * 0.02, s * 0.1, s * 0.12); x.fillRect(s * 0.06, -s * 0.02, s * 0.1, s * 0.12); return;
+    }
+    if (k === 'dice') {
+      rrect(x, -s * 0.4, -s * 0.4, s * 0.8, s * 0.8, s * 0.16); x.fill(); x.fillStyle = 'rgba(0,0,0,.55)';
+      for (const [a, b] of [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]]) { x.beginPath(); x.arc(a * s * 0.2, b * s * 0.2, s * 0.075, 0, 7); x.fill(); } return;
+    }
+    x.save(); x.rotate(-0.22); rrect(x, -s * 0.38, -s * 0.36, s * 0.46, s * 0.66, s * 0.07); x.globalAlpha = 0.6; x.fill(); x.restore();
+    x.save(); x.rotate(0.18); rrect(x, -s * 0.12, -s * 0.38, s * 0.46, s * 0.66, s * 0.07); x.fill(); x.restore();
+  }
+  // лице колеса: сектори з глибоким градієнтом (світліше біля обода), значок поля біля обода, золоті перегородки й кільця; hit — сектор, що випав (решта тьмяніє)
   function drawFace(hit) {
     const { c, x, t } = R.face, N = c.width, C = N / 2, da = Math.PI * 2 / SEG, r1 = C * 0.965, r0 = C * 0.27;
     x.clearRect(0, 0, N, N);
-    x.fillStyle = '#f2c04a'; x.beginPath(); x.arc(C, C, C, 0, 7); x.fill();
+    x.fillStyle = '#1a0a10'; x.beginPath(); x.arc(C, C, C, 0, 7); x.fill();
     for (let i = 0; i < SEG; i++) {
-      const f = F[WHEEL[i]], a0 = i * da - Math.PI / 2 + 0.011, a1 = (i + 1) * da - Math.PI / 2 - 0.011, dim = hit != null && hit !== i;
-      const seg = (ra, rb) => { x.beginPath(); x.arc(C, C, ra, a0, a1); x.arc(C, C, rb, a1, a0, true); x.closePath(); x.fill(); };
-      x.fillStyle = '#2a0810'; seg(r1, r0);
-      x.globalAlpha = dim ? 0.2 : 1;
-      x.fillStyle = f.k === 'x2' && (i % 5 === 2) ? f.col2 : f.col; seg(r1, r0);
-      x.fillStyle = 'rgba(255,255,255,.3)'; seg(r1, r1 * 0.9);                 // світле «віконце» біля обода
-      x.fillStyle = 'rgba(0,0,0,.14)'; seg(r0 * 1.5, r0);                      // затемнення до центру
+      const f = F[WHEEL[i]], col = f.k === 'x2' && (i % 5 === 2) ? f.col2 : f.col, a0 = i * da - Math.PI / 2, a1 = (i + 1) * da - Math.PI / 2, dim = hit != null && hit !== i;
+      x.globalAlpha = dim ? 0.22 : 1;
+      const g = x.createRadialGradient(C, C, r0, C, C, r1);
+      g.addColorStop(0, shade(col, -0.55)); g.addColorStop(0.55, shade(col, -0.12)); g.addColorStop(0.9, col); g.addColorStop(1, shade(col, 0.25));
+      x.fillStyle = g; x.beginPath(); x.arc(C, C, r1, a0, a1); x.arc(C, C, r0, a1, a0, true); x.closePath(); x.fill();
+      // м'який відблиск по лівому краю сектора — сектори виглядають опуклими
+      x.fillStyle = 'rgba(255,255,255,.10)'; x.beginPath(); x.arc(C, C, r1, a0, a0 + da * 0.35); x.arc(C, C, r0, a0 + da * 0.35, a0, true); x.closePath(); x.fill();
+      const am = (a0 + a1) / 2, ri = r1 * 0.8, sz = Math.min(2 * Math.PI * ri / SEG * 0.62, N * 0.07);
+      x.save(); x.translate(C + Math.cos(am) * ri, C + Math.sin(am) * ri); x.rotate(am + Math.PI / 2);
+      x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = sz * 0.12; x.shadowOffsetY = sz * 0.04; fieldIcon(x, f.k, sz); x.restore();
       x.globalAlpha = 1;
     }
-    x.strokeStyle = '#f2c04a'; x.lineWidth = N * 0.006; x.beginPath(); x.arc(C, C, r1 * 0.9, 0, 7); x.stroke();
+    x.strokeStyle = '#e8b54a'; x.lineCap = 'butt';
+    for (let i = 0; i < SEG; i++) { const a = i * da - Math.PI / 2; x.lineWidth = N * 0.006; x.beginPath(); x.moveTo(C + Math.cos(a) * r0, C + Math.sin(a) * r0); x.lineTo(C + Math.cos(a) * r1, C + Math.sin(a) * r1); x.stroke(); }
+    x.lineWidth = N * 0.008; x.beginPath(); x.arc(C, C, r1, 0, 7); x.stroke();
+    x.lineWidth = N * 0.005; x.beginPath(); x.arc(C, C, r1 * 0.66, 0, 7); x.stroke();
+    x.lineWidth = N * 0.008; x.beginPath(); x.arc(C, C, r0, 0, 7); x.stroke();
     t.needsUpdate = true;
   }
-  // білет: корінець із сумою ставки зліва від перфорації, назва поля й шанс — справа
+  // білет — опукла плашка кольору поля: великий значок як на колесі, під ним назва; угорі зліва — шанс у %, поруч сума ставки золотим бейджем (лише коли ставка є)
   function drawTicket(tk) {
     const { c, x, t } = tk.tex, W = c.width, H = c.height, f = tk.f, bet = S ? S.bets[f.k] : 0;
-    const miss = !!(S && S.hit && S.hit !== f.k);
-    x.clearRect(0, 0, W, H);
-    const r = 34, cut = W * 0.36, notch = 30;
-    x.beginPath();
-    x.moveTo(r, 0); x.lineTo(cut - notch, 0); x.arc(cut, 0, notch, Math.PI, 0, true); x.lineTo(W - r, 0); x.quadraticCurveTo(W, 0, W, r);
-    x.lineTo(W, H - r); x.quadraticCurveTo(W, H, W - r, H); x.lineTo(cut + notch, H); x.arc(cut, H, notch, 0, Math.PI, true); x.lineTo(r, H);
-    x.quadraticCurveTo(0, H, 0, H - r); x.lineTo(0, r); x.quadraticCurveTo(0, 0, r, 0); x.closePath();
-    x.save(); x.clip();
-    x.fillStyle = miss ? '#3a3a48' : f.col; x.fillRect(0, 0, W, H);
-    x.fillStyle = 'rgba(255,255,255,.16)'; x.fillRect(cut, 0, W - cut, H * 0.2);
-    x.fillStyle = miss ? '#2c2c38' : '#efe6cf'; x.fillRect(0, 0, cut, H);
+    const miss = !!(S && S.hit && S.hit !== f.k), col = miss ? '#3a3a48' : f.col;
+    x.save();
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, shade(col, 0.22)); g.addColorStop(0.5, col); g.addColorStop(1, shade(col, -0.3));
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 6; rrect(x, 18, 18, W - 36, H - 36, 40); x.stroke();
+    x.globalAlpha = miss ? 0.45 : 1;
+    x.save(); x.translate(W / 2, H * 0.37); x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 14; x.shadowOffsetY = 6; fieldIcon(x, f.k, H * 0.46); x.restore();
+    const cap = f.k === 'x2' ? 'СТАВКА × 2' : f.name.toUpperCase();
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
+    let fs = 96; x.font = '900 ' + fs + 'px ' + FONT; const w = x.measureText(cap).width; if (w > W * 0.86) { fs = Math.floor(fs * W * 0.86 / w); x.font = '900 ' + fs + 'px ' + FONT; }
+    x.lineJoin = 'round'; x.lineWidth = fs * 0.16; x.strokeStyle = 'rgba(0,0,0,.35)'; x.strokeText(cap, W / 2, H * 0.8); x.fillText(cap, W / 2, H * 0.8);
+    x.globalAlpha = 1;
+    // шанс — у лівому верхньому куті
+    x.font = '900 72px ' + FONT; const pw = x.measureText(f.share).width + 56;
+    x.fillStyle = 'rgba(8,8,16,.5)'; rrect(x, 40, 40, pw, 100, 50); x.fill(); x.fillStyle = '#fff'; x.fillText(f.share, 40 + pw / 2, 93);
+    if (bet) {   // ставка — золотий бейдж поруч із шансом (правий верхній кут зайнятий фішками)
+      const bt = fmt(bet); x.font = '900 72px ' + FONT; const bw = x.measureText(bt).width + 56, bx = 40 + pw + 16;
+      x.fillStyle = '#ffd25a'; rrect(x, bx, 40, bw, 100, 50); x.fill(); x.fillStyle = '#2a1a00'; x.fillText(bt, bx + bw / 2, 93);
+    }
     x.restore();
-    x.strokeStyle = 'rgba(12,12,20,.55)'; x.lineWidth = 6; x.setLineDash([14, 16]);
-    x.beginPath(); x.moveTo(cut, notch + 12); x.lineTo(cut, H - notch - 12); x.stroke(); x.setLineDash([]);
-    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = miss ? '#8a8aa0' : '#0c0c14';
-    x.font = '800 30px ' + FONT; x.fillText('СТАВКА', cut / 2, H * 0.2);
-    const bt = bet ? fmt(bet) : '—';
-    x.font = '800 ' + (bt.length > 5 ? 58 : bt.length > 3 ? 72 : 92) + 'px ' + FONT; x.fillText(bt, cut / 2, H * 0.55);
-    x.font = '700 26px ' + FONT; x.fillText('шанс ' + f.share, cut / 2, H * 0.86);
-    const mx = cut + (W - cut) / 2;
-    x.font = '800 ' + (f.name.length > 7 ? 68 : f.k === 'x2' ? 150 : 92) + 'px ' + FONT; x.fillText(f.name.toUpperCase(), mx, H * (f.k === 'x2' ? 0.5 : 0.46));
-    x.font = '700 32px ' + FONT;
-    x.fillText(f.k === 'x2' ? f.sub : f.sub + ' · ' + f.top, mx, H * (f.k === 'x2' ? 0.86 : 0.78));
     t.needsUpdate = true;
+    if (tk.side) tk.side.color.set(shade(col, -0.45));
   }
   // стопка фішок біля білета: одна фішка — 1/20 банку (щонайменше одна, якщо ставка є)
   function setChips(tk) {
@@ -204,8 +243,18 @@
       const pan = (c, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c })); m.position.set(x, y, z); es.add(m); };
       pan('#fff2d6', 0, 6, 0, 9, 0.2, 9); pan('#ffb060', -7, 1, 0, 0.2, 5, 9); pan('#ff6a7a', 7, 1, 0, 0.2, 5, 9); pan('#ffe2a0', 0, 1, 7, 9, 5, 0.2); pan('#5a2a18', 0, -5, 0, 12, 0.2, 12);
       const pm = new THREE.PMREMGenerator(renderer); R.env = pm.fromScene(es, 0.04).texture; pm.dispose(); }   // лише для металу й лаку — не для всієї сцени, інакше все вицвітає
-    const gold = new THREE.MeshStandardMaterial({ color: '#e0a830', roughness: 0.3, metalness: 1, envMap: R.env, envMapIntensity: 0.9 });
-    const red = new THREE.MeshStandardMaterial({ color: '#8c0f1a', roughness: 0.35, metalness: 0.2, envMap: R.env, envMapIntensity: 0.35 });
+    // PBR-текстури з Poly Haven (CC0): паркет, оксамит, шкіра; відбиття для металу — студійна HDRI (public/img/stake)
+    const TL = new THREE.TextureLoader(), texC = {};
+    const ptex = (f, rep, srgb) => { const k = f + rep; if (texC[k]) return texC[k]; const t = TL.load('/assets/img/stake/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 8; if (srgb) t.encoding = THREE.sRGBEncoding; return (texC[k] = t); };
+    R.ptex = ptex;
+    R.wood = rep => ({ map: ptex('wood_col.jpg', rep, true), normalMap: ptex('wood_nor.jpg', rep), roughnessMap: ptex('wood_rough.jpg', rep) });   // лакований дерев'яний набір (Башня)
+    const gold = new THREE.MeshStandardMaterial({ color: '#e8b040', roughnessMap: ptex('metal_rough.jpg', 1), roughness: 0.5, metalness: 1, envMap: R.env, envMapIntensity: 1.1 });
+    const red = new THREE.MeshStandardMaterial({ color: '#e06070', map: ptex('leather_col.jpg', 2, true), normalMap: ptex('leather_nor.jpg', 2), roughnessMap: ptex('leather_rough.jpg', 2), roughness: 0.75, metalness: 0.05, envMap: R.env, envMapIntensity: 0.5 });
+    TL.load('/assets/img/stake/env_studio.jpg', t => {   // справжня студія замість саморобної «кімнати» — золото й лак виблискують реалістично
+      t.mapping = THREE.EquirectangularReflectionMapping; t.encoding = THREE.sRGBEncoding;
+      const pm = new THREE.PMREMGenerator(renderer), env = pm.fromEquirectangular(t).texture; pm.dispose(); t.dispose();
+      R.env = env; scene.traverse(o => { const ms = o.material ? [].concat(o.material) : []; for (const m of ms) if (m.envMap) { m.envMap = env; m.needsUpdate = true; } });
+    });
     const dark = red, chrome = gold;
     R.mats = { gold, red };
     const main = new THREE.Group(); scene.add(main); R.main = main;
@@ -222,34 +271,57 @@
     const spot = new THREE.SpotLight('#fff4e0', 0.45, 40, 0.5, 0.7, 1); spot.position.set(0, 12, 15); spot.target.position.set(0, 3.6, 0); scene.add(spot); scene.add(spot.target);
 
     // підлога й сцена
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshStandardMaterial({ color: '#2a110b', roughness: 0.4, metalness: 0.3 }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshStandardMaterial({ color: '#6a4636', map: ptex('floor_col.jpg', 16, true), normalMap: ptex('floor_nor.jpg', 16), roughnessMap: ptex('floor_rough.jpg', 16), roughness: 0.9, metalness: 0.1, envMap: R.env, envMapIntensity: 0.25 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-    const stage = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.5, 0.22, 72), new THREE.MeshStandardMaterial({ color: '#500c14', roughness: 0.4, metalness: 0.25 }));
+    // поле сцени — власний килим: бордо з золотими «віялами» ар-деко по колах і зіркою-розою в центрі
+    const rug = canvasTex(2048, 2048); { const x = rug.x, N = 2048, C = N / 2;
+      x.fillStyle = '#5e1424'; x.fillRect(0, 0, N, N);
+      const ring = (r, wdt, col) => { x.strokeStyle = col; x.lineWidth = wdt; x.beginPath(); x.arc(C, C, r, 0, 7); x.stroke(); };
+      for (const [r0, r1, n] of [[330, 560, 24], [620, 860, 36]]) {      // пояси з віялами
+        for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, cx = C + Math.cos(a) * r0, cy = C + Math.sin(a) * r0;
+          x.save(); x.translate(cx, cy); x.rotate(a + Math.PI / 2);
+          x.fillStyle = k % 2 ? '#74192c' : '#6a1628'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, r1 - r0, -Math.PI / 2 - Math.PI / n * 1.6, -Math.PI / 2 + Math.PI / n * 1.6); x.closePath(); x.fill();
+          x.strokeStyle = 'rgba(232,184,90,.55)'; x.lineWidth = 4;
+          for (let q = 1; q <= 3; q++) { x.beginPath(); x.arc(0, 0, (r1 - r0) * q / 3.2, -Math.PI / 2 - Math.PI / n * 1.4, -Math.PI / 2 + Math.PI / n * 1.4); x.stroke(); }
+          x.restore(); }
+        ring(r0, 10, '#d9a64a'); ring(r1, 6, 'rgba(217,166,74,.7)');
+      }
+      ring(960, 18, '#d9a64a'); ring(990, 6, 'rgba(217,166,74,.7)');
+      x.fillStyle = '#d9a64a'; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, rr = k % 2 ? 150 : 270;   // роза
+        x.beginPath(); x.moveTo(C, C); x.lineTo(C + Math.cos(a - 0.12) * 60, C + Math.sin(a - 0.12) * 60); x.lineTo(C + Math.cos(a) * rr, C + Math.sin(a) * rr); x.lineTo(C + Math.cos(a + 0.12) * 60, C + Math.sin(a + 0.12) * 60); x.closePath(); x.fill(); }
+      ring(300, 8, '#d9a64a'); }
+    rug.t.anisotropy = 16;
+    const stage = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.5, 0.22, 96), [
+      new THREE.MeshStandardMaterial({ color: '#4a1020', roughness: 0.6 }),
+      new THREE.MeshStandardMaterial({ map: rug.t, normalMap: ptex('velvet_nor.jpg', 10), normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.92, metalness: 0 }),
+      new THREE.MeshStandardMaterial({ color: '#4a1020' })]);
     stage.position.set(0, 0.11, 0.6); stage.receiveShadow = true; scene.add(stage);
     const srim = new THREE.Mesh(new THREE.TorusGeometry(7.35, 0.1, 10, 96), gold); srim.rotation.x = Math.PI / 2; srim.position.set(0, 0.2, 0.6); scene.add(srim);
-    // задник: арки, що йдуть углиб «тунелем», червоні й зелені навперемін, по краю кожної — золотий кант і ряд лампочок
-    const wall = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 30, 48, 1, true), new THREE.MeshStandardMaterial({ color: '#30060e', roughness: 0.9, side: THREE.BackSide }));
+    // задник: темна шоу-сцена — оксамитова завіса зі складками, за колесом золотий ореол із лампочками.
+    //    Кожна гра має свою тему: колір завіси; ореол — лише на колесі (див. THEMES / applyTheme)
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 30, 48, 1, true), new THREE.MeshStandardMaterial({ color: '#0b090e', roughness: 0.9, side: THREE.BackSide }));
     wall.position.set(0, 12, 2); scene.add(wall);
-    const ARCH = [[11.2, 17, '#7a0818'], [8.7, 11.4, '#065c38'], [6.5, 8.9, '#8a0a1e'], [4.6, 6.7, '#054a2e']], lamps = [];
-    ARCH.forEach((A, i) => {
-      const z = -1.4 - i * 1.5, cy = 1.2;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(A[0], A[1], 72, 1, 0, Math.PI), new THREE.MeshStandardMaterial({ color: A[2], roughness: 0.75, metalness: 0.05 }));
-      ring.position.set(0, cy, z); ring.receiveShadow = true; scene.add(ring);
-      for (const sg of [-1, 1]) { const leg = new THREE.Mesh(new THREE.PlaneGeometry(A[1] - A[0], cy), ring.material); leg.position.set(sg * (A[0] + A[1]) / 2, cy / 2, z); scene.add(leg); }   // ніжки арки до підлоги
-      const edge = new THREE.Mesh(new THREE.TorusGeometry(A[0], 0.11, 10, 72, Math.PI), gold); edge.position.set(0, cy, z + 0.02); scene.add(edge);
-      const n = Math.round(Math.PI * (A[0] + 0.45) / 0.62);
-      for (let k = 0; k <= n; k++) { const a = Math.PI * k / n; lamps.push([Math.cos(a) * (A[0] + 0.45), cy + Math.sin(a) * (A[0] + 0.45), z + 0.06]); }
-    });
-    const back = new THREE.Mesh(new THREE.CircleGeometry(4.8, 64), new THREE.MeshStandardMaterial({ color: '#2a0a36', roughness: 0.8 })); back.position.set(0, 1.2, -7.6); scene.add(back);
+    const curG = new THREE.PlaneGeometry(40, 20, 400, 1), cp = curG.attributes.position;
+    for (let k = 0; k < cp.count; k++) { const x = cp.getX(k); cp.setZ(k, 0.38 * Math.sin(x * 2.1) + 0.16 * Math.sin(x * 5.3 + 1.3) + 0.08 * Math.sin(x * 11.7)); }   // складки
+    curG.computeVertexNormals();
+    const curtainM = new THREE.MeshStandardMaterial({ color: '#5a0f1c', map: ptex('velvet_col.jpg', 6, true), normalMap: ptex('velvet_nor.jpg', 6), roughness: 0.85, metalness: 0 });
+    const curtain = new THREE.Mesh(curG, curtainM); curtain.position.set(0, 10, -4.4); curtain.receiveShadow = true; scene.add(curtain);
+    const halo = new THREE.Group(); scene.add(halo);
+    const lamps = [], HALO = { r: 6.3, y: WY, z: -1.2 };
+    const haloDisc = new THREE.Mesh(new THREE.RingGeometry(HALO.r - 0.9, HALO.r, 96), new THREE.MeshStandardMaterial({ color: '#120d16', roughness: 0.35, metalness: 0.4, envMap: R.env, envMapIntensity: 0.5 }));
+    haloDisc.position.set(0, HALO.y, HALO.z); halo.add(haloDisc);
+    for (const [r, t] of [[HALO.r, 0.16], [HALO.r - 0.9, 0.09]]) { const tr = new THREE.Mesh(new THREE.TorusGeometry(r, t, 12, 120), gold); tr.position.set(0, HALO.y, HALO.z + 0.05); tr.castShadow = true; halo.add(tr); }
+    { const n = 56; for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, rr = HALO.r - 0.45; lamps.push([Math.cos(a) * rr, HALO.y + Math.sin(a) * rr, HALO.z + 0.08]); } }
+    R.theme = { curtainM, halo };
     const lampM = new THREE.InstancedMesh(new THREE.SphereGeometry(0.085, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.3, 1.8, 0.95) }), lamps.length), mt = new THREE.Matrix4();   // колір яскравіший за 1.0 — світиться в bloom
-    lamps.forEach((l, i) => { mt.makeTranslation(l[0], l[1], l[2]); lampM.setMatrixAt(i, mt); }); scene.add(lampM);
+    lamps.forEach((l, i) => { mt.makeTranslation(l[0], l[1], l[2]); lampM.setMatrixAt(i, mt); }); halo.add(lampM);
 
     // стійка колеса
     const add = (geo, mat, x, y, z, sh) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (sh) m.castShadow = true; main.add(m); return m; };
     add(new THREE.BoxGeometry(0.9, WY + 0.4, 0.5), red, 0, (WY + 0.4) / 2, -0.55, true);
     add(new THREE.BoxGeometry(4.2, 0.3, 1.9), gold, 0, 0.36, -0.4, true).receiveShadow = true;
     add(new THREE.BoxGeometry(0.5, WR + 1.2, 0.3), red, 0, WY + (WR + 1.2) / 2, -0.5, false);
-    add(new THREE.BoxGeometry(0.6, 0.6, 1.0), gold, 0, WY + WR + 0.75, -0.1, true);
+    add(new THREE.BoxGeometry(0.6, 0.6, 1.0), red, 0, WY + WR + 0.75, -0.1, true);   // корпус язичка: шкіра (золото під прожектором засвічувалось у білу пляму)
 
     // тумба пінгвіна
     const pod = add(new THREE.CylinderGeometry(1.25, 1.35, PG.y - 0.2, 40), dark, 4.6, 0.2 + (PG.y - 0.2) / 2, PG.z, true); pod.receiveShadow = true;
@@ -259,21 +331,32 @@
     const wheel = new THREE.Group(); wheel.position.set(0, WY, 0); main.add(wheel); R.wheel = wheel;
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(WR + 0.16, WR + 0.16, 0.34, 96), dark); drum.rotation.x = Math.PI / 2; drum.castShadow = true; wheel.add(drum);
     R.face = canvasTex(2048, 2048);
-    const face = new THREE.Mesh(new THREE.CircleGeometry(WR, 96), new THREE.MeshStandardMaterial({ map: R.face.t, roughness: 0.55, metalness: 0.05 }));
+    const face = new THREE.Mesh(new THREE.CircleGeometry(WR, 96), new THREE.MeshStandardMaterial({ map: R.face.t, normalMap: ptex('metal_nor.jpg', 2), normalScale: new THREE.Vector2(0.15, 0.15), roughnessMap: ptex('metal_rough.jpg', 2), roughness: 0.6, metalness: 0.05, envMap: R.env, envMapIntensity: 0.25 }));   // лакована фарба з дрібними подряпинами
     face.position.z = 0.175; face.receiveShadow = true; wheel.add(face);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(WR + 0.1, 0.13, 16, 120), chrome); rim.position.z = 0.17; rim.castShadow = true; wheel.add(rim);
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.0, 0.3, 48), gold); hub.rotation.x = Math.PI / 2; hub.position.z = 0.3; hub.castShadow = true; wheel.add(hub);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.62, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), red); cap.rotation.x = Math.PI / 2; cap.position.z = 0.44; cap.scale.y = 0.45; wheel.add(cap);
-    const pegG = new THREE.CylinderGeometry(0.05, 0.05, 0.3, 12), bulbG = new THREE.SphereGeometry(0.075, 12, 8);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.78, 0.12, 48), new THREE.MeshStandardMaterial({ color: '#16121c', roughness: 0.2, metalness: 0.3, envMap: R.env, envMapIntensity: 0.8 })); cap.rotation.x = Math.PI / 2; cap.position.z = 0.47; wheel.add(cap);   // темна емаль
+    const starS = new THREE.Shape(); for (let k = 0; k < 10; k++) { const a = Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 0.22 : 0.52; starS[k ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
+    const star = new THREE.Mesh(new THREE.ExtrudeGeometry(starS, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025, bevelSegments: 2 }), gold); star.position.z = 0.53; star.castShadow = true; wheel.add(star);   // золота зірка в центрі
+    const pegG = new THREE.CylinderGeometry(0.06, 0.06, 0.4, 14), bulbG = new THREE.SphereGeometry(0.075, 12, 8);
     for (let i = 0; i < SEG; i++) {
       const a = i * Math.PI * 2 / SEG, am = (i + 0.5) * Math.PI * 2 / SEG;
-      const p = new THREE.Mesh(pegG, chrome); p.rotation.x = Math.PI / 2; p.position.set(Math.sin(a) * (WR - 0.06), Math.cos(a) * (WR - 0.06), 0.32); p.castShadow = true; wheel.add(p);
+      const p = new THREE.Mesh(pegG, chrome); p.rotation.x = Math.PI / 2; p.position.set(Math.sin(a) * (WR - 0.06), Math.cos(a) * (WR - 0.06), 0.37); p.castShadow = true; wheel.add(p);
       const b = new THREE.Mesh(bulbG, new THREE.MeshBasicMaterial({ color: '#fff4c8' })); b.position.set(Math.sin(am) * (WR + 0.1), Math.cos(am) * (WR + 0.1), 0.3); wheel.add(b); R.bulbs.push(b);
     }
-    // язичок: висить над колесом, кілочки його відхиляють
-    const flap = new THREE.Group(); flap.position.set(0, WY + WR + 0.42, 0.36); main.add(flap); R.flapper = flap;
-    const fl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.7, 0.08), new THREE.MeshStandardMaterial({ color: '#ff4d5e', roughness: 0.4 })); fl.position.y = -0.3; fl.castShadow = true; flap.add(fl);
-    const fpin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.16, 16), chrome); fpin.rotation.x = Math.PI / 2; flap.add(fpin);
+    // покажчик: металева «крапля» з червоною емаллю, крутиться на болті під корпусом; вістря заходить між кілочки
+    const flap = new THREE.Group(); flap.position.set(0, WY + FL.piv, 0.47); main.add(flap); R.flapper = flap;
+    const drop = (r, L) => {   // контур краплі: коло радіуса r навколо осі + дотичні до вістря на L нижче
+      const sh = new THREE.Shape(), be = Math.acos(r / L);
+      sh.moveTo(0, -L); sh.lineTo(r * Math.cos(-Math.PI / 2 + be), r * Math.sin(-Math.PI / 2 + be));
+      sh.absarc(0, 0, r, -Math.PI / 2 + be, Math.PI * 1.5 - be, false); sh.lineTo(0, -L); return sh;
+    };
+    const ptrBody = new THREE.Mesh(new THREE.ExtrudeGeometry(drop(FL.head, FL.L), { depth: 0.07, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.022, bevelSegments: 4, curveSegments: 40 }), chrome);
+    ptrBody.position.z = -0.06; ptrBody.castShadow = true; flap.add(ptrBody);
+    const enamel = new THREE.MeshStandardMaterial({ color: '#b3111f', roughness: 0.18, metalness: 0.1, envMap: R.env, envMapIntensity: 0.9 });   // глянцева червона емаль
+    const inlay = new THREE.Mesh(new THREE.ExtrudeGeometry(drop(FL.head * 0.68, FL.L * 0.72), { depth: 0.02, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 2, curveSegments: 40 }), enamel);
+    inlay.position.set(0, -0.015, 0.035); flap.add(inlay);
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 24), chrome); bolt.rotation.x = Math.PI / 2; bolt.position.z = 0.07; flap.add(bolt);
 
     // білети
     const desk = new THREE.Group(); desk.position.set(0, DESK.y, DESK.z); desk.rotation.x = DESK.tilt; main.add(desk); R.desk = desk;
@@ -282,14 +365,15 @@
     FIELDS.forEach((f, i) => {
       const g = new THREE.Group(); g.position.set(-total / 2 + TK.w / 2 + i * (TK.w + TK.gap), 0.012, 0); desk.add(g);
       const tex = canvasTex(1024, Math.round(1024 * TK.h / TK.w));
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(TK.w, TK.h), new THREE.MeshStandardMaterial({ map: tex.t, transparent: true, alphaTest: 0.5, roughness: 0.7 }));
-      m.rotation.x = -Math.PI / 2; m.receiveShadow = true; g.add(m);
+      const side = new THREE.MeshStandardMaterial({ color: '#333', roughness: 0.5 });
+      const m = new THREE.Mesh(roundSlab(TK.w, TK.h, 0.16, 0.09), [side, side, side, side, new THREE.MeshStandardMaterial({ map: tex.t, roughness: 0.38, envMap: R.env, envMapIntensity: 0.45 }), side]);   // лакована плашка
+      m.rotation.x = -Math.PI / 2; m.position.y = 0.045; m.receiveShadow = true; m.castShadow = true; g.add(m);
       const chips = [];
       for (let c = 0; c < 20; c++) {                                  // стопка фішок на правому верхньому куті білета, росте в бік камери
-        const ch = new THREE.Mesh(chipG, new THREE.MeshStandardMaterial({ color: c % 2 ? '#f4f1e6' : f.col, roughness: 0.45 }));
-        ch.position.set(TK.w / 2 - 0.2, 0.025 + c * 0.037, -TK.h / 2 + 0.16); ch.castShadow = true; ch.visible = false; g.add(ch); chips.push(ch);
+        const ch = new THREE.Mesh(chipG, new THREE.MeshStandardMaterial({ color: c % 2 ? '#f4f1e6' : f.col, roughnessMap: ptex('metal_rough.jpg', 1), roughness: 0.6 }));
+        ch.position.set(TK.w / 2 - 0.2, 0.115 + c * 0.037, -TK.h / 2 + 0.16); ch.castShadow = true; ch.visible = false; g.add(ch); chips.push(ch);
       }
-      R.tickets.push({ f, g, m, tex, chips, lift: 0 });
+      R.tickets.push({ f, g, m, tex, chips, side, lift: 0 });
     });
 
     buildBonuses();
@@ -395,9 +479,7 @@
     }
     // колесо, язичок, лампочки
     R.wheel.rotation.z = -wheelRot * Math.PI / 180;
-    const da = 360 / SEG, ph = ((wheelRot % da) + da) % da / da;       // 0 — кілочок щойно пройшов під язичком
-    const want = R.spinning ? (ph < 0.4 ? (1 - ph / 0.4) : 0) * -0.55 : 0;
-    R.flap += (want - R.flap) * Math.min(1, dt * 30); R.flapper.rotation.z = R.flap;
+    flapStep(dt, now);
     const run = R.spinning ? Math.floor(now / 70) : Math.floor(now / 420);
     R.bulbs.forEach((b, i) => { const on = R.hitIdx != null ? (i === R.hitIdx && Math.floor(now / 180) % 2 === 0) : (i + run) % 3 === 0; if (on) b.material.color.setRGB(2.4, 1.95, 1.1); else b.material.color.setRGB(0.42, 0.3, 0.12); });
     // білети: той, що під мишкою, трохи підіймається
@@ -412,6 +494,42 @@
       pg.root.rotation.set(0, at.yaw - pg.turn, pg.lean + pg.reach * 0.32 + Math.sin(now / 900) * 0.015);   // reach — нахил усім тілом до колеса / столу
     }
     if (R.composer) R.composer.render(); else R.renderer.render(R.scene, R.camera);
+  }
+  // ── язичок як фізичне тіло: пружина тягне його вниз, кілочки колеса штовхають (жорстке обмеження «не проходить крізь кілочок»).
+  //    Кілочок упирається, гне язичок, зісковзує з кінчика — і язичок клацає назад із відскоком. Колесо, що зупинилось
+  //    на кілочку, лишає язичок відігнутим. ──
+  // L — довжина язичка від осі до кінчика, eff — півширина язичка + радіус кілочка, piv — висота осі над центром колеса
+  //    вісь — під корпусом угорі; L — від осі до вістря; head — радіус круглої «голови» покажчика; вістря заходить за коло кілочків на 7 см
+  const FL = { head: 0.2, eff: 0.08, rp: WR - 0.06, piv: WR + 0.45, K: 520, C: 11, vMax: 12, aMax: 0.75 };
+  FL.L = FL.piv - FL.rp - FL.eff + 0.07;
+  FL.rel = Math.acos((FL.rp * FL.rp + FL.piv * FL.piv - (FL.L + FL.eff) ** 2) / (2 * FL.rp * FL.piv)) * 180 / Math.PI;   // кут (°), де кілочок відпускає язичок
+  let flapPrevRot = null, flapTouch = false, flapTickAt = 0;
+  function flapStep(dt, now) {
+    if (!R.flapper) return;
+    const r0 = flapPrevRot == null ? wheelRot : flapPrevRot, r1 = wheelRot; flapPrevRot = wheelRot;
+    const N = 6, h = dt / N, da = 360 / SEG;
+    let touch = false;
+    for (let s = 1; s <= N; s++) {
+      const rot = r0 + (r1 - r0) * s / N, prev = R.flap;
+      R.flapV = (R.flapV || 0) + (-FL.K * R.flap - FL.C * (R.flapV || 0)) * h;
+      R.flap += R.flapV * h;
+      // кілочки біля верху: світовий кут (за годинниковою від верху) = i·da + поворот колеса
+      const i0 = Math.round(-rot / da);
+      for (let i = i0 - 2; i <= i0 + 2; i++) {
+        const th = (i * da + rot) * Math.PI / 180, qx = FL.rp * Math.sin(th), qy = FL.rp * Math.cos(th) - FL.piv;
+        const d = Math.hypot(qx, qy), beta = Math.atan2(qx, -qy);
+        let del;
+        if (d <= FL.L) del = Math.asin(Math.min(1, FL.eff / d));
+        else { const c = (d * d + FL.L * FL.L - FL.eff * FL.eff) / (2 * d * FL.L); if (c >= 1) continue; del = Math.acos(Math.max(-1, c)); }
+        if (prev >= beta) { const lo = beta + del; if (R.flap < lo) { R.flapV = Math.min(FL.vMax, (lo - prev) / h); R.flap = lo; touch = true; } }   // кілочок ліворуч штовхає вправо
+        else { const hi = beta - del; if (R.flap > hi) { R.flapV = Math.max(-FL.vMax, (hi - prev) / h); R.flap = hi; touch = true; } }               // колесо відкочується — кілочок справа
+      }
+    }
+    // клац — коли кілочок зіскочив із кінчика
+    if (flapTouch && !touch && R.spinning && now - flapTickAt > 60) { flapTickAt = now; sfx('rl-tick', R.tickVol || 0.05, 0.62 + Math.min(0.2, Math.abs(R.flapV) * 0.01)); }
+    flapTouch = touch;
+    R.flap = clamp(R.flap, -FL.aMax, FL.aMax);   // не далі ~43° — язичок не перекидається
+    R.flapper.rotation.z = R.flap;
   }
   function pgReset() { const pg = R && R.pg; if (pg) Object.assign(pg, { dx: 0, jump: 0, sq: 0, lean: 0, reach: 0, turn: 0 }); }
   // пінгвін підходить, присідає, стрибає до обода й хапає його; далі колесо стартує, а він повисає й приземляється
@@ -532,12 +650,17 @@
     const my = token; S.state = 'spin'; renderBets(); setCtrl(''); say('Пингвин крутит колесо…');
     toggleOdds(false);
     const idx = pickSector(), da = 360 / SEG;
-    // сектор idx має опинитись під язичком (угорі): центр сектора — на куті (idx + 0.5)·da за годинниковою
-    const jitter = (rnd(1000) / 1000 - 0.5) * da * 0.6, target = 360 - (idx + 0.5) * da + jitter;
+    // сектор idx має опинитись під язичком (угорі): центр сектора — на куті (idx + 0.5)·da за годинниковою.
+    // Фінал з інтригою: «ледь переліз» — кілочок щойно зіскочив із язичка; «не доліз» — колесо впирається кілочком
+    // у язичок, гне його й відкочується назад; або звичайна зупинка десь у секторі
+    const mode = rnd(100), jitter = mode < 35 ? FL.rel + 0.3 + rnd(900) / 1000 - 0.5 * da    // кілочок щойно зіскочив — ледь переліз
+      : mode < 70 ? 0.5 * da - FL.rel * (0.25 + rnd(250) / 1000)                              // кілочок наступного сектора тисне на язичок…
+      : (rnd(1000) / 1000 - 0.5) * da * 0.4;
+    const back = mode >= 35 && mode < 70 ? FL.rel + 0.6 + rnd(1500) / 1000 : 0;               // …і колесо відкочується назад
+    const target = 360 - (idx + 0.5) * da + jitter;
     await penguinPull(my); if (my !== token) return;
     const from = wheelRot, to = Math.ceil(from / 360) * 360 + 360 * 5 + target, T = 8200;
-    let last = Math.floor(from / da), tickAt = 0;
-    R.spinning = true; R.hitIdx = null;
+    R.spinning = true; R.hitIdx = null; R.tickVol = 0.03;
     penguinBack(my);
     R.zoom = 0;
     await tween(T, k => {
@@ -545,10 +668,19 @@
       // камера плавно наїжджає на верх колеса, коли воно сповільнюється (за часом спіну 42…72 %), і тримає крупний план до зупинки
       const tt = 1 - Math.pow(1 - k, 1 / 3.4), zz = smooth(clamp((tt - 0.42) / 0.3, 0, 1));
       if (zz !== R.zoom) { R.zoom = zz; resize(); }
-      const c = Math.floor(wheelRot / da); if (c !== last) { last = c; const nw = performance.now(); if (nw - tickAt > 110) { tickAt = nw; sfx('rl-tick', 0.03 + 0.03 * k, 0.72 - 0.12 * k); } }   // тихо, нижчим тоном і не частіше ніж раз на 70 мс — на розгоні не тріщить
+      R.tickVol = 0.03 + 0.05 * k;   // клацання язичка (flapStep): на розгоні тихо, під кінець — голосніше
     }, t => 1 - Math.pow(1 - t, 3.4));
     if (my !== token) return;
-    R.spinning = false; wheelRot = to % 360;
+    if (back) {   // язичок «виштовхує» колесо назад — пауза на кілочку й відкат
+      await wait(380); if (my !== token) return;
+      const b0 = wheelRot; await tween(900, k => { wheelRot = b0 - back * k; }, t => 1 - Math.pow(1 - t, 2.2)); if (my !== token) return;
+    }
+    { // язичок не може лишитись на кілочку: якщо колесо стало, а кілочок ще підпирає язичок, язичок відштовхує колесо назад,
+      // доки кілочок не вийде з-під нього; колесо при цьому лишається в тому самому секторі (вільне вікно — центр сектора ± lim)
+      const c = 360 - (idx + 0.5) * da, off = ((wheelRot - c) % 360 + 540) % 360 - 180, lim = Math.max(0.2, 0.5 * da - FL.rel - 0.45);
+      if (Math.abs(off) > lim) { await wait(220); if (my !== token) return; const w0 = wheelRot, dd = Math.sign(off) * lim - off; await tween(650, k => { wheelRot = w0 + dd * k; }, t => 1 - Math.pow(1 - t, 2.4)); if (my !== token) return; }
+    }
+    R.spinning = false; wheelRot = wheelRot % 360; flapPrevRot = wheelRot;
     const k = WHEEL[idx]; S.hit = k; R.hitIdx = idx; drawFace(idx);
     renderBets();
     const stake = S.bets[k];
@@ -558,9 +690,9 @@
     R.zoom = 0; resize();
     if (k === 'x2') {
       if (stake > 0) { sfx('pl-double', 0.7); say('Выпало <b>x2</b> — ставка ' + fmt(stake) + ' удваивается'); await wait(1500); if (my !== token) return; return finish(stake * 2, 'x2 · ставка ' + fmt(stake)); }
-      sfx('dnd-bad', 0.6); say('Выпало <b>x2</b>, но на него не ставили'); await wait(1700); if (my !== token) return; return finish(0, 'выпало x2 — ставки не было');
+      say('Выпало <b>x2</b>, но на него не ставили'); await wait(1700); if (my !== token) return; return finish(0, 'выпало x2 — ставки не было');
     }
-    if (stake <= 0) { sfx('dnd-bad', 0.6); say('Выпал бонус «' + F[k].name + '», но на него не ставили'); await wait(1900); if (my !== token) return; return finish(0, 'выпал бонус «' + F[k].name + '» — ставки не было'); }
+    if (stake <= 0) { say('Выпал бонус «' + F[k].name + '», но на него не ставили'); await wait(1900); if (my !== token) return; return finish(0, 'выпал бонус «' + F[k].name + '» — ставки не было'); }
     sfx('pl-big', 0.7); say('Бонус «<b>' + F[k].name + '</b>» — ставка ' + fmt(stake));
     await wait(1400); if (my !== token) return;
     S.state = 'bonus';
@@ -578,9 +710,20 @@
     cards: { p: [0, 3.9, 10.8], l: [-0.5, 3.1, 0] },
   };
   const PGAT = { main: null, tower: { x: 5.6, y: 0.22, z: 1.4, yaw: -0.55 }, dice: { x: 5.3, y: 0.22, z: -0.6, yaw: -0.55 }, cards: { x: 5.3, y: 0.22, z: -0.4, yaw: -0.5 } };
+  // тема сцени: колір завіси, свій для кожної гри
+  const THEMES = {
+    main:  { cur: '#3a0a14' },
+    tower: { cur: '#1e0e3c' },
+    dice:  { cur: '#401205' },
+    cards: { cur: '#062a21' },
+  };
+  function applyTheme(name) {
+    const th = THEMES[name] || THEMES.main, T = R.theme; if (!T) return;
+    T.curtainM.color.set(th.cur); T.halo.visible = name === 'main';
+  }
   function setStage(name) {
     if (!R) return;
-    R.stage = name; R.main.visible = name === 'main';
+    R.stage = name; R.main.visible = name === 'main'; applyTheme(name);
     R.tower.g.visible = name === 'tower'; R.dice.g.visible = name === 'dice'; R.cards.g.visible = name === 'cards';
     R.table.visible = name === 'cards';
     R.cam = CAMS[name]; R.pgAt = PGAT[name]; R.pick = null; pgReset(); resize();
@@ -608,7 +751,7 @@
     const M = R.mats, scene = R.scene;
     // спільний стіл (кубики, карти)
     const table = new THREE.Group(); scene.add(table); R.table = table;
-    const felt = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 0.3, 64), new THREE.MeshStandardMaterial({ color: '#0f6b46', roughness: 0.95 })); felt.position.y = 1.05; felt.receiveShadow = true; table.add(felt);
+    const felt = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 0.3, 64), new THREE.MeshStandardMaterial({ color: '#0f6b46', normalMap: R.ptex('velvet_nor.jpg', 6), roughness: 0.97 })); felt.position.y = 1.05; felt.receiveShadow = true; table.add(felt);
     const trim = new THREE.Mesh(new THREE.TorusGeometry(3.5, 0.16, 12, 80), M.gold); trim.rotation.x = Math.PI / 2; trim.position.y = 1.2; trim.castShadow = true; table.add(trim);
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.5, 0.9, 32), M.red); leg.position.y = 0.45; leg.castShadow = true; table.add(leg);
 
@@ -616,12 +759,26 @@
     const tg = new THREE.Group(); scene.add(tg);
     const T = R.tower = { g: tg, floors: [] }, fh = 1.24, w = 5.4, d = 1.5, y0 = 0.6;
     const base = new THREE.Mesh(new THREE.BoxGeometry(w + 1, 0.4, d + 0.8), M.gold); base.position.y = 0.4; base.castShadow = true; base.receiveShadow = true; tg.add(base);
-    const doorG = new THREE.BoxGeometry(1.05, 0.9, 0.07), gemG = new THREE.OctahedronGeometry(0.3, 0), bombG = new THREE.SphereGeometry(0.27, 20, 14), knobG = new THREE.SphereGeometry(0.05, 10, 8);
-    const gemM = new THREE.MeshStandardMaterial({ color: '#35e08a', emissive: '#0f8a4a', roughness: 0.2, metalness: 0.3 });
-    const bombM = new THREE.MeshStandardMaterial({ color: '#2a0508', emissive: '#c8101e', emissiveIntensity: 0.8, roughness: 0.5 });
+    const doorG = new THREE.BoxGeometry(1.05, 0.9, 0.07), knobG = new THREE.SphereGeometry(0.05, 10, 8);
+    // за дверима: зелена стрілка «вгору» (пройшов поверх) або бомба з ґнотом
+    const gemM = new THREE.MeshStandardMaterial({ color: '#2ee07a', emissive: '#0c7a3c', emissiveIntensity: 0.9, roughness: 0.25, metalness: 0.2 });
+    const arrowSh = new THREE.Shape([[0, 0.36], [0.3, 0.04], [0.12, 0.04], [0.12, -0.34], [-0.12, -0.34], [-0.12, 0.04], [-0.3, 0.04]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const arrowG = new THREE.ExtrudeGeometry(arrowSh, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 3 }); arrowG.translate(0, 0, -0.03);
+    const bombM = new THREE.MeshStandardMaterial({ color: '#1a1a20', roughness: 0.28, metalness: 0.35, envMap: R.env, envMapIntensity: 0.8 });
+    const fuseG = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0.12, 0.24, 0), new THREE.Vector3(0.2, 0.36, 0), new THREE.Vector3(0.32, 0.38, 0), new THREE.Vector3(0.36, 0.3, 0)]), 12, 0.022, 6);
+    const fuseM = new THREE.MeshStandardMaterial({ color: '#c9a46a', roughness: 0.9 }), sparkM = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.3, 0.3) });
+    const makeArrow = () => { const g = new THREE.Group(); const a = new THREE.Mesh(arrowG, gemM); a.castShadow = true; g.add(a); return g; };
+    const makeBomb = () => {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.26, 24, 16), bombM); body.scale.z = 0.5; g.add(body);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.09, 14), M.gold); cap.position.set(0.09, 0.23, 0); cap.rotation.z = -0.35; g.add(cap);
+      g.add(new THREE.Mesh(fuseG, fuseM));
+      const sp = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), sparkM); sp.position.set(0.36, 0.3, 0); g.add(sp);   // іскра — світиться в bloom
+      return g;
+    };
     const holeM = new THREE.MeshBasicMaterial({ color: '#12050a' });
     for (let i = 0; i < TOWER.length; i++) {
-      const y = y0 + i * fh, bm = new THREE.MeshStandardMaterial({ color: '#6a2bb0', roughness: 0.5, metalness: 0.15, emissive: '#000' });
+      const y = y0 + i * fh, bm = new THREE.MeshStandardMaterial({ color: '#6a2bb0', normalMap: R.ptex('wood_nor.jpg', 1), roughnessMap: R.ptex('wood_rough.jpg', 1), roughness: 0.8, metalness: 0.05, emissive: '#000' });   // лакована дерев'яна панель
       const body = new THREE.Mesh(new THREE.BoxGeometry(w, fh - 0.1, d), bm); body.position.y = y + (fh - 0.1) / 2; body.castShadow = true; body.receiveShadow = true; tg.add(body);
       const ledge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.1, d + 0.2), M.gold); ledge.position.y = y + fh - 0.05; ledge.castShadow = true; tg.add(ledge);
       const lab = label(xs(TOWER[i]), 1.3, '#fff'); lab.position.set(-w / 2 - 0.85, y + fh / 2, d / 2); tg.add(lab);
@@ -629,10 +786,10 @@
       for (let k = 0; k < 3; k++) {
         const cx = (k - 1) * 1.5 + 0.3, cy = y + (fh - 0.1) / 2;
         const hole = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 0.9), holeM); hole.position.set(cx, cy, d / 2 + 0.005); tg.add(hole);
-        const gem = new THREE.Mesh(gemG, gemM); gem.position.set(cx, cy, d / 2 + 0.14); gem.scale.set(0.8, 1, 0.4); gem.visible = false; tg.add(gem);
-        const bomb = new THREE.Mesh(bombG, bombM); bomb.position.set(cx, cy - 0.05, d / 2 + 0.14); bomb.scale.z = 0.45; bomb.visible = false; tg.add(bomb);
+        const gem = makeArrow(); gem.position.set(cx, cy, d / 2 + 0.14); gem.visible = false; tg.add(gem);
+        const bomb = makeBomb(); bomb.position.set(cx - 0.04, cy - 0.06, d / 2 + 0.14); bomb.visible = false; tg.add(bomb);
         const piv = new THREE.Group(); piv.position.set(cx - 0.525, cy, d / 2 + 0.3); tg.add(piv);
-        const dm = new THREE.MeshStandardMaterial({ color: '#ffcf5a', roughness: 0.45, metalness: 0.35 });
+        const dm = new THREE.MeshStandardMaterial({ color: '#ffcf5a', ...R.wood(0.6), roughness: 0.8, metalness: 0.1 });   // двері — дерево
         const mesh = new THREE.Mesh(doorG, dm); mesh.position.x = 0.525; mesh.castShadow = true; mesh.userData.d = k; piv.add(mesh);
         const knob = new THREE.Mesh(knobG, M.red); knob.position.set(0.93, 0, 0.06); piv.add(knob);
         doors.push({ piv, mesh, dm, gem, bomb });
@@ -646,7 +803,7 @@
     const dg = new THREE.Group(); scene.add(dg);
     const pipTex = v => { const t = canvasTex(128, 128), x = t.x; x.fillStyle = '#f6f1e4'; x.fillRect(0, 0, 128, 128); x.fillStyle = v === 1 ? '#c8172f' : '#14141c';
       for (const p of PIPS[v]) { x.beginPath(); x.arc(28 + (p % 3) * 36, 28 + Math.floor(p / 3) * 36, v === 1 ? 17 : 12, 0, 7); x.fill(); } return t.t; };
-    const faceM = [0, 1, 2, 3, 4, 5, 6].map(v => v ? new THREE.MeshStandardMaterial({ map: pipTex(v), roughness: 0.35 }) : null);
+    const faceM = [0, 1, 2, 3, 4, 5, 6].map(v => v ? new THREE.MeshStandardMaterial({ map: pipTex(v), roughnessMap: R.ptex('metal_rough.jpg', 1), roughness: 0.5 }) : null);
     const dieG = new THREE.BoxGeometry(0.85, 0.85, 0.85);
     // барабан: червоний корпус із золотими обручами, світла мембрана зверху (прогинається під кубиками)
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 2.8, DRUM_Y - 0.2, 64, 1, true), M.red); drum.position.y = 0.2 + (DRUM_Y - 0.2) / 2; drum.castShadow = true; drum.receiveShadow = true; dg.add(drum);
@@ -656,16 +813,36 @@
       const A = new THREE.Vector3(Math.sin(a0) * (up ? 2.86 : 3.12), up ? 0.36 : DRUM_Y - 0.1, Math.cos(a0) * (up ? 2.86 : 3.12)), B = new THREE.Vector3(Math.sin(a1 + Math.PI / 12) * (up ? 3.12 : 2.86), up ? DRUM_Y - 0.1 : 0.36, Math.cos(a1 + Math.PI / 12) * (up ? 3.12 : 2.86));
       const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, A.distanceTo(B), 6), M.gold); rope.position.copy(A).add(B).multiplyScalar(0.5); rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()); dg.add(rope);
     }
-    const mem = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 0.08, 64), new THREE.MeshStandardMaterial({ color: '#f3e6c8', roughness: 0.85 })); mem.position.y = DRUM_Y; mem.receiveShadow = true; dg.add(mem);
-    R.dice = { g: dg, mem, d: [0, 1].map(() => { const m = new THREE.Mesh(dieG, [3, 4, 1, 6, 2, 5].map(v => faceM[v])); m.castShadow = true; dg.add(m); return m; }) };
+    const mem = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 0.08, 64), new THREE.MeshStandardMaterial({ color: '#f3e6c8', normalMap: R.ptex('leather_nor.jpg', 3), roughnessMap: R.ptex('leather_rough.jpg', 3), roughness: 0.9 })); mem.position.y = DRUM_Y; mem.receiveShadow = true; dg.add(mem);
+    // кубик — власна модель (blender: заокруглений лаковий куб із вдавленими точками); поки вантажиться — простий куб
+    R.dice = { g: dg, mem, d: [0, 1].map(() => { const g = new THREE.Group(), m = new THREE.Mesh(dieG, [3, 4, 1, 6, 2, 5].map(v => faceM[v])); m.castShadow = true; g.add(m); dg.add(g); return g; }) };
+    new THREE.GLTFLoader().load('/assets/models/stake/die.glb?v=20261214a', gl => {
+      const src = gl.scene;
+      src.traverse(o => { if (o.isMesh) { o.castShadow = true; const mm = o.material; mm.envMap = R.env; mm.envMapIntensity = 0.9; if (/pip/.test(mm.name)) { mm.color.set('#f4f0e6'); mm.roughness = 0.45; } else { mm.roughness = 0.12; mm.metalness = 0; } } });
+      for (const g of R.dice.d) { g.clear(); const c = src.clone(true); c.scale.setScalar(0.85); g.add(c); }
+    });
 
     // ── Выше-ниже ──
     const cg = new THREE.Group(); scene.add(cg);
     const rack = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.22, 0.7), M.gold); rack.position.set(-0.9, 1.74, 0); rack.castShadow = true; cg.add(rack);
-    const bt = canvasTex(256, 368); { const x = bt.x; x.fillStyle = '#8c1226'; x.fillRect(0, 0, 256, 368); x.strokeStyle = '#ffcf5a'; x.lineWidth = 8; rrect(x, 18, 18, 220, 332, 22); x.stroke();
-      x.fillStyle = '#ffcf5a'; for (let i = 0; i < 5; i++) for (let j = 0; j < 7; j++) { x.beginPath(); x.arc(48 + i * 40, 64 + j * 40, 6, 0, 7); x.fill(); } }
+    // сорочка: власний візерунок — бордо з золотою ґраткою-ромбами, рамка й медальйон з короною посередині
+    const bt = canvasTex(512, 736); { const x = bt.x, W = 512, H = 736;
+      x.fillStyle = '#f6f1e4'; x.fillRect(0, 0, W, H);
+      x.fillStyle = '#7c0f22'; rrect(x, 26, 26, W - 52, H - 52, 30); x.fill();
+      x.save(); rrect(x, 46, 46, W - 92, H - 92, 20); x.clip();
+      x.strokeStyle = 'rgba(255,207,90,.55)'; x.lineWidth = 3;
+      for (let k = -H; k < W + H; k += 34) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + H, H); x.stroke(); x.beginPath(); x.moveTo(k, H); x.lineTo(k + H, 0); x.stroke(); }
+      x.restore();
+      x.strokeStyle = '#ffcf5a'; x.lineWidth = 6; rrect(x, 46, 46, W - 92, H - 92, 20); x.stroke();
+      x.fillStyle = '#7c0f22'; x.beginPath(); x.ellipse(W / 2, H / 2, 120, 150, 0, 0, 7); x.fill();
+      x.lineWidth = 8; x.stroke(); x.lineWidth = 3; x.beginPath(); x.ellipse(W / 2, H / 2, 100, 130, 0, 0, 7); x.stroke();
+      x.fillStyle = '#ffcf5a'; x.beginPath();   // корона
+      x.moveTo(W / 2 - 60, H / 2 + 34); x.lineTo(W / 2 - 66, H / 2 - 30); x.lineTo(W / 2 - 30, H / 2); x.lineTo(W / 2, H / 2 - 50); x.lineTo(W / 2 + 30, H / 2); x.lineTo(W / 2 + 66, H / 2 - 30); x.lineTo(W / 2 + 60, H / 2 + 34); x.closePath(); x.fill();
+      x.fillRect(W / 2 - 62, H / 2 + 44, 124, 14);
+      for (const dx of [-66, 0, 66]) { x.beginPath(); x.arc(W / 2 + dx, H / 2 + (dx ? -36 : -58), 9, 0, 7); x.fill(); } }
+    const cardGeo = roundSlab;
     const lad = HL.map((m, i) => { const l = label(xs(m), 1.15, '#fff', '#3a1420'); l.position.set((i - 2) * 1.3 - 0.5, 5.05, 0); cg.add(l); return l; });
-    R.cards = { g: cg, back: new THREE.MeshStandardMaterial({ map: bt.t, roughness: 0.6 }), edge: new THREE.MeshStandardMaterial({ color: '#f6f1e4', roughness: 0.7 }), geo: new THREE.BoxGeometry(1.6, 2.3, 0.03), list: [], lad };
+    R.cards = { g: cg, back: new THREE.MeshStandardMaterial({ map: bt.t, roughness: 0.35, envMap: R.env, envMapIntensity: 0.35, normalMap: R.ptex('linen_nor.jpg', 3), normalScale: new THREE.Vector2(0.35, 0.35) }), edge: new THREE.MeshStandardMaterial({ color: '#e8e0cc', roughness: 0.7 }), geo: cardGeo(1.6, 2.3, 0.13, 0.03), list: [], lad };
     tg.visible = dg.visible = cg.visible = table.visible = false;
   }
 
@@ -706,9 +883,8 @@
         await tween(420, k => { doors[pick].piv.rotation.y = -1.8 * k; });
         tween(420, k => { doors.forEach((d, i) => { if (i !== pick) d.piv.rotation.y = -1.8 * k; }); });   // решта відчиняється слідом
         if (my !== token) return res(null);
-        if (pick === trap) { sfx('dnd-bad', 0.7); say('Бомба! Ставка сгорела'); info('Башня', 'x0'); penguinReact(my, false); return res(0); }
-        mult = TOWER[fl]; fl++; sfx('dnd-good', 0.7, 1 + fl * 0.05);
-        info('Башня', xs(mult) + ' = ' + fmt(stake * mult));
+        if (pick === trap) { say('Бомба! Ставка сгорела'); info('Башня', 'x0'); penguinReact(my, false); return res(0); }
+        mult = TOWER[fl]; fl++;         info('Башня', xs(mult) + ' = ' + fmt(stake * mult));
         if (fl >= TOWER.length) { towerLight(-1); say('Вершина башни — <b>' + xs(mult) + '</b>!'); sfx('pl-win', 0.7); penguinReact(my, true); return res(mult); }
         await wait(800); if (my !== token) return res(null);
         busy = false; upd();
@@ -716,62 +892,190 @@
       upd();
     });
   }
-  // ── бонус «Кубики»: один підкид; множник = більший із двох кубиків, дубль подвоює (x2…x12); одиниця на будь-якому кубику — x0 (11 із 36) ──
+  // ── бонус «Кубики»: один підкид; множник = більший із двох кубиків, дубль подвоює (x4…x10, 6–6 — x15); одиниця на будь-якому кубику — x0 (11 із 36) ──
   const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
   const DIE_N = { 1: [0, 1, 0], 6: [0, -1, 0], 3: [1, 0, 0], 4: [-1, 0, 0], 2: [0, 0, 1], 5: [0, 0, -1] };   // нормаль грані зі значенням
   const dieQuat = v => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28)
     .multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...DIE_N[v]), new THREE.Vector3(0, 1, 0)));
   const DRUM_Y = 1.7, DIE_UP = DRUM_Y + 0.04 + 0.425;                     // висота мембрани барабана й центру кубика, що лежить на ній
-  function diceRest(a, b) { R.dice.mem.position.y = DRUM_Y; R.dice.d.forEach((m, i) => { m.position.set(i ? 0.8 : -0.8, DIE_UP, 0.3); m.quaternion.copy(dieQuat(i ? b : a)); }); }
-  // барабан-батут: мембрана прогинається й підкидає кубики, вони кілька разів підстрибують (щораз нижче), крутяться й завмирають потрібною гранню догори
-  async function bounceDice(a, b) {
-    const D = R.dice, H = [3.1, 2.3, 1.5, 0.8, 0.3], dur = H.map(h => 330 + 190 * Math.sqrt(h)), T = dur.reduce((x, y) => x + y, 0);
+  function diceRest(a, b) { R.dice.mem.position.y = DRUM_Y; R.dice.d.forEach((m, i) => { m.children.forEach(c => c.quaternion.identity()); m.position.set(i ? 0.8 : -0.8, DIE_UP, 0.3); m.quaternion.copy(dieQuat(i ? b : a)); }); }
+  // ── кидок кубиків — справжня фізика твердих тіл: гравітація, удари кутами об мембрану й борт, тертя, зіткнення кубиків між собою.
+  //    Результат не підкручуємо під час руху: кидок прораховуємо наперед (до показу кубиків), дивимось, яка грань тіла опиниться вгорі,
+  //    і так розставляємо цифри на кубику (поворот моделі всередині тіла), щоб там стояло потрібне число. Далі — чиста фізика. ──
+  const PH = { g: 20, dt: 1 / 200, e: 0.5, mu: 0.45, wallR: 2.72, H: 0.425 };
+  PH.I = (2 * PH.H) ** 2 / 6;   // момент інерції куба (маса 1) — однаковий для всіх осей
+  const CORN = []; for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) CORN.push([x * PH.H, y * PH.H, z * PH.H]);
+  const qRot = (q, v) => { const [x, y, z, w] = q, [a, b, c] = v, ix = w * a + y * c - z * b, iy = w * b + z * a - x * c, iz = w * c + x * b - y * a, iw = -x * a - y * b - z * c;
+    return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x]; };
+  const qInv = q => [-q[0], -q[1], -q[2], q[3]];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  // імпульс у точці контакту (B — друге тіло або null для нерухомої поверхні); повертає величину нормального імпульсу
+  function phResolve(A, rA, n, pen, B, rB, sv) {   // sv — швидкість поверхні (мембрана, що трясеться)
+    const sh = B ? 0.5 : 1; for (let k = 0; k < 3; k++) { A.p[k] += n[k] * pen * 0.6 * sh; if (B) B.p[k] -= n[k] * pen * 0.6 * sh; }
+    const va = A.v.map((v, k) => v + cross(A.w, rA)[k]), vb = B ? B.v.map((v, k) => v + cross(B.w, rB)[k]) : (sv || [0, 0, 0]);
+    const vr = [va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]], vn = dot(vr, n); if (vn >= 0) return 0;
+    const kk = (r, d) => { const c = cross(r, d); return 1 + dot(c, c) / PH.I; };
+    const e = vn > -1.2 ? 0 : PH.e, j = -(1 + e) * vn / (kk(rA, n) + (B ? kk(rB, n) : 0));
+    const push = (T, r, d, s) => { const c = cross(r, d); for (let k = 0; k < 3; k++) { T.v[k] += d[k] * s; T.w[k] += c[k] * s / PH.I; } };
+    push(A, rA, n, j); if (B) push(B, rB, n, -j);
+    const vt = [vr[0] - n[0] * vn, vr[1] - n[1] * vn, vr[2] - n[2] * vn], tl = Math.hypot(...vt);
+    if (tl > 1e-5) { const t = vt.map(v => v / tl), jt = Math.min(tl / (kk(rA, t) + (B ? kk(rB, t) : 0)), PH.mu * j); push(A, rA, t, -jt); if (B) push(B, rB, t, jt); }
+    return j;
+  }
+  function phStep(bs, floor, ev, fv) {   // floor — поточна висота мембрани, fv — її вертикальна швидкість
+    const dt = PH.dt;
+    for (const b of bs) {
+      b.v[1] -= PH.g * dt; for (let k = 0; k < 3; k++) b.p[k] += b.v[k] * dt;
+      const [wx, wy, wz] = b.w, [x, y, z, w] = b.q, h = 0.5 * dt;
+      b.q = [x + h * (wx * w + wy * z - wz * y), y + h * (wy * w + wz * x - wx * z), z + h * (wz * w + wx * y - wy * x), w - h * (wx * x + wy * y + wz * z)];
+      const ql = Math.hypot(...b.q); b.q = b.q.map(v => v / ql);
+    }
+    for (let it = 0; it < 2; it++) {
+      for (const b of bs) for (const c of CORN) {
+        const r = qRot(b.q, c), px = b.p[0] + r[0], py = b.p[1] + r[1], pz = b.p[2] + r[2];
+        if (py < floor) { const j = phResolve(b, r, [0, 1, 0], floor - py, null, null, [0, fv, 0]); if (j > ev.floor) ev.floor = j; b.ground = true; }
+        const rad = Math.hypot(px, pz); if (rad > PH.wallR) { const j = phResolve(b, r, [-px / rad, 0, -pz / rad], rad - PH.wallR, null); if (j > ev.hit) ev.hit = j; }
+      }
+      for (const [A, B] of [[bs[0], bs[1]], [bs[1], bs[0]]]) {   // кути одного кубика, що зайшли в інший
+        const qi = qInv(B.q);
+        for (const c of CORN) {
+          const r = qRot(A.q, c), pw = [A.p[0] + r[0], A.p[1] + r[1], A.p[2] + r[2]], l = qRot(qi, [pw[0] - B.p[0], pw[1] - B.p[1], pw[2] - B.p[2]]);
+          if (Math.abs(l[0]) >= PH.H || Math.abs(l[1]) >= PH.H || Math.abs(l[2]) >= PH.H) continue;
+          let ax = 0; for (let k = 1; k < 3; k++) if (PH.H - Math.abs(l[k]) < PH.H - Math.abs(l[ax])) ax = k;
+          const nl = [0, 0, 0]; nl[ax] = Math.sign(l[ax]) || 1; const n = qRot(B.q, nl);
+          const j = phResolve(A, r, n, PH.H - Math.abs(l[ax]), B, [pw[0] - B.p[0], pw[1] - B.p[1], pw[2] - B.p[2]]); if (j > ev.hit) ev.hit = j;
+        }
+      }
+    }
+    for (const b of bs) if (b.ground) { const f = 1 - 1.6 * dt; for (let k = 0; k < 3; k++) { b.w[k] *= f; b.v[k] *= 1 - 0.6 * dt; } b.ground = false; }
+  }
+  // грань, що дивиться вгору (значення 1…6) для орієнтації q
+  const upFace = q => { const u = qRot(qInv(q), [0, 1, 0]); let best = 1, bd = -2; for (const v in DIE_N) { const d = dot(u, DIE_N[v]); if (d > bd) { bd = d; best = +v; } } return best; };
+  // мембрана-барабан трясеться SHAKE секунд (амплітуда «пливе», щоб стрибки були нерівні), потім завмирає — і кубики заспокоюються
+  const SHAKE = 5;
+  const memAt = t => { if (t > SHAKE + 0.5) return [0, 0];
+    const fade = t < SHAKE ? 1 : 1 - (t - SHAKE) / 0.5, A = (0.075 + 0.035 * Math.sin(t * 1.7) + 0.02 * Math.sin(t * 4.1 + 1)) * fade, w = 2 * Math.PI * 5.2;
+    return [A * Math.sin(w * t), A * w * Math.cos(w * t)]; };   // [зсув, швидкість]
+  function phRoll(starts) {
+    const base = DRUM_Y + 0.04, bs = starts.map(s => ({ p: [...s.p], q: [...s.q], v: [-s.p[0] * 0.25 + (Math.random() - 0.5) * 2.2, 6.4 + Math.random() * 1.4, -s.p[2] * 0.3 + (Math.random() - 0.5) * 1.6],
+      w: [0, 0, 0].map(() => (Math.random() - 0.5) * 24), ground: false }));
+    const fr = [], evs = []; let still = 0, ev = { floor: 0, hit: 0 };
+    const per = Math.round(1 / 60 / PH.dt);
+    for (let n = 0; n < 12 / PH.dt; n++) {
+      const t = n * PH.dt, [mo, mv] = memAt(t);
+      phStep(bs, base + mo, ev, mv);
+      if (n % per === 0) { fr.push(bs.map(b => [...b.p, ...b.q])); ev.mem = mo; evs.push(ev); ev = { floor: 0, hit: 0 }; }
+      const calm = t > SHAKE + 0.5 && bs.every(b => Math.hypot(...b.v) < 0.2 && Math.hypot(...b.w) < 0.35 && b.p[1] < base + PH.H + 0.03);
+      still = calm ? still + PH.dt : 0;
+      if (still > 0.4) break;
+    }
+    if (!bs.every(b => Math.max(...qRot(qInv(b.q), [0, 1, 0]).map(Math.abs)) > 0.97)) return null;   // лишився на ребрі — такий кидок не беремо
+    return { fr, evs, bs };
+  }
+  // пласка поза в кінці (дотягуємо останні міліметри, щоб кубик лежав рівно)
+  const flatQ = q => { const u = qRot(qInv(q), [0, 1, 0]); let ax = 0; for (let k = 1; k < 3; k++) if (Math.abs(u[k]) > Math.abs(u[ax])) ax = k;
+    const a = [0, 0, 0]; a[ax] = Math.sign(u[ax]); const wa = qRot(q, a), Q = new THREE.Quaternion(...q);
+    return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...wa), new THREE.Vector3(0, 1, 0)).multiply(Q); };
+  // підготовка: кубики лежать рівно з випадковим поворотом; прораховуємо кидок і підбираємо розстановку цифр (offs) під результат a, b
+  function prepRoll(a, b) {
+    const yaw = () => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28).toArray();
+    const starts = [{ p: [-0.8, DIE_UP, 0.3], q: yaw() }, { p: [0.8, DIE_UP, 0.3], q: yaw() }];
+    let roll = null; for (let k = 0; k < 40 && !roll; k++) roll = phRoll(starts);
+    if (!roll) return null;
+    const offs = roll.bs.map((bb, i) => {   // вісь тіла, що в кінці дивиться вгору → туди ставимо грань із потрібним числом
+      const u = qRot(qInv(bb.q), [0, 1, 0]); let ax = 0; for (let k = 1; k < 3; k++) if (Math.abs(u[k]) > Math.abs(u[ax])) ax = k;
+      const n = [0, 0, 0]; n[ax] = Math.sign(u[ax]);
+      return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...DIE_N[i ? b : a]), new THREE.Vector3(...n));
+    });
+    return { roll, starts, offs };
+  }
+  function placeRoll(pr) {
+    R.dice.mem.position.y = DRUM_Y;
+    R.dice.d.forEach((m, i) => { m.position.fromArray(pr.starts[i].p); m.quaternion.fromArray(pr.starts[i].q); m.children.forEach(c => c.quaternion.copy(pr.offs[i])); });
+  }
+  async function bounceDice(pr) {
+    const D = R.dice, roll = pr.roll;
     sfx('rl-whoosh', 0.4, 1.3);
-    await tween(240, k => { const dip = Math.sin(k * Math.PI * 0.5) * 0.28; D.mem.position.y = DRUM_Y - dip; D.d.forEach(m => { m.position.y = DIE_UP - dip; }); });   // мембрана «заряджається»
-    const kick = [0, 0];
-    await Promise.all(D.d.map((m, i) => {
-      const fin = dieQuat(i ? b : a), ax = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), sq = new THREE.Quaternion();
-      const x0 = m.position.x, z0 = m.position.z, x1 = (i ? 0.85 : -0.85) + (Math.random() - 0.5) * 0.7, z1 = 0.2 + (Math.random() - 0.5) * 1.2, off = i * 0.07;
-      let seg = 0;
-      return tween(T, k => {
-        let t = Math.max(0, k - off) / (1 - off) * T, j = 0;                 // другий кубик трохи відстає — стрибають не синхронно
-        while (j < H.length - 1 && t > dur[j]) { t -= dur[j]; j++; }
-        const u = Math.min(1, t / dur[j]);
-        if (j !== seg) { seg = j; kick[i] = 1; sfx('pl-peg', 0.55 - j * 0.08, 0.6 + i * 0.08 + j * 0.05); }
-        m.position.set(x0 + (x1 - x0) * smooth(k), DIE_UP + H[j] * 4 * u * (1 - u), z0 + (z1 - z0) * smooth(k));
-        sq.setFromAxisAngle(ax, Math.pow(1 - k, 1.8) * 26); m.quaternion.copy(sq).multiply(fin);
-        if (i === 0) { kick[0] *= 0.86; kick[1] *= 0.86; D.mem.position.y = DRUM_Y - Math.max(kick[0], kick[1]) * 0.16; }   // мембрана здригається від кожного удару
-      }, t => t);
-    }));
-    D.mem.position.y = DRUM_Y; D.d.forEach(m => { m.position.y = DIE_UP; });
+    await tween(200, k => { const dip = Math.sin(k * Math.PI * 0.5) * 0.25; D.mem.position.y = DRUM_Y - dip; D.d.forEach(m => { m.position.y = DIE_UP - dip; }); });   // мембрана «заряджається»
+    const F = roll.fr, N = F.length, endQ = roll.bs.map(bb => flatQ(bb.q)); let dip = 0, lastSnd = 0;
+    await tween(N / 60 * 1000 + 160, (k, ms) => {
+      const f = Math.min(N - 1, k * (N + 10) ), i0 = Math.min(N - 1, Math.floor(f)), i1 = Math.min(N - 1, i0 + 1), u = f - i0;
+      D.d.forEach((m, d) => {
+        const A = F[i0][d], B = F[i1][d];
+        m.position.set(A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u);
+        m.quaternion.set(A[3], A[4], A[5], A[6]).slerp(new THREE.Quaternion(B[3], B[4], B[5], B[6]), u);
+        if (f >= N - 1) { const kk = Math.min(1, (f - (N - 1)) / 10); m.quaternion.slerp(endQ[d], kk); m.position.y += (DIE_UP - m.position.y) * kk; }
+      });
+      const e = roll.evs[i0] || { floor: 0, hit: 0 };
+      if (e.floor > 0.6) dip = Math.max(dip, Math.min(0.14, e.floor * 0.02));
+      const now = performance.now(), hj = Math.max(e.floor, e.hit);
+      if (hj > 1.2 && now - lastSnd > 70) { lastSnd = now; sfx('pl-peg', Math.min(0.7, 0.15 + hj * 0.05), 0.55 + Math.random() * 0.25); }
+      dip *= 0.85; D.mem.position.y = DRUM_Y + (e.mem || 0) - dip;
+    }, t => t);
+    D.mem.position.y = DRUM_Y;
+    D.d.forEach((m, d) => { m.quaternion.copy(endQ[d]); m.position.y = DIE_UP; });
   }
   async function playDice(my, stake) {
-    diceRest(6, 6); await toStage('dice'); if (my !== token) return null;
+    // результат і сам кидок рахуємо до показу — щоб розставити цифри на кубиках
+    const a = 1 + rnd(6), b = 1 + rnd(6), pr = prepRoll(a, b);
+    if (pr) placeRoll(pr); else diceRest(a, b);
+    await toStage('dice'); if (my !== token) return null;
     return new Promise(res => {
       info('Кубики', 'бросок'); say('Множитель — больший кубик, дубль удваивает. Выпала единица — всё сгорает');
       setCtrl('<button class="sk-btn sk-go" type="button" id="sk-roll">Подбросить кубики</button>');
       $('sk-roll').onclick = async () => {
         setCtrl('');
-        const a = 1 + rnd(6), b = 1 + rnd(6), hi = Math.max(a, b), mult = a === 1 || b === 1 ? 0 : a === b ? hi * 2 : hi;
-        await bounceDice(a, b); if (my !== token) return res(null);
+        const hi = Math.max(a, b), mult = a === 1 || b === 1 ? 0 : a === b ? (hi === 6 ? 15 : hi * 2) : hi;   // 6–6 — максимум x15
+        if (pr) await bounceDice(pr); if (my !== token) return res(null);
         info('Кубики', mult ? xs(mult) + ' = ' + fmt(stake * mult) : 'x0');
-        if (!mult) { sfx('dnd-bad', 0.7); say('Выпала единица (' + a + ' и ' + b + ') — ставка сгорела'); }
+        if (!mult) { say('Выпала единица (' + a + ' и ' + b + ') — ставка сгорела'); }
         else if (a === b) { sfx('pl-double', 0.7); say('Дубль ' + a + '–' + b + ': x' + hi + ' удваивается — <b>' + xs(mult) + '</b>'); }
-        else { sfx(mult >= 5 ? 'pl-win' : 'dnd-good', 0.7); say('Выпало ' + a + ' и ' + b + ' — больший ' + hi + ', итог <b>' + xs(mult) + '</b>'); }
+        else { if (mult >= 5) sfx('pl-win', 0.7); say('Выпало ' + a + ' и ' + b + ' — больший ' + hi + ', итог <b>' + xs(mult) + '</b>'); }
         penguinReact(my, mult >= 4); res(mult);
       };
     });
   }
-  // ── бонус «Выше-ниже»: вгадати, старша наступна карта чи молодша (рівна — зараховується). До п'яти вгадувань: x2 → x10.
-  //    Помилка згоряє все (x0); після кожної вгаданої можна забрати. HL[n − 1] — множник за n вгаданих. ──
-  const HL = [2, 3, 4, 6, 10], RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'В', 'Д', 'К', 'Т'], SUITS = ['♠', '♥', '♦', '♣'];
+  // ── бонус «Выше-ниже» (як hi-lo у казино): «выше или равно» / «ниже или равно», множник кроку = 0.97 / шанс
+  //    (ниже короля — 12 із 13, 92 % → x1,05; выше двійки так само; рідкісний вибір — великий множник). Множники кроків
+  //    перемножуються, максимум x10 — тоді бонус закінчується сам. Вибір зі 100 % (ниже туза) недоступний.
+  //    Помилка згоряє все (x0); після кожної вгаданої можна забрати. HL — позначки на драбині (світяться, коли загальний множник їх досяг). ──
+  const HL = [1.5, 2, 3, 5, 10], HL_MAX = 10, HL_RTP = 0.97, RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'], SUITS = ['♠', '♥', '♦', '♣'];
   const CARD = { cur: [-1.0, 3.0], next: [0.9, 3.0], y0: 1.85 };
+  // розкладка значків на числових картах (частки ширини/висоти поля всередині рамки)
+  const PIPL = { 2: [[.5, 0], [.5, 1]], 3: [[.5, 0], [.5, .5], [.5, 1]], 4: [[0, 0], [1, 0], [0, 1], [1, 1]], 5: [[0, 0], [1, 0], [.5, .5], [0, 1], [1, 1]],
+    6: [[0, 0], [1, 0], [0, .5], [1, .5], [0, 1], [1, 1]], 7: [[0, 0], [1, 0], [.5, .25], [0, .5], [1, .5], [0, 1], [1, 1]], 8: [[0, 0], [1, 0], [.5, .25], [0, .5], [1, .5], [.5, .75], [0, 1], [1, 1]],
+    9: [[0, 0], [1, 0], [0, 1 / 3], [1, 1 / 3], [.5, .5], [0, 2 / 3], [1, 2 / 3], [0, 1], [1, 1]], 10: [[0, 0], [1, 0], [.5, 1 / 6], [0, 1 / 3], [1, 1 / 3], [0, 2 / 3], [1, 2 / 3], [.5, 5 / 6], [0, 1], [1, 1]] };
+  // лице карти — текстура з колоди «52-Card Deck» (Yanez-Designs, Sketchfab, CC BY 4.0); файл r_s.jpg, r: 0 — двійка … 12 — туз, s — як у SUITS.
+  //    У файлах картинка віддзеркалена — перевертаємо по горизонталі. Поки вантажиться — видно намальоване лице нижче.
+  const CARD_TL = new THREE.TextureLoader();
   function cardFace(c) {
-    const t = canvasTex(256, 368), x = t.x, red = c.s === 1 || c.s === 2;
-    x.fillStyle = '#f6f1e4'; x.fillRect(0, 0, 256, 368); x.fillStyle = red ? '#c8172f' : '#14141c'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.font = '800 150px ' + FONT; x.fillText(RANKS[c.r], 128, 150); x.font = '110px sans-serif'; x.fillText(SUITS[c.s], 128, 285);
-    x.font = '800 40px ' + FONT; x.fillText(RANKS[c.r], 38, 40);
-    return new THREE.MeshStandardMaterial({ map: t.t, roughness: 0.6 });
+    const m = cardFaceDrawn(c), fb = m.map;
+    CARD_TL.load('/assets/img/stake/cards/' + c.r + '_' + c.s + '.jpg?v=1', t => {
+      t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; t.repeat.x = -1; t.offset.x = 1;
+      if (m.map !== fb) { t.dispose(); return; } m.map = t; m.needsUpdate = true; fb.dispose();
+    });
+    return m;
+  }
+  function cardFaceDrawn(c) {
+    const W = 512, H = 736, t = canvasTex(W, H), x = t.x, red = c.s === 1 || c.s === 2, ink = red ? '#c4142c' : '#15151d', rk = RANKS[c.r], su = SUITS[c.s];
+    x.fillStyle = '#fbf8f0'; x.fillRect(0, 0, W, H);
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = ink;
+    const corner = () => { x.font = '800 ' + (rk === '10' ? 64 : 76) + 'px ' + FONT; x.fillText(rk, 62, 72); x.font = '60px "Segoe UI Symbol", sans-serif'; x.fillText(su, 62, 140); };
+    corner(); x.save(); x.translate(W - 124, H - 212); corner(); x.restore();   // індекс у двох кутах; нижній не перевертаємо — інакше 9 читається як 6
+    const n = +rk;
+    if (n) {
+      const L = 150, T = 120, w = W - 300, h = H - 240;
+      x.font = '112px "Segoe UI Symbol", sans-serif';
+      for (const [u, v] of PIPL[n]) { x.save(); x.translate(L + u * w, T + v * h); if (v > .5) x.rotate(Math.PI); x.fillText(su, 0, 0); x.restore(); }
+    } else {
+      // J/Q/K/A — рамка з великою літерою й мастю (без чужих портретів)
+      x.strokeStyle = ink; x.lineWidth = 5; rrect(x, 120, 110, W - 240, H - 220, 18); x.stroke();
+      x.globalAlpha = 0.08; x.fillRect(120, 110, W - 240, H - 220); x.globalAlpha = 1;
+      if (rk === 'A') { x.font = '300px "Segoe UI Symbol", sans-serif'; x.fillText(su, W / 2, H / 2 + 10); }
+      else { x.font = '800 230px ' + FONT; x.fillText(rk, W / 2, H / 2 - 50); x.font = '120px "Segoe UI Symbol", sans-serif'; x.fillText(su, W / 2, H / 2 + 150); }
+    }
+    return new THREE.MeshStandardMaterial({ map: t.t, roughness: 0.35, envMap: R.env, envMapIntensity: 0.35 });   // лакований картон — легкий блиск
   }
   // карта стоїть на планці; сорочкою до камери, поки не розкрита (rotation.y = π)
   function newCard(c, x, faceUp) {
@@ -779,24 +1083,27 @@
     m.castShadow = true; m.position.set(x, 3.0, 0.05); m.rotation.y = faceUp ? 0 : Math.PI; C.g.add(m); C.list.push(m); return m;
   }
   function cardsClear() { const C = R.cards; for (const m of C.list) { C.g.remove(m); if (m.material[4] !== C.edge) { if (m.material[4].map) m.material[4].map.dispose(); m.material[4].dispose(); } } C.list = []; }
-  function ladder(step) { R.cards.lad.forEach((l, i) => l.userData.set(xs(HL[i]), i === step - 1 ? '#0c0c14' : i < step ? '#fff' : '#a08890', i === step - 1 ? '#ffcf5a' : i < step ? '#0f6b46' : '#3a1420')); }   // step — скільки вже вгадано
+  function ladder(tot) { const step = HL.filter(v => tot >= v - 1e-9).length; R.cards.lad.forEach((l, i) => l.userData.set(xs(HL[i]), i === step - 1 ? '#0c0c14' : i < step ? '#fff' : '#a08890', i === step - 1 ? '#ffcf5a' : i < step ? '#0f6b46' : '#3a1420')); }   // tot — загальний множник
   async function playCards(my, stake) {
-    cardsClear(); ladder(0);   // жоден щабель ще не взято
+    cardsClear(); ladder(0);   // жодна позначка ще не досягнута
     // перша карта — із середини колоди (5…10), щоб перше рішення не було очевидним
-    let cur = { r: 3 + rnd(6), s: rnd(4) }, step = 0, busy = false;
+    let cur = { r: 3 + rnd(6), s: rnd(4) }, step = 0, tot = 1, busy = false;
     let mCur = newCard(cur, CARD.cur[0], true), mNext = newCard(null, CARD.next[0], false); const trail = [];
     await toStage('cards'); if (my !== token) return null;
     return new Promise(res => {
-      const cur_x = () => (step ? HL[step - 1] : 0);
-      const show = () => { ladder(step); info('Выше-ниже', step ? xs(cur_x()) + ' = ' + fmt(stake * cur_x()) : 'первая карта'); };
+      const cur_x = () => (step ? tot : 0);
+      // шанс «выше или равно» / «ниже или равно» для поточної карти (r: 0 — двійка … 12 — туз) і множник кроку
+      const odds = g => { const p = g === 'hi' ? (13 - cur.r) / 13 : (cur.r + 1) / 13; return { p, m: p >= 1 ? 1.01 : Math.max(1.01, Math.floor(HL_RTP / p * 100) / 100) }; };   // на тузі «ниже» (на двійці «выше») — 100 %, тож мінімальний x1,01: можна пройти крок і не забирати
+      const show = () => { ladder(tot); info('Выше-ниже', step ? xs(cur_x()) + ' = ' + fmt(stake * cur_x()) : 'первая карта'); };
       const offer = () => {
-        setCtrl('<button class="sk-btn sk-go" type="button" data-g="hi">Выше ▲</button><button class="sk-btn sk-go" type="button" data-g="lo">Ниже ▼</button>' + (step ? '<button class="sk-btn sk-ghost" type="button" id="sk-take">Забрать ' + xs(cur_x()) + '</button>' : ''));
+        const btn = (g, t) => { const o = odds(g); return o.m ? '<button class="sk-btn sk-go" type="button" data-g="' + g + '">' + t + ' ' + xs(o.m) + ' · ' + Math.round(o.p * 100) + '%</button>' : ''; };
+        setCtrl(btn('hi', 'Выше ▲') + btn('lo', 'Ниже ▼') + (step ? '<button class="sk-btn sk-ghost" type="button" id="sk-take">Забрать ' + xs(cur_x()) + '</button>' : ''));
         $('sk-ctrl').querySelectorAll('[data-g]').forEach(b => b.onclick = () => guess(b.dataset.g));
         if ($('sk-take')) $('sk-take').onclick = () => { if (busy) return; busy = true; setCtrl(''); sfx('dnd-deal', 0.7); say('Забрал <b>' + xs(cur_x()) + '</b>'); penguinReact(my, true); res(cur_x()); };
-        say('Карта ' + RANKS[cur.r] + ' — следующая старше или младше? Равная засчитывается, ошибка сжигает всё');
+        say('Карта ' + RANKS[cur.r] + ' — следующая выше или ниже? Равная засчитывается, чем вероятнее — тем меньше множитель. Ошибка сжигает всё, максимум ' + xs(HL_MAX));
       };
       const guess = async g => {
-        if (busy || my !== token) return; busy = true; setCtrl(''); sfx('dnd-tick', 0.6);
+        if (busy || my !== token) return; const gm = odds(g).m; if (!gm) return; busy = true; setCtrl(''); sfx('dnd-tick', 0.6);
         const nx = { r: rnd(13), s: rnd(4) };
         mNext.material[4] = cardFace(nx);
         await tween(450, k => { mNext.position.y = 3.0 + Math.sin(k * Math.PI) * 0.25; });                    // карта підстрибує перед розкриттям
@@ -806,8 +1113,8 @@
         if (my !== token) return res(null);
         const ok = nx.r === cur.r || (g === 'hi' ? nx.r > cur.r : nx.r < cur.r);
         await wait(500); if (my !== token) return res(null);
-        if (!ok) { sfx('dnd-bad', 0.7); tween(500, k => { mNext.rotation.z = Math.sin(k * Math.PI * 4) * 0.08 * (1 - k); }); say('Не угадал — ставка сгорела'); info('Выше-ниже', 'x0'); penguinReact(my, false); return res(0); }
-        step++; sfx('dnd-good', 0.7, 1 + step * 0.05); show();
+        if (!ok) { tween(500, k => { mNext.rotation.z = Math.sin(k * Math.PI * 4) * 0.08 * (1 - k); }); say('Не угадал — ставка сгорела'); info('Выше-ниже', 'x0'); penguinReact(my, false); return res(0); }
+        step++; tot = Math.min(HL_MAX, Math.round(tot * gm * 100) / 100); show();
         // розкрита карта стає поточною, попередня йде в ряд ліворуч (не більше трьох)
         trail.unshift(mCur); const old = trail.length > 3 ? trail.pop() : null;
         const from = trail.map(m => ({ x: m.position.x, s: m.scale.x })), nx0 = mNext.position.x;
@@ -819,7 +1126,7 @@
         if (old) { R.cards.g.remove(old); R.cards.list.splice(R.cards.list.indexOf(old), 1); }
         if (my !== token) return res(null);
         mCur = mNext; cur = nx;
-        if (step >= HL.length) { sfx('pl-win', 0.7); say('Пять из пяти — <b>' + xs(cur_x()) + '</b>!'); penguinReact(my, true); return res(cur_x()); }
+        if (tot >= HL_MAX) { sfx('pl-win', 0.7); say('Максимум — <b>' + xs(HL_MAX) + '</b>!'); penguinReact(my, true); return res(HL_MAX); }
         mNext = newCard(null, 6.5, false);
         await tween(350, k => { mNext.position.x = 6.5 + (CARD.next[0] - 6.5) * k; });
         if (my !== token) return res(null);
@@ -842,7 +1149,7 @@
     $('sk-result-b').innerHTML = '<button class="sk-btn sk-go" type="button" id="sk-again">Ещё спин</button><button class="sk-btn sk-ghost" type="button" onclick="startStake()">Другой игрок</button><button class="sk-btn sk-ghost" type="button" onclick="closeStakeOverlay()">Закрыть</button>';
     const again = S.player; $('sk-again').onclick = () => startStake(again);
     $('sk-result').classList.add('show');
-    sfx(win > S.bank ? 'rl-win' : win > 0 ? 'dnd-good' : 'dnd-bad', 0.7);
+    if (win > S.bank) sfx('rl-win', 0.7);   // звуки «вгадав / не вгадав» прибрано — лишився тільки звук великого виграшу
     if (typeof phase !== 'undefined') phase = 'idle';
     // у переможці — один раз за гравця, а не за кожен повторний спін
     if (norm(S.player) !== lastAdded) { lastAdded = norm(S.player); try { if (typeof addWinner === 'function') addWinner(S.player); } catch (e) { console.warn('[stake] addWinner', e); } }
@@ -890,8 +1197,7 @@
     $('sk-tools').onclick = onToolsClick;
     ov.classList.add('visible'); resize(); renderBets();
     if (!R.raf) R.raf = requestAnimationFrame(frame);
-    sfx('dnd-good', 0.6);
-  }
+      }
   function closeStakeOverlay() {
     token++; S = null;
     const m = $('stake-start'); if (m) m.classList.remove('show');

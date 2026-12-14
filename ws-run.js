@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   ws-run.js — реле /ws/run: режим «Ледоход» (забіг пінгвінів на вибування), хост (панель стрімера) ↔ усі глядачі.
+   ws-run.js — реле /ws/run: режим «Забег» (смуга перешкод на вибування), хост (панель стрімера) ↔ усі глядачі.
    Спільний модуль для bot.js (прод) і tools/preview.mjs (мок).
 
    Чим відрізняється від /ws/play (фінал Батл Рояля): рух кожного пінгвіна рахує ЙОГО сторінка, перешкоди
@@ -203,5 +203,7 @@ export function createRunRelay({ server, hostRoom, playerRoom, isBanned }) {
     }
   }, 30000);
   if (ticker.unref) ticker.unref(); if (sweep.unref) sweep.unref();
-  return { chatCode };
+  // чи йде зараз «Забег» у кімнаті: тоді /play?c=<канал> віддає сторінку забігу, а не фіналу Батл Рояля
+  const isOpen = id => { const r = rooms.get(String(id || 'main').toLowerCase()); return !!(r && r.open); };
+  return { chatCode, isOpen };
 }

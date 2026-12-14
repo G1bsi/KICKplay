@@ -5,6 +5,8 @@
 .sk-overlay::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, transparent 48%, rgba(10,0,4,.5) 100%); }
 .sk-close { position: absolute; top: 16px; left: 16px; z-index: 5; width: 38px; height: 38px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); color: var(--text-muted); font-size: 15px; cursor: pointer; }
 .sk-close:hover { color: #fff; }
+.sk-close { display: grid; place-items: center; padding: 0; }   /* іконка рівно по центру (гліфи у шрифті стояли зі зсувом) */
+.sk-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .sk-top { position: absolute; top: 16px; right: 20px; z-index: 4; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .sk-who { display: flex; align-items: center; gap: 12px; padding: 8px 22px 8px 8px; border-radius: 999px; background: #14141f; border: 1px solid rgba(255,255,255,.1); }
 .sk-av { position: relative; width: 46px; height: 46px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: #2a2a40; }
@@ -82,7 +84,7 @@
 .sk-start-x { position: absolute; top: 16px; right: 16px; width: 34px; height: 34px; border-radius: 11px; cursor: pointer; color: var(--text-muted); background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); padding: 0; }
 
 /* ⚙ шанси колеса — панель під кнопкою */
-.sk-gear { left: 62px; font-size: 17px; }
+.sk-gear { left: 62px; }
 .sk-odds { position: absolute; top: 62px; left: 16px; z-index: 6; width: 260px; padding: 14px; border-radius: 14px; display: none;
   background: rgba(14,10,18,.94); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 18px 50px rgba(0,0,0,.5); font: 600 13px var(--font-ui, Manrope, sans-serif); color: #fff; }
 .sk-odds.on { display: block; }

@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   run-core.js — «Ледоход»: рівні, рух пінгвіна й боти. Без three і DOM: один код у сторінки гравця, у панелі
+   run-core.js — «Забег»: рівні, рух бігуна й боти. Без three і DOM: один код у сторінки гравця, у панелі
    стрімера (боти, перевірка) і в перевірках через node.
    Усе, що рухається на рівні, — чиста функція часу t (секунди від старту раунду), тож у всіх гравців перешкоди
    стоять однаково без жодного пересилання. Рівень збирається з seed — щоразу інший порядок ділянок.
@@ -188,7 +188,7 @@ const SECTIONS = {
   // поршні, що спихають у воду
   push(L, c, R) { const d = 27; box(L, { x: 0, y: c.y, z: c.z + d / 2, w: 9, d }); for (let i = 0; i < 5; i++) { const s = i & 1 ? 1 : -1; box(L, { x: s * 7.6, y: c.y + 1.7, z: c.z + 3.6 + i * 5, w: 6, d: 2.5, h: 1.6, mat: 'push', mv: { ax: 'x', a: -s * 6.2, T: 3.1 + R() * 0.9, p: R(), push: true } }); } c.z += d; },
 };
-const SEC_NAME = { floes: 'Льдины', spin: 'Вертушки', hill: 'Снежный склон', pend: 'Маятники', wall: 'Ледяная стена', discs: 'Карусели', push: 'Поршни' };
+const SEC_NAME = { floes: 'Качели', spin: 'Вертушки', hill: 'Горка с мячами', pend: 'Маятники', wall: 'Стена с батутами', discs: 'Карусели', push: 'Поршни' };
 
 function race(seed, n) {
   const R = rng(seed), L = level('race'), c = { z: 0, y: 0 };
@@ -205,7 +205,7 @@ function race(seed, n) {
   for (let i = 0; i < 3; i++) L.bumps.push({ x: (i - 1) * 3.1, y: dy * 0.45, z: c.z - d * 0.45 + (i & 1 ? 2 : 0), r: 0.7, h: 1.5 });
   box(L, { x: 0, y: 0, z: c.z + 8, w: 18, d: 16, mat: 'start' }); L.fin = c.z + 4; L.len = L.fin;
   L.spawn = i => ({ x: ((i % Math.floor(sw / 1.25)) + 0.5) * 1.25 - sw / 2 + 0.2, y: 0, z: -2 - (Math.floor(i / Math.floor(sw / 1.25)) % 11) * 1.25 });
-  L.title = 'Переправа'; L.hint = 'Добеги до финиша первым. Упал в воду — вернёшься к последнему флажку'; L.time = 150;
+  L.title = 'Полоса препятствий'; L.hint = 'Добеги до финиша первым. Упал в воду — вернёшься к последнему флажку'; L.time = 150;
   return L;
 }
 // льдины, що тонуть за розкладом (seed), → вибуває той, хто впав
@@ -230,7 +230,7 @@ function floeField(L, R, side, round, size, waves, hard) {
 }
 function floes(seed, n) {
   const R = rng(seed), L = level('floes'); floeField(L, R, clamp(Math.round(5.5 + Math.sqrt(n) * 0.6), 7, 11), false, 3.5, 20, 0.44);
-  L.cps.push({ x: 0, y: 0, z: 0, w: 4 }); L.title = 'Тонкий лёд'; L.hint = 'Краснеющая льдина сейчас утонет. Упал в воду — выбыл'; L.time = L.endT; return L;
+  L.cps.push({ x: 0, y: 0, z: 0, w: 4 }); L.title = 'Шаткий пол'; L.hint = 'Покрасневшая плитка сейчас уйдёт под воду. Упал — выбыл'; L.time = L.endT; return L;
 }
 function final(seed) {
   const R = rng(seed), L = level('final'); const t = floeField(L, R, 7, true, 3.5, 18, 0.22);
@@ -239,7 +239,7 @@ function final(seed) {
   box(L, { x: 0, y: 1.6, z: 0, w: 1.1, d: 1.1, h: 1.6, mat: 'post', tl: [[L.endT - 4, L.endT - 2, 1e9]] });
   L.bars.push({ x: 0, y: 0.6, z: 0, len: L.half + 0.4, r: 0.27, w: 0.95 * (R() < 0.5 ? -1 : 1), acc: 0.016, p: R() * TAU, arms: 1, hold: 3.5 });
   L.bars.push({ x: 0, y: 0.6, z: 0, len: L.half + 0.4, r: 0.27, w: -0.7 * Math.sign(L.bars[0].w), acc: 0.012, p: R() * TAU, arms: 1, from: 28, hold: 1.5 });
-  L.cps.push({ x: 0, y: 0, z: 0, w: 4 }); L.title = 'Последняя льдина'; L.hint = 'Прыгай через брёвна и не утони. Последний на льду забирает приз'; L.time = L.endT; return L;
+  L.cps.push({ x: 0, y: 0, z: 0, w: 4 }); L.title = 'Последний остров'; L.hint = 'Прыгай через валики и не упади. Последний на ногах забирает приз'; L.time = L.endT; return L;
 }
 // майданчик, поки чекаємо старту: побігати й освоїти керування
 function lobby() {

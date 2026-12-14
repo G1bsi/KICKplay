@@ -60,7 +60,8 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
   }
   const isFinalist = (r, nick) => r.finalists.has(String(nick).toLowerCase());
   const KEY_RE = /^[a-z0-9]{4,16}$/;
-  function keyOf(req) { try { const k = String(new URL(req.url, 'http://x').searchParams.get('k') || '').toLowerCase(); return KEY_RE.test(k) ? k : ''; } catch { return ''; } }
+  // k=cur — «поточний фінал»: так заходить іконка з екрана «Домой» на iPhone (збережене посилання без ключа конкретного фіналу); вхід однаково лише кодом із чату
+  function keyOf(req) { try { const k = String(new URL(req.url, 'http://x').searchParams.get('k') || '').toLowerCase(); return k === 'cur' || KEY_RE.test(k) ? k : ''; } catch { return ''; } }
   // посилання від минулого фіналу: кажемо сторінці й закриваємо сокет (4004 — сторінка не перепідключається)
   function stale(ws) {
     if (ws._code) ws._code = null;
@@ -132,7 +133,7 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
           return;
         }
         const r = room(playerRoom(req)); ws._role = 'player'; ws._room = r; ws._k = keyOf(req);
-        if (r.key && ws._k !== r.key) { stale(ws); return; }   // посилання від іншого (минулого) фіналу
+        if (r.key && ws._k !== r.key && ws._k !== 'cur') { stale(ws); return; }   // посилання від іншого (минулого) фіналу
         if (typeof m.token === 'string' && r.tokens.has(m.token) && isFinalist(r, r.tokens.get(m.token))) {
           bindPlayer(r, ws, r.tokens.get(m.token), m.token);   // повторний вхід без коду
           return;

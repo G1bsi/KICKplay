@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   run-page.js — «Ледоход», сторінка гравця /run?c=<канал>.
+   run-page.js — «Забег», сторінка гравця /play?c=<канал> (те саме посилання, що й фінал Батл Рояля; /run?c= теж працює).
    Свій пінгвін рахується тут (60 кроків/с), перешкоди — з годинника сервера, тож у всіх однакові.
    Позицію шлемо 10 разів/с; фініш і падіння — повідомленням панелі стрімера, вона веде гру.
    ══════════════════════════════════════════════════════════════ */
@@ -10,6 +10,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (TOUCH) document.body.classList.add('touch');
 const ROOM = new URLSearchParams(location.search).get('c') || 'main', TOK = 'run_tok_' + ROOM;
+const ON_PLAY = /^\/play\/?$/.test(location.pathname);   // зайшли за спільним посиланням /play?c=
 const sfx = (n, v, r) => { try { if (window.KPS) KPS.play(n, v == null ? 0.6 : v, r || 1); } catch (e) { /* без звуку */ } };
 
 // ── стан ──
@@ -35,7 +36,7 @@ const net = new RunNet({
 });
 function onMsg(m) {
   switch (m.t) {
-    case 'closed': G.open = false; G.mode = 'closed'; show('scr-closed'); $('hud').classList.add('hidden'); endRound(); break;
+    case 'closed': G.open = false; G.mode = 'closed'; show('scr-closed'); $('hud').classList.add('hidden'); endRound(); if (ON_PLAY) setTimeout(() => location.reload(), 1500); break;   // забіг закрили — за цим посиланням знову фінал Батл Рояля
     case 'open': break;   // далі прийде code або bound
     case 'full': show('scr-code'); $('r-code').textContent = '—'; $('r-denied').textContent = 'Слишком много игроков — попробуй чуть позже'; $('r-denied').classList.remove('hidden'); break;
     case 'code': G.open = true; G.mode = 'code'; $('r-code').textContent = '!' + m.code; show('scr-code'); devButtons(m.code); break;
@@ -63,7 +64,7 @@ function onMsg(m) {
 function devButtons(code) {
   const el = $('r-dev'); el.innerHTML = '';
   if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
-  el.innerHTML = 'ТЕСТ (только локально): ' + ['Пингвин', 'Лёдик', 'Снежок'].map(n => '<button type="button" data-n="' + n + '">Войти как ' + n + '</button>').join('');
+  el.innerHTML = 'ТЕСТ (только локально): ' + ['Бегун', 'Прыгун', 'Шустрик'].map(n => '<button type="button" data-n="' + n + '">Войти как ' + n + '</button>').join('');
   el.querySelectorAll('button').forEach(b => b.onclick = () => fetch('/api/mock/bind', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, nick: b.dataset.n + (Math.random() * 90 + 10 | 0) }) }));
 }
 
@@ -85,7 +86,7 @@ function startRound(r, st) {
 function hudSt() {
   const r = G.round, s = G.st || {}, el = $('h-st'); if (!r) { el.innerHTML = ''; return; }
   const total = r.ids.length, done = (s.done || []).length, out = (s.out || []).length;
-  el.innerHTML = G.L.kind === 'race' ? '<div>Прошли <em>' + done + '</em> / ' + r.need + '</div>' : '<div>На льду <em>' + (total - out) + '</em> / ' + total + '</div>' + (r.need > 1 ? '<div>Пройдут ' + r.need + '</div>' : '');
+  el.innerHTML = G.L.kind === 'race' ? '<div>Прошли <em>' + done + '</em> / ' + r.need + '</div>' : '<div>В игре <em>' + (total - out) + '</em> / ' + total + '</div>' + (r.need > 1 ? '<div>Пройдут ' + r.need + '</div>' : '');
 }
 function finish(quiet) { if (G.done) return; G.done = true; G.active = false; sendPos(true); if (!quiet) { net.send({ t: 'fin', r: G.round.r }); sfx('dnd-good', 0.7); msg('ok', 'ПРОШЁЛ!', 'Ждём остальных', 0); } else msg('ok', 'ПРОШЁЛ!', '', 4000); spec(true); }
 function goOut(why) { if (G.out || !G.round) return; G.out = true; G.active = false; sendPos(true); if (why == null) net.send({ t: 'out', r: G.round.r }); sfx('dnd-bad', 0.6); msg('bad', 'ВЫБЫЛ', why || 'Смотри, кто дойдёт до конца', 5000); spec(true); }

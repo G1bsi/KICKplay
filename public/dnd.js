@@ -1,6 +1,6 @@
 /* ══════════════════════════════════════════════════════════════
    💼 НИЩИЙ КЕЙС (DnD) — режим за мотивами власної гри стрімера (bonusbuy-widget/dnd-*.html):
-   16 кейсів із сумами; переможець розіграшу вибирає свій кейс і відкриває решту,
+   10 кейсів із сумами (до 2026-12-15 було 16); переможець розіграшу вибирає свій кейс і відкриває решту,
    після 6-го і 12-го відкритого дзвонить банкір із пропозицією, на двох кейсах —
    фінал «оставить свой / поменять». Грою керує лише стрімер — кліками по кейсах
    і кнопках (гравець підказує йому голосом / в чаті, сам чат грою не керує).
@@ -15,12 +15,13 @@
   // (підготовка — blender/dnd_phone_import.py); не завантажився — лишається власний телефон із dnd.glb
   const PHONE_GLB = '/assets/models/dnd/phone.glb?v=20261125a';
   const RINGS = 2, RING_MS = 1100;   // скільки дзвінків і як часто
-  const N = 16, CUR = ' ₽';
+  const N = 10, CUR = ' ₽';
   const LS_KEY = 'dnd_settings';
-  // раунди як у ТВ-шоу: відкрий 4, 3, 3, 2, 1 — і після кожного дзвонить банкір; після 14-го — фінал на двох кейсах
-  const BANK_AT = [4, 7, 10, 12, 13];
+  // раунди: відкрий 4, потім 3 — після кожного дзвонить банкір; ще 1 — і фінал на двох кейсах (N − 2 відкритих)
+  // 2026-12-15 власник попросив коротшу гру: 10 кейсів замість 16 і менше дзвінків (було після 4, 7, 10, 12, 13)
+  const BANK_AT = [4, 7], LAST = N - 2;
   // яку частку «справедливої» суми банкір дає залежно від кількості відкритих кейсів (ближче до фіналу — щедріше)
-  const BANK_K = [[0, 0.22], [4, 0.30], [7, 0.45], [10, 0.60], [12, 0.75], [13, 0.88], [14, 0.92]];
+  const BANK_K = [[0, 0.22], [4, 0.38], [7, 0.7], [8, 0.92]];
   const C = new THREE.Vector3(0, 0, 6);   // центр дуг розкладки (як у blender/dnd_studio.py)
   const CAM0 = { pos: new THREE.Vector3(0, 5.5, 13.4), look: new THREE.Vector3(0, 1.0, -0.6) };
   const POD = new THREE.Vector3(-4.5, 0, 4.2), PHONE = new THREE.Vector3(4.5, 0, 4.2);   // подіум гравця і телефон банкіра — спереду з боків
@@ -58,15 +59,16 @@
   }
   // крок округлення: «гарне» число ≤ діапазон/60 (для 2000…50000 — 500, як у пульті)
   function niceStep(x) { if (x <= 1) return 1; const p = Math.pow(10, Math.floor(Math.log10(x))); for (const m of [5, 2, 1]) if (m * p <= x) return m * p; return p; }
-  // 16 сум: ліві 8 — дрібні (густо біля мінімуму), праві 8 — великі (рідшають до максимуму).
+  // N сум: ліва половина — дрібні (густо біля мінімуму), права — великі (рідшають до максимуму).
   // Без налаштувань «шансу»: розклад завжди однаковий, по кейсах суми тасуються випадково
   function genValues(c) {
     const step = niceStep((c.max - c.min) / 60), r = v => Math.round(v / step) * step;
     const skew = 0;
     const mid = r(c.min + (c.max - c.min) * (0.5 + skew * 0.4));
     const all0 = [];
-    for (let i = 0; i < 8; i++) all0.push(r(c.min + (mid - c.min) * Math.pow(i / 7, 0.7)));
-    for (let i = 0; i < 8; i++) all0.push(r(mid + (c.max - mid) * Math.pow(i / 7, 1.3)));
+    const h = N / 2;
+    for (let i = 0; i < h; i++) all0.push(r(c.min + (mid - c.min) * Math.pow(i / (h - 1), 0.7)));
+    for (let i = 0; i < h; i++) all0.push(r(mid + (c.max - mid) * Math.pow(i / (h - 1), 1.3)));
     let all = [...new Set(all0.map(v => Math.max(step, v)))].sort((a, b) => a - b);
     let guard = 0;
     while (all.length < N && guard++ < 40) {
@@ -148,7 +150,7 @@
       '<div class="dnd-top"><div class="dnd-who" id="dnd-who"><div class="dnd-av" id="dnd-av"><span></span><img alt=""></div><div><div class="dnd-who-k">Играет</div><div class="dnd-who-n" id="dnd-who-n">…</div><div class="kp-winfo kp-winfo-sm" id="dnd-winfo"></div></div></div>' +
         '<div class="dnd-offers" id="dnd-offers"></div><div class="dnd-chat" id="dnd-chat"></div></div>' +
       '<div class="dnd-panel" id="dnd-panel">' +
-        '<div class="dnd-panel-h"><div><div class="dnd-panel-t">Суммы в кейсах</div><div class="dnd-panel-s">16 кейсов от мин. до макс.</div></div></div>' +
+        '<div class="dnd-panel-h"><div><div class="dnd-panel-t">Суммы в кейсах</div><div class="dnd-panel-s">' + N + ' кейсов от мин. до макс.</div></div></div>' +
         '<div class="dnd-range">' +
           '<label class="dnd-field"><span>от</span><input id="dnd-min" type="text" inputmode="numeric" value="' + c.min + '"></label>' +
           '<span class="dnd-dash">—</span>' +
@@ -191,7 +193,7 @@
     const sorted = S.values.slice().sort((a, b) => a - b);
     const gone = new Set(); for (let n = 1; n <= N; n++) if (S.cases[n].open) gone.add(S.cases[n].v);
     const remain = sorted.filter(v => !gone.has(v)).length;
-    for (const [id, part] of [['dnd-board-l', sorted.slice(0, 8)], ['dnd-board-r', sorted.slice(8)]]) {
+    for (const [id, part] of [['dnd-board-l', sorted.slice(0, N / 2)], ['dnd-board-r', sorted.slice(N / 2)]]) {
       const box = $(id);
       if (box.children.length !== 8) box.innerHTML = part.map(() => '<div class="dnd-slot"><span></span></div>').join('');
       part.forEach((v, i) => {
@@ -436,10 +438,10 @@
     const bigScreen = tStage.getObjectByName('DND_BigScreen');
     if (bigScreen) bigScreen.traverse(m => { if (m.isMesh) { m.material = new THREE.MeshBasicMaterial({ map: scr.tex, toneMapped: false }); m.material.color.setScalar(0.92); m.castShadow = false; } });
 
-    // розкладка: задній ряд (1–8) на ярусі, передній (9–16) — ближче до камери
+    // розкладка: задній ряд (1–5) на ярусі, передній (6–10) — ближче до камери
     const slots = [];
-    const row = (R0, deg, y) => { const out = []; for (let i = 0; i < 8; i++) { const a = THREE.MathUtils.degToRad(-deg + (2 * deg) * i / 7); out.push({ p: new THREE.Vector3(C.x + R0 * Math.sin(a), y, C.z - R0 * Math.cos(a)) }); } return out; };
-    slots.push(...row(9.6, 29, 0.75), ...row(7.0, 36, 0));
+    const row = (R0, deg, y) => { const out = [], k = N / 2; for (let i = 0; i < k; i++) { const a = THREE.MathUtils.degToRad(-deg + (2 * deg) * i / (k - 1)); out.push({ p: new THREE.Vector3(C.x + R0 * Math.sin(a), y, C.z - R0 * Math.cos(a)) }); } return out; };
+    slots.push(...row(9.6, 20, 0.75), ...row(7.0, 25, 0));
     const peds = [], cases = [];
     const seatOf = (o, name) => { o.updateMatrixWorld(true); const s = o.getObjectByName(name); const p = new THREE.Vector3(), q = new THREE.Quaternion(); s.getWorldPosition(p); s.getWorldQuaternion(q); return { p, q }; };
     slots.forEach((sl, i) => {
@@ -779,7 +781,7 @@
     S.state = 'choose';
     R.flash = { c: '#ffd36a', t: performance.now(), d: 900 };
     drawScreen([{ t: 'ВЫБЕРИ', size: 120 }, { t: 'СВОЙ КЕЙС', size: 120 }]);
-    say('Выбери свой кейс', '<b>' + esc(S.player) + '</b> называет номер <b>1–16</b> — этот кейс будет его до конца игры');
+    say('Выбери свой кейс', '<b>' + esc(S.player) + '</b> называет номер <b>1–' + N + '</b> — этот кейс будет его до конца игры');
     setCtrl('<button class="dnd-btn dnd-ghost" id="dnd-reroll">' + ICO.user + 'Другой игрок</button><button class="dnd-btn dnd-ghost" onclick="closeDndOverlay()">Закрыть</button>');
     // інший гравець — те саме вікно: вписати нік або рулетка (студія вже завантажена — на час прокруту ховаємо її)
     $('dnd-reroll').onclick = async () => {
@@ -833,7 +835,7 @@
     promptOpen();
   }
   function promptOpen() {
-    const op = openedCount(), next = BANK_AT.find(t => t > op) || 14, left = next - op;
+    const op = openedCount(), next = BANK_AT.find(t => t > op) || LAST, left = next - op;
     drawScreen([{ t: 'ОТКРОЙ', size: 120 }, { t: left + ' ' + caseWord(left).toUpperCase(), size: 110 }]);
     say((op === 0 || BANK_AT.includes(op) ? 'Открой ' : 'Открой ещё ') + left + ' ' + caseWord(left), '<b>' + esc(S.player) + '</b> называет номера — открываем по одному');
     setCtrl('<button class="dnd-btn dnd-ghost" id="dnd-bank">' + ICO.phone + 'Банкир</button><button class="dnd-btn dnd-ghost" onclick="closeDndOverlay()">Закрыть</button>');
@@ -925,7 +927,7 @@
     R.spot.intensity = 0;
     setGlow(R.peds[R.cases[n - 1].home].glow, '#3b3550', 0.25);
     const op = openedCount();
-    if (op >= 14) { await camHome(600); if (my !== token) return; S.busy = false; return final(); }
+    if (op >= LAST) { await camHome(600); if (my !== token) return; S.busy = false; return final(); }
     if (BANK_AT.includes(op)) { S.busy = false; return banker(); }
     await camHome(600);
     if (my !== token) return;

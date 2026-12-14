@@ -76,6 +76,8 @@ let MOCK_BL = [];   // блеклист у памʼяті превʼю (як raf
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
 
+  if (url === '/api/live') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ run: runRelay.isOpen('main') })); }
+
   // Живий чат (SSE) — щоб бачити, як виглядає панель чату під навантаженням
   if (url === '/api/chat/stream') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
@@ -330,7 +332,7 @@ const server = http.createServer((req, res) => {
 
   // /play — сторінка гравця (у проді bot.js теж віддає її без сесії)
   const rel  = url === '/' ? 'index.html'
-             : url === '/play' ? 'play.html'
+             : url === '/play' ? (runRelay.isOpen('main') ? 'run.html' : 'play.html')
              : url === '/run' ? 'run.html'
              : url.replace(/^\/assets\//, '/');
   const file = path.resolve(ROOT, '.' + (rel.startsWith('/') ? rel : '/' + rel));

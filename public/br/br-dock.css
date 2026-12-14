@@ -37,7 +37,8 @@
 .rl-slots { display: flex; gap: 10px; align-items: flex-end; }
 .rl-slot {
   --c1: #7a8bb8; --c2: #3b4a73; --glow: rgba(140, 160, 255, 0.45);
-  position: relative; width: 78px; height: 78px; padding: 0; border: 0; border-radius: 16px; cursor: pointer;
+  position: relative; flex: 0 0 auto; width: 78px; height: 78px; padding: 0; border: 0; border-radius: 16px; cursor: pointer;
+  padding: 0 !important;   /* старі #rl-zone-btn/#rl-fight-btn із royale.css давали 34px збоку — плитки були різної ширини */
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
   color: #fff; overflow: hidden; isolation: isolate;
   background:

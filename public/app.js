@@ -294,6 +294,7 @@ async function loadState() {
   document.body.classList.toggle('kp-multi', KP_MULTI);   // кнопка «Связь» постійно — лише в мультистрімі (zloyn)
   if (Array.isArray(state.ytNames)) { const n0 = KP_YT.size; for (const n of state.ytNames) KP_YT.add(String(n).toLowerCase()); if (KP_YT.size !== n0) renderWinners(); }   // значки платформи в «Победителях»
   syncSubsOnly(state);
+  if (state.stakeAllowed && window.kpStakeAllow) window.kpStakeAllow();   // «Крейзи» — лише для каналів зі STAKE_CHANNELS
 
   document.getElementById('participants-count-title').textContent = state.count;
   renderBotStatus(state);

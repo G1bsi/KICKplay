@@ -30,19 +30,28 @@ function buzz(ms) { if (TOUCH && navigator.vibrate) try { navigator.vibrate(ms);
 
 // ── зʼєднання ──
 let ws = null, retry = 0, nick = '', myIdx = -1, phase = 'off', finalists = [];
-function wsUrl() { return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/play?c=' + encodeURIComponent(ROOM) + (FKEY ? '&k=' + encodeURIComponent(FKEY) : ''); }
+// те саме посилання веде й у «Забег»: поки не йде бій, раз на 4 с питаємо сервер — почався забіг → перезавантажуємось у нього
+setInterval(() => { if (phase === 'fight' || document.hidden) return; fetch('/api/live?c=' + encodeURIComponent(ROOM)).then(r => r.json()).then(j => { if (j && j.run) location.reload(); }).catch(() => {}); }, 4000);
+// відкрито як застосунок з екрана «Домой» (iPhone) — без панелей Safari; завжди йдемо в поточний фінал (k=cur), а не в той, з якого додали іконку
+const STANDALONE = !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches));
+const IOS = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// посилання без ключа (постійне посилання каналу) або іконка з «Домой» — завжди поточний фінал
+const FOLLOW = STANDALONE || !FKEY;
+function wsUrl() { const k = FOLLOW ? 'cur' : FKEY; return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/play?c=' + encodeURIComponent(ROOM) + (k ? '&k=' + encodeURIComponent(k) : ''); }
 function send(o) { if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(o)); } catch (e) { /* ок */ } } }
 function connect() {
   try { ws = new WebSocket(wsUrl()); } catch (e) { schedule(); return; }
   ws.onopen = () => { retry = 0; $('p-reconnect').classList.add('hidden'); let tok = null; try { tok = localStorage.getItem(TOKEN_KEY); } catch (e) {} send({ t: 'hello', role: 'player', token: tok }); };
   ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
-  ws.onclose = e => { ws = null; if (staleLink || (e && e.code === 4004)) return;   // посилання від минулого фіналу — не перепідключаємось
+  ws.onclose = e => { ws = null; if (FOLLOW && e && e.code === 4004) { schedule(); return; }   // новий фінал — просто перепідключаємось
+    if (staleLink || (e && e.code === 4004)) return;   // посилання від минулого фіналу — не перепідключаємось
     if (e && e.code === 4001) { $('p-off-t').textContent = 'Ты открыл игру в другой вкладке или на другом устройстве.'; $('p-off-btn').classList.remove('hidden'); screen('scr-off'); return; } $('p-reconnect').classList.remove('hidden'); schedule(); };
 }
 function schedule() { setTimeout(connect, Math.min(5000, 500 * (++retry))); }
 
 let staleLink = false;
 function onMsg(m) {
+  if (m.t === 'stale' && FOLLOW) { nick = ''; return; }   // іконка з екрана «Домой»: переходимо в новий фінал сама
   if (m.t === 'stale') {
     staleLink = true; nick = '';
     $('p-off-t').textContent = 'Эта ссылка от прошлого финала. Возьми новую — она в чате стрима и на экране стримера.';
@@ -72,7 +81,7 @@ function renderFinals(list) {
   const el = $('p-finals'); if (!el) return;
   el.innerHTML = list.length ? '<span>Финалисты:</span> ' + list.map(f => '<b style="color:' + esc(f.col || '#fff') + '">@' + esc(f.nick) + '</b>').join(' ') : '';
   // локальне превʼю: чату Kick немає — кнопки «Войти как …» імітують повідомлення з кодом від фіналіста
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && list.length) {
+  if (/^(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)$/.test(location.hostname) && list.length) {   // + телефон у тій самій Wi-Fi
     el.innerHTML += '<div class="p-dev">ТЕСТ (только локально): ' + list.map(f => '<button type="button" data-n="' + esc(f.nick) + '">Войти как ' + esc(f.nick) + '</button>').join('') + '</div>';
     el.querySelectorAll('.p-dev button').forEach(b => b.onclick = () => fetch('/api/mock/bind', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code: $('p-code').textContent, nick: b.dataset.n }) }));
@@ -143,19 +152,21 @@ function init3d() {
 //    0 — усе; 1 — роздільність не вища за 1×, тіні лише від карти й оновлюються раз на 4 кадри; 2 — без тіней, 0.8×; 3 — 0.62×, дальніх бійців не малюємо.
 //    Щабель живе до закриття вкладки (sessionStorage), тож наступний фінал одразу стартує на підібраному. ──
 let Q = 0, qN = 0, qSlow = 0, qHold = 0, qFrame = 0;
-try { Q = Math.max(0, Math.min(3, +sessionStorage.getItem('br_play_q') || 0)); } catch (e) {}
+try { Q = Math.max(0, Math.min(3, +sessionStorage.getItem('br_play_q2') || 0)); } catch (e) {}
 function applyQ() {
   if (!W) return;
-  W.R.setPixelRatio(Math.min([TOUCH ? 1.25 : 1.5, 1, 0.8, 0.62][Q], window.devicePixelRatio || 1));
+  // телефон: екран щільний (2–3 точки на піксель) — нижче 1× картинка «мильна» й пікселі дерев видно; тож на тачі щаблі 2 → 1.6 → 1.3 → 1
+  W.R.setPixelRatio(Math.min((TOUCH ? [2, 1.6, 1.3, 1] : [1.5, 1, 0.8, 0.62])[Q], window.devicePixelRatio || 1));
   if (!TOUCH) { W.L.sun.castShadow = Q < 2; W.R.shadowMap.autoUpdate = Q === 0; W.R.shadowMap.needsUpdate = true; }
   resize();
 }
 function qTick(ms) {
   if (!W || Q >= 3 || !W.fighters.length || document.hidden || ms > 250) return;
   const now = performance.now(); if (now < qHold) return;
-  qN++; if (ms > 24) qSlow++;
+  // телефони часто тримають 30 к/с (режим енергозбереження, iPhone) — це нормально, якість знижуємо лише нижче ~25 к/с
+  qN++; if (ms > (TOUCH ? 40 : 24)) qSlow++;
   if (qN < 90) return;
-  if (qSlow > 54) { Q++; applyQ(); qHold = now + 1500; try { sessionStorage.setItem('br_play_q', Q); } catch (e) {} }
+  if (qSlow > 54) { Q++; applyQ(); qHold = now + 1500; try { sessionStorage.setItem('br_play_q2', Q); } catch (e) {} }
   qN = qSlow = 0;
 }
 // бійців поза кадром не малюємо (у солдата 12 тис. трикутників і кістки — це найдорожче в сцені); тінь кидають лише ближні
@@ -727,7 +738,7 @@ const cv = $('p-cv');
 cv.addEventListener('mousedown', e => {
   unlockAudio();
   if (W && phase === 'fight' && !fpsOn() && lastState) { specNext(1); return; }
-  if (!TOUCH && document.pointerLockElement !== cv && fpsOn()) { try { cv.requestPointerLock(); } catch (er) {} return; }
+  if (!TOUCH && document.pointerLockElement !== cv && fpsOn()) { goFs(); try { cv.requestPointerLock(); } catch (er) {} return; }
   if (e.button === 2) { adsHeld = true; e.preventDefault(); } else if (e.button === 1) { throwNade(); e.preventDefault(); } else mouseDown = true;
 });
 addEventListener('mouseup', e => { if (e.button === 2) adsHeld = false; else if (e.button === 0) mouseDown = false; });
@@ -754,8 +765,10 @@ let lookTouch = null;
 let tSens = 1, autoFire = true;   // налаштування (⚙): чутливість обзору й автовогонь
 try { tSens = Math.max(0.4, Math.min(2.5, parseFloat(localStorage.getItem('kp_play_tsens')) || 1)); autoFire = localStorage.getItem('kp_play_af') !== '0'; } catch (e) {}
 const touchLayer = $('p-touch');
+let fsAuto = false;   // Android: перший дотик у бою — на весь екран (один раз; вийшов сам — більше не нав'язуємо)
 touchLayer.addEventListener('touchstart', e => {
   unlockAudio();
+  if (!fsAuto && fpsOn() && !fsEl() && !STANDALONE) { fsAuto = true; toggleFs(); }
   for (const t of e.changedTouches) {
     if (t.target && t.target.closest && t.target.closest('button, .p-tpanel')) continue;
     if (W && phase === 'fight' && !fpsOn() && lastState) { specNext(t.clientX < innerWidth / 2 ? -1 : 1); continue; }   // вибитий: тап — інший боєць
@@ -815,6 +828,8 @@ tbtn('p-ts-p', null, () => { tSens = Math.min(2.5, +(tSens + 0.1).toFixed(2)); t
 tbtn('p-taf', null, () => { autoFire = !autoFire; tSave(); }, true);
 tSetUi();
 function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
+// клік «играть» у фіналі (ПК) — одразу на весь екран: там же вмикається keyboard.lock, тож Ctrl+W / Ctrl+T не закривають вкладку
+function goFs() { if (fpsOn() && !fsEl()) toggleFs(); }
 function toggleFs() {
   const d = document.documentElement;
   try {
@@ -828,7 +843,10 @@ if (!(document.documentElement.requestFullscreen || document.documentElement.web
 tbtn('p-tfs', null, () => toggleFs(), true);
 document.addEventListener('fullscreenchange', () => $('p-tfs').classList.toggle('on', !!fsEl()));
 if (TOUCH) document.body.classList.add('touch');
-$('p-lock').addEventListener('click', () => { if (!TOUCH) { try { cv.requestPointerLock(); } catch (e) {} } });
+// iPhone у Safari: повного екрана для сторінок нема — підказуємо додати гру на екран «Домой» (звідти вона відкривається без панелей)
+if (IOS && !STANDALONE) document.querySelectorAll('.p-ios').forEach(el => el.classList.remove('hidden'));
+if (STANDALONE) document.body.classList.add('standalone');
+$('p-lock').addEventListener('click', () => { if (!TOUCH) { goFs(); try { cv.requestPointerLock(); } catch (e) {} } });
 
 // input на сервер 20 разів/с
 setInterval(() => {

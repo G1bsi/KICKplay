@@ -1572,7 +1572,8 @@ function stop() {
   mpSend({ t: 'roster', phase: 'off', finalists: [] });
   const root = $('royale-shootout');
   if (root) root.classList.remove('visible', 'sf-island', 'sf-sbx-on', 'sf-me', 'sf-locked', 'sf-free', 'sf-fps');
-  if (SO_TOUCH && document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen().catch(() => {}); } catch (e) {} }
+  if ((SO_TOUCH || LOC.fsOwn) && document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen().catch(() => {}); } catch (e) {} }
+  LOC.fsOwn = false; try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch (e) {}
   LOC.free = false;
   if (G && (G.sandbox || G.me) && document.pointerLockElement === root && document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
   const lobby = document.getElementById('royale-overlay'); if (lobby) lobby.classList.remove('rl-final-on');
@@ -1600,7 +1601,8 @@ function stop() {
 // Бій рахує ЦЯ панель; гравцям летить state ~15 разів/с.
 const MP = { ws: null, room: null, joined: new Set(), inputs: new Map(), retry: 0, sendT: 0, shots: [], events: [] };
 function mpUrl() { return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/play'; }
-function mpLink() { return location.origin + '/play?c=' + encodeURIComponent(MP.room || 'main') + (MP.key ? '&k=' + MP.key : ''); }
+// одне постійне посилання на всі фінали каналу (без ключа): сторінка сама підхоплює поточний фінал — на телефоні не треба щоразу нову іконку
+function mpLink() { return location.origin + '/play?c=' + encodeURIComponent(MP.room || 'main'); }
 // ключ фіналу: кожен фінал — нове посилання; старе після цього не пускає (реле /ws/play звіряє ключ)
 function mpNewKey() {
   const A = 'abcdefghjkmnpqrstuvwxyz23456789', b = new Uint8Array(6); crypto.getRandomValues(b);
@@ -1833,10 +1835,12 @@ function sbxFree(on) {
 function sbxLock() {
   const root = $('royale-shootout');
   if (!root.requestPointerLock) { sbxFree(true); return; }
-  let pr; try { pr = root.requestPointerLock(); } catch (er) { sbxFree(true); return; }
+  let pr; try { pr = root.requestPointerLock(); } catch (er) { return; }
   // запасний режим — лише коли захоплення миші заборонене взагалі (вбудований перегляд); після Esc браузер секунду
   // відмовляє й у звичайній вкладці — тоді просто чекаємо наступного кліку
-  if (pr && pr.catch) pr.catch(er => { if (locOn() && er && (er.name === 'SecurityError' || er.name === 'NotSupportedError')) sbxFree(true); });
+  // Chrome і в звичайній вкладці відповідає SecurityError, якщо клікнути одразу після Esc — тож запасний режим лише у вбудованому перегляді (iframe)
+  let framed = false; try { framed = window.top !== window; } catch (e) { framed = true; }
+  if (pr && pr.catch) pr.catch(er => { if (framed && locOn() && er && (er.name === 'SecurityError' || er.name === 'NotSupportedError')) sbxFree(true); });
 }
 function locInput() {
   const k = LOC.keys, I = LOC.inp, lk = sbxLocked();
@@ -1907,6 +1911,17 @@ function touchBind(root) {
 }
 // початок гри від першої особи на телефоні: скидаємо перемикачі й ставимо роздільність
 // телефон: на весь екран і горизонтально (викликається з натискання кнопки — інакше браузер не дозволить); iPhone цього не вміє — там підказка «поверни»
+// ПК: стрімер клікнув «грати» у фіналі / прогулянці — сторінка на весь екран; keyboard.lock — щоб Ctrl+W, Ctrl+T та ін. не закрили вкладку
+function deskFs() {
+  if (SO_TOUCH) return;
+  try {
+    const d = document.documentElement, rq = d.requestFullscreen || d.webkitRequestFullscreen;
+    if (!rq || document.fullscreenElement || document.webkitFullscreenElement) return;
+    const r = rq.call(d, { navigationUI: 'hide' }); LOC.fsOwn = true;
+    const kl = () => { try { if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {}); } catch (e) {} };
+    if (r && r.then) r.then(kl, () => { LOC.fsOwn = false; }); else kl();
+  } catch (e) {}
+}
 function touchFs() {
   if (!SO_TOUCH) return;
   try {
@@ -1947,7 +1962,8 @@ function sbxBind() {
   addEventListener('blur', () => { for (const k in LOC.keys) LOC.keys[k] = false; LOC.fire = LOC.ads = false; });
   root.addEventListener('mousedown', e => {
     if (!on() || (e.target.closest && e.target.closest('button'))) return;
-    if (!sbxLocked()) { sbxLock(); return; }
+    if (!sbxLocked()) { deskFs(); sbxLock(); return; }
+    if (LOC.free && document.pointerLockElement !== root) { deskFs(); sbxLock(); }   // запасний режим — кожен клік ще раз пробує нормально захопити мишу
     if (e.button === 0) { LOC.fire = true; LOC.tapAt = performance.now(); } else if (e.button === 2) LOC.ads = true; else if (e.button === 1) { LOC.nade = true; e.preventDefault(); }
   });
   addEventListener('mouseup', e => { if (e.button === 0) LOC.fire = false; else if (e.button === 2) LOC.ads = false; });
@@ -1959,7 +1975,8 @@ function sbxBind() {
     if (LOC.free) { LOC.ex = e.clientX / innerWidth; LOC.ey = e.clientY / innerHeight; }
   });
   document.addEventListener('mouseleave', () => { LOC.ex = LOC.ey = 0.5; });
-  document.addEventListener('pointerlockerror', () => { if (on()) sbxFree(true); });
+  // pointerlockerror НЕ вмикає запасний режим: Chrome дає цю помилку й у звичайній вкладці (клік одразу після Esc) —
+  // раніше стрімер після цього застрягав з видимим курсором і камерою, що крутиться біля країв. Запасний режим — лише SecurityError/NotSupported (вбудований перегляд)
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === root && LOC.free) sbxFree(false); root.classList.toggle('sf-locked', sbxLocked()); if (!sbxLocked()) LOC.fire = LOC.ads = false; });
 }
 function sandbox(spawn) {

@@ -211,3 +211,14 @@ body.touch .p-keys-t { display: grid; }
 @keyframes pRot { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 .p-rotate b { font: 600 22px/1.2 var(--sf-f); letter-spacing: .16em; text-indent: .16em; text-transform: uppercase; }
 .p-rotate span { font: 600 13px/1.4 Manrope, sans-serif; color: rgba(255, 255, 255, .6); }
+
+/* підказка для iPhone: як грати на весь екран (екран «Домой») */
+.p-ios { margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: rgba(83, 252, 24, .08); box-shadow: inset 0 0 0 1px rgba(83, 252, 24, .3); font-size: 13px; line-height: 1.45; text-align: left; color: #dfe6e0; }
+.p-ios.hidden { display: none; }
+/* телефон боком із панелями браузера (низький екран): мінікарта менша й вище, джойстик нижче — щоб не налазили одне на одне */
+@media (max-height: 460px) {
+  body.touch .p-radar { top: 44px; width: 68px; height: 68px; }
+  body.touch .p-stickhint { bottom: calc(10px + var(--sab)); width: 92px; height: 92px; }
+}
+/* підказка про чутливість колесом — помітною плашкою */
+.p-keys .p-wheel { display: inline-block; margin-left: 4px; padding: 3px 9px; border-radius: 8px; background: rgba(83, 252, 24, .14); box-shadow: inset 0 0 0 1px rgba(83, 252, 24, .45); color: #53fc18; font-weight: 700; white-space: nowrap; }

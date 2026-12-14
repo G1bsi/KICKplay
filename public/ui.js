@@ -10,7 +10,7 @@
 
   // ── плитки режимів: клік = той самий setGameMode, що й стрілки каруселі ──
   // свій колір (RGB) і короткий підпис для кожного режиму
-  const MODE_IMG = new Set(['roulette', 'revolver', 'cashhunt', 'royale', 'chatgame', 'marbles', 'plinko', 'dnd', 'wheel']);
+  const MODE_IMG = new Set(['roulette', 'revolver', 'cashhunt', 'royale', 'chatgame', 'marbles', 'plinko', 'dnd', 'wheel', 'stake']);
   const MODE_LOOK = {
     roulette: { c: '255,196,61', sub: 'рулетка' },
     revolver: { c: '255,92,92', sub: 'барабан' },

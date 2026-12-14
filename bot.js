@@ -73,6 +73,9 @@ var YT_DEFAULTS = Object.fromEntries((process.env.YOUTUBE_CHANNELS ?? 'zloyn=@ZL
 // Повзунок є лише в каналів зі списку SUBS_CHANNELS (за замовчуванням zloyn; інший список — змінною на Render, як WHEEL_CHANNELS).
 const SUBS_CHANNELS = (process.env.SUBS_CHANNELS ?? 'zloyn').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 const subsAllowed = T => SUBS_CHANNELS.includes(String(T.channel || '').toLowerCase());
+// Режим «Крейзи» на сайті — лише для каналів зі списку STAKE_CHANNELS (за замовчуванням stanislaw89; інший список — змінною на Render, через кому); на локалці він видний завжди.
+const STAKE_CHANNELS = (process.env.STAKE_CHANNELS ?? 'stanislaw89').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+const stakeAllowed = T => STAKE_CHANNELS.includes(String(T.channel || '').toLowerCase());
 const isSubscriber = badges => Array.isArray(badges) && badges.some(b => b && /^(subscriber|founder)$/i.test(String(b.type || '')));
 function newKickState() {
   return { state: 'init', subscribed: false, msgs: 0, lastMsgAt: 0, lastError: '', reconnects: 0, since: Date.now() };
@@ -459,8 +462,15 @@ const server = http.createServer((req, res) => {
 
   // Сторінка гравця — публічна, БЕЗ сесійного гейта: глядачі заходять
   // з телефонів без пароля; привʼязка до ніка йде через код у чаті
+  // Одне посилання на все: поки в каналі йде «Забег» — тут сторінка забігу, інакше — фінал Батл Рояля
   if (MP_ENABLED && (req.url === '/play' || req.url === '/play/' || req.url.startsWith('/play?'))) {
-    sendAsset(req, res, 'play.html', 'no-cache');
+    sendAsset(req, res, runRelay.isOpen(urlRoom(req)) ? 'run.html' : 'play.html', 'no-cache');
+    return;
+  }
+  // яку гру зараз показувати за посиланням /play (сторінки перепитують і перезавантажуються, коли гра змінилась)
+  if (req.url.startsWith('/api/live?') || req.url === '/api/live') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ run: MP_ENABLED && runRelay.isOpen(urlRoom(req)) }));
     return;
   }
   // Для пошуковиків (Google / Яндекс): robots.txt і sitemap.xml — публічні, до сесійного гейта.
@@ -623,6 +633,7 @@ const server = http.createServer((req, res) => {
       accepting: T.accepting,
       subsOnly: !!T.subsOnly && subsAllowed(T),
       subsAllowed: subsAllowed(T),
+      stakeAllowed: stakeAllowed(T),   // плитка «Крейзи» (STAKE_CHANNELS)
       multistream: !!T.youtube,   // Kick + YouTube: панель показує значки платформ (лише таким стрімерам, напр. zloyn)
       ytNames: T.youtube ? [...T.ytNames] : [],   // хто з учасників / переможців із YouTube
       participants: T.players,
@@ -1042,19 +1053,21 @@ const server = http.createServer((req, res) => {
    привʼязка ніка — кодом у чаті Kick (див. обробник ChatMessageEvent). */
 /* реле створюється лише з MP=1; заглушка-обʼєкт тримає ті самі методи,
    щоб виклики з обробника чату не падали */
+// кімната гравця = ?c=<канал> у посиланні (без нього — перший канал)
+function urlRoom(req) { try { return new URL(req.url, 'http://x').searchParams.get('c') || TENANTS[0].id; } catch { return TENANTS[0].id; } }
 const playRelay = MP_ENABLED ? createPlayRelay({
   server,
   // кімната = канал стрімера: хост — за сесією, гравець — за ?c= у посиланні з чату
   hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T ? T.id : null; },
   playerRoom: (req) => { try { return new URL(req.url, 'http://x').searchParams.get('c') || TENANTS[0].id; } catch { return TENANTS[0].id; } },
 }) : { chatCode: () => false };
-// «Ледоход»: те саме, але в гру пускаємо всіх, крім блеклисту
+// «Забег»: те саме, але в гру пускаємо всіх, крім блеклисту
 const runRelay = MP_ENABLED ? createRunRelay({
   server,
   hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T ? T.id : null; },
-  playerRoom: (req) => { try { return new URL(req.url, 'http://x').searchParams.get('c') || TENANTS[0].id; } catch { return TENANTS[0].id; } },
+  playerRoom: urlRoom,
   isBanned: (room, nick) => { const T = TENANTS.find(t => t.id === room); return !!(T && isBanned(T, nick)); },
-}) : { chatCode: () => false };
+}) : { chatCode: () => false, isOpen: () => false };
 
 // ── Справжня випадковість: random.org (з фолбеком на crypto) ──
 // Чому: розіграш має бути перевірюваним для глядачів — random.org видає

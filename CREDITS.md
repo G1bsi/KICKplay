@@ -81,3 +81,18 @@
 - **HK 416 Assault Rifle - Low Poly** — автор derek_flanagan (автомат). https://sketchfab.com/3d-models/fbdf159836224d67b193ca527d4f4333
 
 Звуки бою й атмосфери (`public/sfx/br-*.mp3`) — згенеровані в ElevenLabs.
+
+### Крейзи — карти «Выше-ниже» (`public/img/stake/cards/*.jpg`)
+
+Лиця карт — текстури з моделі [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/), Sketchfab. Змінено: з моделі взято лише
+текстури лиць (52 файли), геометрія карти й сорочка — власні.
+
+- **52-Card Deck** — автор Yanez-Designs. https://sketchfab.com/3d-models/dc2e1196295e45649d4471791ed23f5b
+
+Текстури матеріалів Крейзи (`public/img/stake/*.jpg`) — Poly Haven, CC0. Кубик (`public/models/stake/die.glb`) — власна модель.
+
+## Забег
+
+- **Animated Platformer Character** — Quaternius, CC0. https://poly.pizza/m/kKtL4zvS3n (`public/models/run/runner.glb`, підготовлено в Blender: лише потрібні анімації).
+- Небо `public/img/run/sky.jpg` — HDRI **Kloofendal 48d Partly Cloudy (Pure Sky)**, Greg Zaal, Jarod Guest, Poly Haven, CC0.
+- Текстури платформ `public/img/run/tiles_*.jpg` — **Rubber Tiles** (Amal Kumar), `foam_*.jpg` — **Polystyrene** (Dario Barresi, Dimitrios Savva), Poly Haven, CC0.

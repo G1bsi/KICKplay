@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   run-host.js — «Ледоход» у панелі стрімера: відкриває забіг для всіх глядачів (/run?c=<канал>), веде раунди
+   run-host.js — «Забег» у панелі стрімера: відкриває забіг для всіх глядачів (/run?c=<канал>), веде раунди
    (забіг → тонкий лід → фінал), вирішує, хто пройшов, і показує гру для стріму. Тестові боти рахуються тут же.
    Переможець іде в addWinner, лише якщо це жива людина (не бот).
    ══════════════════════════════════════════════════════════════ */
@@ -7,12 +7,12 @@
 'use strict';
 // ПОКИ ПРИХОВАНО НА САЙТІ: плитка режиму є лише на локалці. Щоб відкрити всім — прибрати перевірку IR_LOCAL у наступному рядку.
 const IR_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-if (IR_LOCAL && typeof GAME_MODES !== 'undefined' && !GAME_MODES.find(m => m.id === 'icerun')) GAME_MODES.push({ id: 'icerun', icon: '🐧', label: 'Ледоход' });
+if (IR_LOCAL && typeof GAME_MODES !== 'undefined' && !GAME_MODES.find(m => m.id === 'icerun')) GAME_MODES.push({ id: 'icerun', icon: '🏃', label: 'Забег' });
 const C = RUN, EV = C.EV, BOT_ID = 10000, DT = 1 / 60;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sfx = (n, v, r) => { try { if (window.KPS) KPS.play(n, v == null ? 0.6 : v, r || 1); } catch (e) { /* без звуку */ } };
-const BOT_NAMES = ['Пингвинчик', 'Айсберг', 'Снежок', 'Ледышка', 'Моржик', 'Полярник', 'Тюлень', 'Пломбир', 'Сосулька', 'Метелица', 'Буран', 'Иней', 'Пурга', 'Северок', 'Льдинка', 'Холодок', 'Кальмар', 'Нерпа', 'Белёк', 'Крилька'];
+const BOT_NAMES = ['Шустрик', 'Попрыгун', 'Колобок', 'Пончик', 'Зефирка', 'Ракета', 'Мармелад', 'Тапок', 'Батут', 'Кузнечик', 'Пружинка', 'Бублик', 'Карамель', 'Вжух', 'Кекс', 'Носок', 'Фантик', 'Желейка', 'Леденец', 'Шарик'];
 
 let H = null, V = null, raf = 0;
 function ensureDom() {
@@ -20,7 +20,7 @@ function ensureDom() {
   const o = document.createElement('div'); o.id = 'run-overlay'; o.className = 'ir-overlay';
   o.innerHTML = '<canvas id="ir-cv"></canvas><div id="ir-labels" class="ir-labels"></div>'
     + '<button class="ir-close" type="button" title="Закрыть" onclick="closeIcerunOverlay()">✕</button>'
-    + '<div id="ir-title" class="ir-title"><b>Ледоход</b><span>Разминка — ждём игроков</span></div>'
+    + '<div id="ir-title" class="ir-title"><b>Забег</b><span>Разминка — ждём игроков</span></div>'
     + '<div id="ir-stat" class="ir-stat"></div><div id="ir-count" class="ir-count"></div><div id="ir-toast" class="ir-toast"></div>'
     + '<div class="ir-side"><div class="ir-box" id="ir-join"><h4>Вход для зрителей</h4><div id="ir-link" class="ir-link">…</div><div class="ir-hint">Зритель открывает ссылку и пишет в чат код со страницы. Играть может любой.</div></div>'
     + '<div class="ir-box ir-list"><h4><span id="ir-lh">Игроки</span><span id="ir-n">0</span></h4><div id="ir-rows"></div></div></div>'
@@ -52,10 +52,10 @@ function closeIcerunOverlay() {
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
   if (typeof phase !== 'undefined' && typeof gameMode !== 'undefined' && gameMode === 'icerun') phase = 'idle';
 }
-const link = () => location.origin + '/run?c=' + encodeURIComponent(H.room || 'main');
+const link = () => location.origin + '/play?c=' + encodeURIComponent(H.room || 'main');   // те саме посилання, що й фінал Батл Рояля
 function announce() {
   if (!H || !H.room) return;
-  fetch('/api/royale/announce', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: '🐧 Ледоход: забег для всех зрителей! Заходи: ' + link() + ' — и напиши в чат код со страницы' }) })
+  fetch('/api/royale/announce', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: '🏃 Забег для всех зрителей! Заходи: ' + link() + ' — и напиши в чат код со страницы' }) })
     .then(r => r.json()).then(j => toast(j && j.bot ? 'Ссылка в чате' : 'Скопируй ссылку', j && j.bot ? '' : 'бот чата не подключён — вставь ссылку сам', 3500)).catch(() => {});
 }
 
@@ -91,7 +91,7 @@ function toLobby(first) {
   H.bots.forEach((b, i) => spawnBot(b, i, 40));
   if (!first) H.net.send({ t: 'lobby' });
   for (const id of [...H.players.keys()]) if (H.gone.has(id)) { H.players.delete(id); H.gone.delete(id); }
-  title('Ледоход', 'Разминка — зрители заходят по ссылке'); $('ir-stat').innerHTML = ''; $('ir-res').classList.remove('show'); $('ir-join').style.display = '';
+  title('Забег', 'Разминка — зрители заходят по ссылке'); $('ir-stat').innerHTML = ''; $('ir-res').classList.remove('show'); $('ir-join').style.display = '';
   if (typeof phase !== 'undefined') phase = 'idle';
   rows(); bar();
 }
@@ -163,7 +163,7 @@ function endRound(q) {
 function win(id) {
   H.freezeT = roundT(); H.stage = 'win'; const n = nick(id), bot = id >= BOT_ID;   // світ завмирає: переможець лишається стояти на льоду
   H.net.send({ t: 'win', id, nick: n }); H.camMode = 'one'; H.camId = id;
-  $('ir-rk').textContent = 'Победитель Ледохода'; $('ir-rv').textContent = n; $('ir-rs').textContent = bot ? 'это тестовый бот — в победители не записан' : 'последний на льду';
+  $('ir-rk').textContent = 'Победитель забега'; $('ir-rv').textContent = n; $('ir-rs').textContent = bot ? 'это тестовый бот — в победители не записан' : 'последний на ногах';
   $('ir-rb').innerHTML = '<button class="ir-btn go" type="button" id="ir-again">Ещё забег</button><button class="ir-btn" type="button" onclick="closeIcerunOverlay()">Закрыть</button>';
   $('ir-again').onclick = () => toLobby(false);
   setTimeout(() => { if (H && H.stage === 'win') $('ir-res').classList.add('show'); }, 2200);
@@ -209,7 +209,7 @@ function rows() {
 function stat() {
   if (!H.round || H.stage === 'lobby') { $('ir-stat').innerHTML = ''; return; }
   const R = H.round, out = R.ids.filter(id => H.out.has(id)).length;
-  $('ir-stat').innerHTML = H.L.kind === 'race' ? '<div>Прошли <em>' + H.done.length + '</em> / ' + R.need + '</div><div>Бегут ' + (R.ids.length - H.done.length) + '</div>' : '<div>На льду <em>' + (R.ids.length - out) + '</em> / ' + R.ids.length + '</div>' + (R.need > 1 ? '<div>Пройдут ' + R.need + '</div>' : '');
+  $('ir-stat').innerHTML = H.L.kind === 'race' ? '<div>Прошли <em>' + H.done.length + '</em> / ' + R.need + '</div><div>Бегут ' + (R.ids.length - H.done.length) + '</div>' : '<div>В игре <em>' + (R.ids.length - out) + '</em> / ' + R.ids.length + '</div>' + (R.need > 1 ? '<div>Пройдут ' + R.need + '</div>' : '');
 }
 
 // ── кадр ──
