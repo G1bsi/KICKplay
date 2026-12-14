@@ -871,6 +871,7 @@ function royHandleMessage(nick, text) {
   if (!nick || nick.length > 60) return;
   const existing = rlPlayers[nick];
   if (existing && !existing.alive) return;
+  if (existing && (rlZoneBusy || rlRedBusy)) return;   // зона / червона зона вже натиснута — позиції зафіксовано, перебігти не можна
   if (!existing && rlJoinLocked) return;
   if (!existing && rlFull()) return;       // місць немає — хто не встиг, той не встиг
   if (existing) {
@@ -1101,15 +1102,14 @@ function royaleRedZone() {
   const cells = [];
   for (let r = 0; r < RL_N; r++) for (let c = 0; c < RL_N; c++) if (rlInZone(c, r, sq)) cells.push([c, r]);
   const inRed = p => cells.some(([c, r]) => c === p.col && r === p.row);
+  // хто під ударом — вирішується в момент натискання (перебігти вже не можна — ходи з чату ігноруються до кінця удару)
+  const alive0 = rlAlive(), hit = alive0.filter(inRed), survivors = alive0.filter(p => !inRed(p));
   rlRedBusy = true;
   RV.red = { cx, cy, radius }; RV.redTarget = 1;
   royRender();
-  rlStatus('КРАСНАЯ ЗОНА! Успей сменить клетку');
+  rlStatus('КРАСНАЯ ЗОНА!');
   BR3.snd('br-siren', 0.6);
   rlRedLater(() => {
-    // позиції — в момент пуску ракет: хто встиг перебігти, той урятувався
-    const alive = rlAlive();
-    const hit = alive.filter(inRed), survivors = alive.filter(p => !inRed(p));
     const impacts = [];
     const N = 9 + Math.round(radius * 3);
     BR3.snd('br-whistle', 0.55);

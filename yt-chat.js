@@ -54,7 +54,7 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
     while (!stopped) {
       try {
         if (Date.now() < st.quotaUntil) { st.state = 'quota'; await sleep(60000); continue; }
-        if (!busy()) { st.state = 'sleep'; await sleep(30000); continue; }   // панель закрита — ефір не шукаємо зовсім
+        if (!busy()) { st.state = 'sleep'; await sleep(3000); continue; }   // набору нема — ні ефір не шукаємо, ні чат не читаємо (квота ціла)
         st.state = 'search';
         const vid = await findLive();
         if (!vid) { st.live = false; st.videoId = null; st.state = 'offline'; await sleep(60000); continue; }
@@ -65,6 +65,8 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
         st.live = true; st.videoId = vid; st.state = 'live'; st.error = null;
         let page = null, first = true;
         while (!stopped) {
+          // набір закрився — пауза; коли відкриється знову, починаємо «з чистого аркуша»: старі повідомлення не реєструємо (як на Kick)
+          if (!busy()) { st.state = 'sleep'; while (!stopped && !busy()) await sleep(3000); page = null; first = true; st.state = 'live'; continue; }
           const j = await api('liveChat/messages', { liveChatId: chatId, part: 'snippet,authorDetails', maxResults: '200', ...(page ? { pageToken: page } : {}) });
           page = j.nextPageToken || page;
           if (!first) for (const m of j.items || []) {   // перша сторінка — історія до нашого підключення, її пропускаємо

@@ -1334,7 +1334,8 @@ function startYouTube(T) {
   T.yt = createYouTubeChat({
     handle: T.youtube, keys: YT_KEYS,
     // як часто опитувати: 2 — йде реєстрація або чекаємо відповідь переможця; 1 — відкрита панель; 0 — панель закрита
-    busy: () => (T.accepting || Object.values(T.checks).some(c => c && c.active)) ? 2 : T.chatClients.length ? 1 : 0,
+    // читаємо YouTube лише під час набору або коли чекаємо відповідь переможця — інакше квота не витрачається
+    busy: () => (T.accepting || Object.values(T.checks).some(c => c && c.active)) ? 2 : 0,
     onMessage: m => {
       const badges = [YT_BADGE];
       if (m.owner) badges.push({ type: 'broadcaster', text: 'Владелец канала' });

@@ -2813,7 +2813,7 @@ function renderBotStatus(state) {
       y.live ? 'эфир · сообщений ' + y.msgs + (y.lastMsgAgo != null ? ' · последнее ' + y.lastMsgAgo + 'с назад' : '')
       : y.state === 'quota' ? 'закончилась дневная квота ключа — пауза'
       : err ? 'ошибка: ' + y.error
-      : y.state === 'search' ? 'ищу эфир…' : 'эфира сейчас нет');
+      : y.state === 'search' ? 'ищу эфир…' : y.state === 'sleep' ? 'читаю только во время набора' : 'эфира сейчас нет');
   }
   document.getElementById('conn-dot').className = 'dot ' + (kickOk && !ytBad ? 'open' : 'closed');
 }
