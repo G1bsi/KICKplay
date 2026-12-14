@@ -640,7 +640,8 @@ const server = http.createServer((req, res) => {
         reconnects: T.kick.reconnects,
       },
       // чат YouTube (мультистрім), якщо для стрімера вказано канал
-      youtube: T.yt ? (s => ({ handle: s.handle, state: s.state, live: s.live, msgs: s.msgs, lastMsgAgo: s.lastMsgAt ? Math.round((Date.now() - s.lastMsgAt) / 1000) : null, error: s.error }))(T.yt.status()) : null,
+      youtube: T.yt ? (s => ({ handle: s.handle, state: s.state, live: s.live, msgs: s.msgs, lastMsgAgo: s.lastMsgAt ? Math.round((Date.now() - s.lastMsgAt) / 1000) : null, error: s.error }))(T.yt.status())
+        : T.youtube ? { handle: T.youtube, state: 'error', live: false, msgs: 0, lastMsgAgo: null, error: 'на Render не задан YOUTUBE_API_KEY' } : null,
     }));
     return;
   }
