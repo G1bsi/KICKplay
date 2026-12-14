@@ -8,6 +8,7 @@ import zlib from 'zlib';
 import { createPlayRelay } from './ws-play.js';
 import { createRunRelay } from './ws-run.js';
 import { createGuessBook, normCmd } from './guesses.js';
+import { createYouTubeChat } from './yt-chat.js';
 const MP_ENABLED = process.env.MP !== '0';   // мультиплеєр фіналу Батл Рояля (фіналісти грають самі); MP=0 — вимкнути
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -60,6 +61,8 @@ function parseStreamers() {
     chatroom: Number(c.chatroom) || (i === 0 ? Number(process.env.KICK_CHATROOM) || 0 : 0),
     // токен бота: свій у JSON, інакше BOT_TOKEN — лише для першого стрімера (як було)
     botToken: c.botToken || (i === 0 ? process.env.BOT_TOKEN || '' : ''),
+    // мультистрім: YouTube-канал стрімера (@нік або id UC…) — його чат теж читаємо (потрібен YOUTUBE_API_KEY)
+    youtube: String(c.youtube || '').trim(),
   }));
 }
 // «Только подписчики» (повзунок у панелі, T.subsOnly): у розіграш реєструються лише ті, у кого в чаті Kick значок
@@ -72,7 +75,7 @@ function newKickState() {
   return { state: 'init', subscribed: false, msgs: 0, lastMsgAt: 0, lastError: '', reconnects: 0, since: Date.now() };
 }
 const TENANTS = parseStreamers().map((c, i) => ({
-  id: c.channel || 'main', channel: c.channel, password: c.password, botToken: c.botToken,
+  id: c.channel || 'main', channel: c.channel, password: c.password, botToken: c.botToken, youtube: c.youtube || '', yt: null,
   chatroomId: c.chatroom || (i === 0 ? 235222 : 0),   // іншим — без «чужого» дефолту: спершу знайдемо їхній чат
   // перший стрімер лишається на старому файлі стану (сумісність), решта — на своїх
   stateFile: i === 0 ? STATE_FILE : path.join(STATE_DIR, 'state_' + (c.channel || 'main').replace(/[^\w-]/g, '_') + '.json'),
@@ -631,6 +634,8 @@ const server = http.createServer((req, res) => {
         error: T.kick.lastError || null,
         reconnects: T.kick.reconnects,
       },
+      // чат YouTube (мультистрім), якщо для стрімера вказано канал
+      youtube: T.yt ? (s => ({ handle: s.handle, state: s.state, live: s.live, msgs: s.msgs, lastMsgAgo: s.lastMsgAt ? Math.round((Date.now() - s.lastMsgAt) / 1000) : null, error: s.error }))(T.yt.status()) : null,
     }));
     return;
   }
@@ -1257,6 +1262,82 @@ server.listen(process.env.PORT || 3000, () => {
 
 // ── Kick realtime (Centrifugo) ──────────────────────────────
 function kickState(T, st) { T.kick.state = st; T.kick.stateAt = Date.now(); }
+// ── одне повідомлення чату (Kick або YouTube): панель, коди /play і /run, прогнози, відповідь переможця, реєстрація ──
+function handleChat(T, { username, content, color, badges, avatar }) {
+  // Відправляємо повідомлення у кастомний чат на фронтенді
+  const chatMsg = JSON.stringify({ username, content, color, badges });
+  T.chatClients.forEach(c => c.write(`data: ${chatMsg}\n\n`));
+
+  // Привʼязка гравця перестрілки: у повідомленні є 4-значний код зі
+  // сторінки гравця → реле привʼязує його сокет до цього ніка
+  try { playRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
+  try { runRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
+
+  // Прогноз для віджета трекера: «!даст 15000» (чат-ботів не слухаємо)
+  try { if (!CHAT_BOTS.has(username.toLowerCase())) T.guesses.note(username, content); } catch (e) { /* не валить чат */ }
+
+  const lower = content.toLowerCase();
+
+  // Шукаємо переможця case-insensitive
+  const checkKey = Object.keys(T.checks).find(
+    k => k.toLowerCase() === username.toLowerCase()
+  );
+  console.log(`[CHAT ${T.id}] ${username}: "${content}" | keys: ${JSON.stringify(Object.keys(T.checks))} | found key: ${checkKey} | active: ${T.checks[checkKey]?.active}`);
+
+  if (checkKey && T.checks[checkKey].active) {
+    T.checks[checkKey].active = false;
+    T.checks[checkKey].message = content;
+    T.checks[checkKey].messageAt = Date.now();
+    console.log(`[РОЗІГРАШ✓] ${username} ответил: ${content}`);
+    // Push до клієнта — не чекаємо наступного poll
+    const pushMsg = JSON.stringify({ type: 'winner_reply', name: checkKey, message: content });
+    T.chatClients.forEach(c => c.write(`data: ${pushMsg}\n\n`));
+  }
+
+  // слово збігається з точністю до знаку «!»: стрімер пише в панель «призи»,
+  // а глядачі в чаті — «!призи» (і навпаки), і реєстрація мовчки не працювала
+  // слово не задане — бере участь будь-яке повідомлення (крім самого стрімера і чат-ботів)
+  const unameL = username.toLowerCase();
+  const cmdMatch = !T.joinCmd ? (unameL !== T.channel && !CHAT_BOTS.has(unameL)) : (lower === T.joinCmd
+    || lower === '!' + T.joinCmd
+    || (T.joinCmd[0] === '!' && lower === T.joinCmd.slice(1)));
+  if (T.accepting && cmdMatch && (!(T.subsOnly && subsAllowed(T)) || isSubscriber(badges))) {
+    if (!T.players.includes(username)) {
+    T.players.push(username);
+    // аватар: з YouTube приходить готовий (шукати ник на Kick не можна — там може бути інша людина), для Kick — як було
+    if (avatar) avatarCache.set(username.toLowerCase(), { url: avatar, t: Date.now() }); else avatarWant(username);
+    saveState(T);
+    // одразу в панель (без чекання її опитування раз на 2 с — учасники з'являлися «пачками»)
+    const joinMsg = JSON.stringify({ type: 'join', name: username, count: T.players.length });
+    T.chatClients.forEach(c => c.write(`data: ${joinMsg}\n\n`));
+    console.log(`[РОЗІГРАШ + ${T.id}] ${username} (${T.players.length})`);
+    }
+  }
+}
+
+// Мультистрім: чат YouTube (yt-chat.js). Канал — поле "youtube" у STREAMERS, ключ — YOUTUBE_API_KEY (кілька — через кому).
+// Ніки з YouTube у панелі мають значок YouTube; «Только подписчики» для них — спонсори каналу (платне членство).
+const YT_KEYS = (process.env.YOUTUBE_API_KEY || '').split(/[,;\s]+/).filter(Boolean);
+const YT_BADGE = { type: 'youtube', text: 'YouTube', src: '/assets/img/yt-badge.svg' };
+function startYouTube(T) {
+  if (!T.youtube) return;
+  if (!YT_KEYS.length) { console.log(`[YT ${T.id}] Вказано канал ${T.youtube}, але нема YOUTUBE_API_KEY — чат YouTube не читаю`); return; }
+  T.yt = createYouTubeChat({
+    handle: T.youtube, keys: YT_KEYS,
+    // як часто опитувати: 2 — йде реєстрація або чекаємо відповідь переможця; 1 — відкрита панель; 0 — панель закрита
+    busy: () => (T.accepting || Object.values(T.checks).some(c => c && c.active)) ? 2 : T.chatClients.length ? 1 : 0,
+    onMessage: m => {
+      const badges = [YT_BADGE];
+      if (m.owner) badges.push({ type: 'broadcaster', text: 'Владелец канала' });
+      if (m.mod) badges.push({ type: 'moderator', text: 'Модератор' });
+      if (m.member) badges.push({ type: 'subscriber', text: 'Спонсор YouTube' });
+      if (m.owner) return;   // сам стрімер у розіграші не бере участі (як на Kick)
+      handleChat(T, { username: m.name, content: m.text, color: '#ff4e45', badges, avatar: m.avatar });
+    },
+  });
+  console.log(`[YT ${T.id}] Чат YouTube: ${T.youtube}`);
+}
+
 async function connect(T) {
   if (T.kick.connecting) return;
   if (!T.chatroomId) {
@@ -1356,55 +1437,7 @@ async function connect(T) {
       if (!username || !content) continue;
     T.kick.msgs++; T.kick.lastMsgAt = Date.now();
 
-    // Відправляємо повідомлення у кастомний чат на фронтенді
-    const chatMsg = JSON.stringify({ username, content, color, badges });
-    T.chatClients.forEach(c => c.write(`data: ${chatMsg}\n\n`));
-
-    // Привʼязка гравця перестрілки: у повідомленні є 4-значний код зі
-    // сторінки гравця → реле привʼязує його сокет до цього ніка
-    try { playRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
-    try { runRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
-
-    // Прогноз для віджета трекера: «!даст 15000» (чат-ботів не слухаємо)
-    try { if (!CHAT_BOTS.has(username.toLowerCase())) T.guesses.note(username, content); } catch (e) { /* не валить чат */ }
-
-    const lower = content.toLowerCase();
-
-    // Шукаємо переможця case-insensitive
-    const checkKey = Object.keys(T.checks).find(
-      k => k.toLowerCase() === username.toLowerCase()
-    );
-    console.log(`[CHAT ${T.id}] ${username}: "${content}" | keys: ${JSON.stringify(Object.keys(T.checks))} | found key: ${checkKey} | active: ${T.checks[checkKey]?.active}`);
-
-    if (checkKey && T.checks[checkKey].active) {
-      T.checks[checkKey].active = false;
-      T.checks[checkKey].message = content;
-      T.checks[checkKey].messageAt = Date.now();
-      console.log(`[РОЗІГРАШ✓] ${username} ответил: ${content}`);
-      // Push до клієнта — не чекаємо наступного poll
-      const pushMsg = JSON.stringify({ type: 'winner_reply', name: checkKey, message: content });
-      T.chatClients.forEach(c => c.write(`data: ${pushMsg}\n\n`));
-    }
-
-    // слово збігається з точністю до знаку «!»: стрімер пише в панель «призи»,
-    // а глядачі в чаті — «!призи» (і навпаки), і реєстрація мовчки не працювала
-    // слово не задане — бере участь будь-яке повідомлення (крім самого стрімера і чат-ботів)
-    const unameL = username.toLowerCase();
-    const cmdMatch = !T.joinCmd ? (unameL !== T.channel && !CHAT_BOTS.has(unameL)) : (lower === T.joinCmd
-      || lower === '!' + T.joinCmd
-      || (T.joinCmd[0] === '!' && lower === T.joinCmd.slice(1)));
-    if (T.accepting && cmdMatch && (!(T.subsOnly && subsAllowed(T)) || isSubscriber(badges))) {
-      if (!T.players.includes(username)) {
-      T.players.push(username);
-      avatarWant(username);
-      saveState(T);
-      // одразу в панель (без чекання її опитування раз на 2 с — учасники з'являлися «пачками»)
-      const joinMsg = JSON.stringify({ type: 'join', name: username, count: T.players.length });
-      T.chatClients.forEach(c => c.write(`data: ${joinMsg}\n\n`));
-      console.log(`[РОЗІГРАШ + ${T.id}] ${username} (${T.players.length})`);
-      }
-        continue;
-      }
+    handleChat(T, { username, content, color, badges });
     }
   });
 
@@ -1459,6 +1492,7 @@ console.log('  Якщо [CHAT] нема, а в чаті пишуть — це н
 for (const T of TENANTS) {
   loadState(T);
   resolveChatroom(T).catch(() => {}).then(() => connect(T));
+  startYouTube(T);
 }
 // сторож: якщо стрімер довше 90 с без підписки на чат і нічого не відбувається (стан не змінюється) —
 // примусово перепідключаємо. Раніше один «завислий» запит лишав канал без чату до перезапуску сервера

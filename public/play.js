@@ -711,11 +711,15 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' && !e.repeat && fpsOn()) jumpReq = true;
   if (e.code === 'Space' || e.code === 'ShiftLeft') e.preventDefault();
   if (W && phase === 'fight' && !fpsOn() && !e.repeat) { if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'Space') specNext(1); else if (e.code === 'ArrowLeft' || e.code === 'KeyA') specNext(-1); }
-  if (e.code === 'ControlLeft' || e.code === 'ControlRight') e.preventDefault();   // Ctrl+W не має закрити вкладку посеред бою
   unlockAudio();
 });
 let crouchToggle = false;
-function crouching() { return !!(keys.ControlLeft || keys.ControlRight || keys.KeyC || crouchToggle); }
+// присісти — лише C: на Ctrl гравці тиснули Ctrl+W (присісти + вперед), і браузер закривав вкладку — це сполучення сторінка перехопити не може
+function crouching() { return !!(keys.KeyC || crouchToggle); }
+// якщо вкладку все ж закривають посеред бою (Ctrl+W, хрестик) — браузер перепитає «Покинуть сайт?»
+addEventListener('beforeunload', e => { if (fpsOn()) { e.preventDefault(); e.returnValue = ''; } });
+// у повноекранному режимі Chrome дозволяє забрати клавіші собі (Keyboard Lock) — тоді Ctrl+W взагалі не спрацює
+document.addEventListener('fullscreenchange', () => { try { if (document.fullscreenElement && navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {}); else if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch (e) { /* не підтримується */ } });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; adsHeld = false; });
 const cv = $('p-cv');

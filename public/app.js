@@ -2787,6 +2787,10 @@ function renderBotStatus(state) {
   if (!k.ok) txt = 'нет связи с чатом Kick (' + k.state + ')' + (k.error ? ': ' + k.error : '');
   else if (k.lastMsgAgo === null) txt = 'подключён к чату ' + k.chatroom + ', но ни одного сообщения не пришло — проверь, твой ли это чат (KICK_CHANNEL)';
   else txt = 'чат Kick: ' + k.chatroom + ' · сообщений ' + k.msgs + ' · последнее ' + k.lastMsgAgo + 'с назад';
+  // мультистрім: стан чату YouTube — у тій самій підказці
+  const y = state.youtube;
+  if (y) txt += '\nYouTube ' + y.handle + ': ' + (y.live ? 'эфир, сообщений ' + y.msgs + (y.lastMsgAgo != null ? ' · последнее ' + y.lastMsgAgo + 'с назад' : '')
+    : y.state === 'quota' ? 'закончилась квота ключа, пауза' : y.state === 'sleep' ? 'ждёт открытой панели' : 'эфира нет') + (y.error && !y.live ? ' (' + y.error + ')' : '');
   pill.title = txt;
   pill.firstChild.textContent = 'чат Kick ';
 }

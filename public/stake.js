@@ -41,6 +41,47 @@
   const SEG = 30;
   // 12 секторів x2 (у кожній п'ятірці — два) і по 6 на бонус: бонуси чергуються, однакові поруч не стоять
   const WHEEL = (() => { const b = ['tower', 'dice', 'cards'], out = []; let j = 0; for (let i = 0; i < SEG; i++) out.push(i % 5 === 0 || i % 5 === 2 ? 'x2' : b[j++ % 3]); return out; })();
+  // ── шанси полів (⚙ у лівому верхньому куті): стрімер може підкрутити, щоб швидше побачити потрібний бонус ──
+  // зберігаються в localStorage цього браузера; на колесі сектори ті самі, міняється лише ймовірність, на якому з них зупиниться
+  const ODDS_KEY = 'stake_odds', ODDS_DEF = { x2: 40, tower: 20, dice: 20, cards: 20 };
+  function loadOdds() {
+    try { const o = JSON.parse(localStorage.getItem(ODDS_KEY) || 'null'); if (o && FIELDS.every(f => Number.isFinite(+o[f.k]) && +o[f.k] >= 0) && FIELDS.some(f => +o[f.k] > 0)) return Object.fromEntries(FIELDS.map(f => [f.k, +o[f.k]])); } catch (e) {}
+    return { ...ODDS_DEF };
+  }
+  let ODDS = loadOdds();
+  // підпис «шанс …» на білетах — справжній відсоток від суми
+  function applyShares() { const sum = FIELDS.reduce((a, f) => a + ODDS[f.k], 0) || 1; for (const f of FIELDS) f.share = (Math.round(ODDS[f.k] / sum * 1000) / 10).toString().replace('.', ',') + '%'; }
+  applyShares();
+  // сектор, на якому зупиниться колесо: спершу поле за шансами, потім випадковий сектор цього поля
+  function pickSector() {
+    const sum = FIELDS.reduce((a, f) => a + ODDS[f.k], 0);
+    let r = rnd(Math.max(1, Math.round(sum * 100))) / 100, k = FIELDS[FIELDS.length - 1].k;
+    for (const f of FIELDS) { if (r < ODDS[f.k]) { k = f.k; break; } r -= ODDS[f.k]; }
+    const idxs = WHEEL.map((w, i) => w === k ? i : -1).filter(i => i >= 0);
+    return idxs[rnd(idxs.length)];
+  }
+  function toggleOdds(force) {
+    const p = $('sk-odds'); if (!p) return;
+    const open = force != null ? force : !p.classList.contains('on');
+    p.classList.toggle('on', open);
+    if (open) renderOdds();
+  }
+  function renderOdds() {
+    const p = $('sk-odds'), sum = FIELDS.reduce((a, f) => a + ODDS[f.k], 0);
+    p.innerHTML = '<div class="sk-odds-t">Шансы колеса</div>' + FIELDS.map(f =>
+      '<label class="sk-odds-r"><i style="background:' + f.col + '"></i><span>' + esc(f.name) + '</span>' +
+      '<input type="number" min="0" max="100" step="1" data-k="' + f.k + '" value="' + ODDS[f.k] + '"><em>' + f.share + '</em></label>').join('') +
+      '<div class="sk-odds-f"><span>' + (sum === 100 ? 'сумма 100' : 'сумма ' + sum + ' — считается долями') + '</span><button type="button" class="sk-odds-reset">Сбросить</button></div>';
+    p.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => {
+      const v = Math.max(0, Math.min(1000, parseFloat(inp.value) || 0)); const next = { ...ODDS, [inp.dataset.k]: v };
+      if (!FIELDS.some(f => next[f.k] > 0)) return;   // усі нулі — колесу нема куди зупинитись
+      ODDS = next; try { localStorage.setItem(ODDS_KEY, JSON.stringify(ODDS)); } catch (e) {}
+      applyShares(); if (R) for (const tk of R.tickets) drawTicket(tk);
+      p.querySelectorAll('em').forEach((e, i) => { e.textContent = FIELDS[i].share; });
+      const s2 = FIELDS.reduce((a, f) => a + ODDS[f.k], 0); p.querySelector('.sk-odds-f span').textContent = s2 === 100 ? 'сумма 100' : 'сумма ' + s2 + ' — считается долями';
+    }));
+    p.querySelector('.sk-odds-reset').onclick = () => { ODDS = { ...ODDS_DEF }; try { localStorage.removeItem(ODDS_KEY); } catch (e) {} applyShares(); if (R) for (const tk of R.tickets) drawTicket(tk); renderOdds(); };
+  }
   const CHIPS = [100, 500, 1000];
   const BANK_KEY = 'stake_bank', BANK_DEF = 5000;
   const PENGUIN_URL = '/assets/models/cashhunt/penguin2.glb?v=20261122';
@@ -56,6 +97,8 @@
     o.innerHTML =
       '<canvas class="sk-canvas" id="sk-canvas"></canvas>' +
       '<button class="sk-close" type="button" onclick="closeStakeOverlay()" aria-label="Закрыть">✕</button>' +
+      '<button class="sk-close sk-gear" id="sk-gear" type="button" aria-label="Шансы колеса" title="Шансы колеса">⚙</button>' +
+      '<div class="sk-odds" id="sk-odds"></div>' +
       '<div class="sk-top">' +
         '<div class="sk-who"><div class="sk-av" id="sk-av"></div><div><div class="sk-who-k">Играет</div><div class="sk-who-n" id="sk-who-n"></div><div class="kp-winfo" id="sk-winfo"></div></div></div>' +
         '<div class="sk-chat" id="sk-chat"></div>' +
@@ -66,6 +109,7 @@
       '<div class="sk-fade" id="sk-fade"></div>' +
       '<div class="sk-result" id="sk-result"><div class="sk-result-card"><div class="sk-result-k" id="sk-result-k"></div><div class="sk-result-v" id="sk-result-v"></div><div class="sk-result-s" id="sk-result-s"></div><div class="sk-result-b" id="sk-result-b"></div></div></div>';
     document.body.appendChild(o);
+    $('sk-gear').onclick = () => toggleOdds();
     const m = document.createElement('div'); m.id = 'stake-start'; m.className = 'sk-start';
     m.innerHTML =
       '<div class="sk-start-card" role="dialog" aria-label="Кто играет">' +
@@ -299,8 +343,24 @@
     R.renderer.setSize(w, h, false);
     if (R.composer) R.composer.setSize(w, h);
     const k = Math.max(1, 1.5 / asp);                 // вузький екран — камера відʼїжджає, щоб чотири білети вміщались по ширині
-    const cm = R.cam || CAMS.main, P = cm.p, L = cm.l;
+    const cm = R.cam || CAMS.main, z = R.stage === 'main' ? (R.zoom || 0) : 0, Z = CAMS.top;
+    const mix = (a, b) => a.map((v, i) => v + (b[i] - v) * z), P = mix(cm.p, Z.p), L = mix(cm.l, Z.l);   // наїзд на верх колеса під кінець спіну
     R.camera.aspect = asp; R.camera.position.set(L[0] + (P[0] - L[0]) * k, L[1] + (P[1] - L[1]) * k, L[2] + (P[2] - L[2]) * k); R.camera.lookAt(L[0], L[1], L[2]); R.camera.updateProjectionMatrix();
+    pinDesk(cm.p, cm.l, k);
+  }
+  // білети не мають тікати з кадру під час наїзду камери: тримаємо їх на тому самому місці екрана.
+  // Беремо їхнє положення відносно камери загального плану і переносимо до поточної камери, стиснувши до неї (s < 1) —
+  // перспектива та сама (кут огляду не міняється), а білети опиняються ближче за колесо й не ховаються за ним
+  function pinDesk(P0, L0, k) {
+    const d = R.desk; if (!d) return;
+    if (!d.userData.base) d.userData.base = d.matrix.clone().compose(d.position, d.quaternion, d.scale);
+    const z = R.stage === 'main' ? (R.zoom || 0) : 0;
+    if (!z) { d.matrixAutoUpdate = true; d.position.setFromMatrixPosition(d.userData.base); d.quaternion.setFromRotationMatrix(d.userData.base); d.scale.set(1, 1, 1); return; }
+    const c0 = new THREE.PerspectiveCamera(); c0.position.set(L0[0] + (P0[0] - L0[0]) * k, L0[1] + (P0[1] - L0[1]) * k, L0[2] + (P0[2] - L0[2]) * k); c0.lookAt(L0[0], L0[1], L0[2]); c0.updateMatrixWorld(true);
+    R.camera.updateMatrixWorld(true);
+    const sc = 1 - 0.6 * z;
+    const m = new THREE.Matrix4().copy(R.camera.matrixWorld).multiply(new THREE.Matrix4().makeScale(sc, sc, sc)).multiply(c0.matrixWorld.clone().invert()).multiply(d.userData.base);
+    d.matrixAutoUpdate = false; d.matrix.copy(m); d.matrixWorldNeedsUpdate = true;
   }
 
   // ── пінгвін: стоїть праворуч від колеса; частини моделі окремі, тож рука й тіло рухаються самі ──
@@ -470,7 +530,8 @@
   async function spin() {
     if (!S || S.state !== 'bet' || S.bank - placed() !== 0) return;
     const my = token; S.state = 'spin'; renderBets(); setCtrl(''); say('Пингвин крутит колесо…');
-    const idx = rnd(SEG), da = 360 / SEG;
+    toggleOdds(false);
+    const idx = pickSector(), da = 360 / SEG;
     // сектор idx має опинитись під язичком (угорі): центр сектора — на куті (idx + 0.5)·da за годинниковою
     const jitter = (rnd(1000) / 1000 - 0.5) * da * 0.6, target = 360 - (idx + 0.5) * da + jitter;
     await penguinPull(my); if (my !== token) return;
@@ -478,8 +539,12 @@
     let last = Math.floor(from / da), tickAt = 0;
     R.spinning = true; R.hitIdx = null;
     penguinBack(my);
+    R.zoom = 0;
     await tween(T, k => {
       wheelRot = from + (to - from) * k;
+      // камера плавно наїжджає на верх колеса, коли воно сповільнюється (за часом спіну 42…72 %), і тримає крупний план до зупинки
+      const tt = 1 - Math.pow(1 - k, 1 / 3.4), zz = smooth(clamp((tt - 0.42) / 0.3, 0, 1));
+      if (zz !== R.zoom) { R.zoom = zz; resize(); }
       const c = Math.floor(wheelRot / da); if (c !== last) { last = c; const nw = performance.now(); if (nw - tickAt > 110) { tickAt = nw; sfx('rl-tick', 0.03 + 0.03 * k, 0.72 - 0.12 * k); } }   // тихо, нижчим тоном і не частіше ніж раз на 70 мс — на розгоні не тріщить
     }, t => 1 - Math.pow(1 - t, 3.4));
     if (my !== token) return;
@@ -488,7 +553,9 @@
     renderBets();
     const stake = S.bets[k];
     penguinReact(my, stake > 0);
-    await wait(900); if (my !== token) return;
+    await wait(1300); if (my !== token) return;   // потримати крупний план сектора, що випав
+    await tween(750, z => { R.zoom = 1 - z; resize(); }); if (my !== token) return;
+    R.zoom = 0; resize();
     if (k === 'x2') {
       if (stake > 0) { sfx('pl-double', 0.7); say('Выпало <b>x2</b> — ставка ' + fmt(stake) + ' удваивается'); await wait(1500); if (my !== token) return; return finish(stake * 2, 'x2 · ставка ' + fmt(stake)); }
       sfx('dnd-bad', 0.6); say('Выпало <b>x2</b>, но на него не ставили'); await wait(1700); if (my !== token) return; return finish(0, 'выпало x2 — ставки не было');
@@ -505,6 +572,7 @@
   // ══ бонуси у 3D: кожен — своя «сцена» в тій самій студії; перехід — через коротке затемнення ══
   const CAMS = {
     main:  { p: [0, 5.6, 17],   l: [0, 3.75, 0] },
+    top:   { p: [0, 7.5, 6.4],  l: [0, 7.05, 0] },   // крупний план язичка й верхніх секторів (вісь колеса — WY, радіус WR)
     tower: { p: [0, 5.0, 17.5], l: [0, 4.9, 0] },
     dice:  { p: [0, 6.0, 11.5], l: [0, 2.7, 0] },
     cards: { p: [0, 3.9, 10.8], l: [-0.5, 3.1, 0] },
@@ -770,18 +838,21 @@
     $('sk-result-v').textContent = win > 0 ? fmt(win) : '0';
     $('sk-result-v').classList.toggle('lose', win <= 0);
     $('sk-result-s').textContent = how + (win > 0 ? ' · банк был ' + fmt(S.bank) + (profit >= 0 ? ' (+' + fmt(profit) + ')' : ' (−' + fmt(-profit) + ')') : '');
-    $('sk-result-b').innerHTML = '<button class="sk-btn sk-go" type="button" onclick="startStake()">Ещё раз</button><button class="sk-btn sk-ghost" type="button" onclick="closeStakeOverlay()">Закрыть</button>';
+    // «Ещё спин» — той самий гравець, без вибору заново (крутити скільки завгодно); «Другой игрок» — як раніше, з вибором
+    $('sk-result-b').innerHTML = '<button class="sk-btn sk-go" type="button" id="sk-again">Ещё спин</button><button class="sk-btn sk-ghost" type="button" onclick="startStake()">Другой игрок</button><button class="sk-btn sk-ghost" type="button" onclick="closeStakeOverlay()">Закрыть</button>';
+    const again = S.player; $('sk-again').onclick = () => startStake(again);
     $('sk-result').classList.add('show');
     sfx(win > S.bank ? 'rl-win' : win > 0 ? 'dnd-good' : 'dnd-bad', 0.7);
     if (typeof phase !== 'undefined') phase = 'idle';
-    try { if (typeof addWinner === 'function') addWinner(S.player); } catch (e) { console.warn('[stake] addWinner', e); }
+    // у переможці — один раз за гравця, а не за кожен повторний спін
+    if (norm(S.player) !== lastAdded) { lastAdded = norm(S.player); try { if (typeof addWinner === 'function') addWinner(S.player); } catch (e) { console.warn('[stake] addWinner', e); } }
   }
 
   // ── старт / закриття ──
   function resetBoard() {
     $('sk-result').classList.remove('show'); $('sk-fade').classList.remove('on');
     $('sk-chat').innerHTML = '';
-    if (R) { R.tweens.length = 0; R.spinning = false; R.hitIdx = null; drawFace(null); setStage('main'); }
+    if (R) { R.tweens.length = 0; R.spinning = false; R.hitIdx = null; R.zoom = 0; drawFace(null); setStage('main'); }
   }
   // сцена й шрифти для написів на колесі та білетах — заздалегідь (поки крутиться рулетка вибору гравця)
   async function prepScene() {
@@ -792,9 +863,11 @@
       return true;
     } catch (e) { console.warn('[stake] сцена не собралась', e); return false; }
   }
-  async function startStake() {
+  let lastAdded = null;   // кого вже записали в переможці (повторні спіни того самого гравця не дублюють запис)
+  async function startStake(samePlayer) {
     ensureDom();
-    const choice = await askPlayer(); if (!choice) return;
+    const choice = typeof samePlayer === 'string' && samePlayer ? { player: samePlayer } : await askPlayer(); if (!choice) return;
+    if (!(typeof samePlayer === 'string' && samePlayer)) lastAdded = null;
     const my = ++token, ov = $('stake-overlay');
     ov.classList.remove('visible');
     if (typeof phase !== 'undefined') phase = 'racing';

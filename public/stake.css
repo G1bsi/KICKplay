@@ -80,3 +80,16 @@
 .sk-start-bank { display: flex; align-items: center; gap: 12px; font: 700 13px/1 var(--font-ui); color: var(--text-muted); }
 .sk-start-bank input { flex: none; width: 150px; height: 44px; }
 .sk-start-x { position: absolute; top: 16px; right: 16px; width: 34px; height: 34px; border-radius: 11px; cursor: pointer; color: var(--text-muted); background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); padding: 0; }
+
+/* ⚙ шанси колеса — панель під кнопкою */
+.sk-gear { left: 62px; font-size: 17px; }
+.sk-odds { position: absolute; top: 62px; left: 16px; z-index: 6; width: 260px; padding: 14px; border-radius: 14px; display: none;
+  background: rgba(14,10,18,.94); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 18px 50px rgba(0,0,0,.5); font: 600 13px var(--font-ui, Manrope, sans-serif); color: #fff; }
+.sk-odds.on { display: block; }
+.sk-odds-t { font-weight: 800; font-size: 14px; margin-bottom: 10px; }
+.sk-odds-r { display: grid; grid-template-columns: 12px 1fr 64px 48px; align-items: center; gap: 8px; margin: 6px 0; }
+.sk-odds-r i { width: 12px; height: 12px; border-radius: 4px; }
+.sk-odds-r input { width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.15); background: rgba(0,0,0,.35); color: #fff; font: 700 13px var(--font-mono, monospace); }
+.sk-odds-r em { font-style: normal; color: rgba(255,255,255,.55); text-align: right; font-size: 12px; }
+.sk-odds-f { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: rgba(255,255,255,.5); font-size: 11.5px; }
+.sk-odds-reset { padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.06); color: #fff; font: 700 12px var(--font-ui, Manrope, sans-serif); cursor: pointer; }

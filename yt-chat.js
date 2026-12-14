@@ -1,0 +1,93 @@
+// Чат YouTube для мультистріму: стрімер веде трансляцію і на Kick, і на YouTube — повідомлення з YouTube
+// йдуть у ту саму обробку, що й Kick (реєстрація в розіграші, відповідь переможця, коди /play і /run, чат у панелі).
+//
+// Офіційний YouTube Data API v3 (ключ — змінна YOUTUBE_API_KEY на Render, можна кілька через кому):
+//   • поточну трансляцію шукаємо без квоти — сторінка https://www.youtube.com/@канал/live;
+//   • videos.list (1 одиниця) дає liveChatId, liveChatMessages.list (5 одиниць) — нові повідомлення.
+// Денна квота ключа — 10 000 одиниць, тому опитуємо часто лише коли це потрібно (йде реєстрація / чекаємо
+// відповідь переможця), рідше — коли просто відкрита панель, і майже ніколи — коли панель закрита.
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+export function createYouTubeChat({ handle, keys, onMessage, busy, log = console.log }) {
+  const st = { handle, state: 'idle', live: false, videoId: null, msgs: 0, lastMsgAt: 0, error: null, quotaUntil: 0 };
+  let keyIdx = 0, stopped = false;
+  const key = () => keys[keyIdx % keys.length];
+
+  async function api(path, params) {
+    for (let tries = 0; tries < keys.length; tries++) {
+      const u = 'https://www.googleapis.com/youtube/v3/' + path + '?' + new URLSearchParams({ ...params, key: key() });
+      const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) return j;
+      let reason = j?.error?.errors?.[0]?.reason || ('http ' + r.status);
+      if (/API key not valid|API_KEY_INVALID/i.test(JSON.stringify(j))) reason = 'неверный YOUTUBE_API_KEY';
+      else if (/has not been used|SERVICE_DISABLED|accessNotConfigured/i.test(JSON.stringify(j))) reason = 'в Google Cloud не включён YouTube Data API v3';
+      if (/quota|rateLimit|dailyLimit/i.test(reason) && keys.length > 1) { keyIdx++; continue; }   // наступний ключ
+      const e = new Error(reason); e.reason = reason; e.status = r.status; throw e;
+    }
+    const e = new Error('quotaExceeded'); e.reason = 'quotaExceeded'; throw e;
+  }
+
+  // id поточної трансляції каналу або null (сторінка /live веде на ефір, якщо він іде)
+  async function findLive() {
+    const path = /^UC[\w-]{20,}$/.test(handle) ? 'channel/' + handle : (handle.startsWith('@') ? handle : '@' + handle);
+    const r = await fetch('https://www.youtube.com/' + path + '/live', {
+      headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.8', Cookie: 'CONSENT=YES+1; SOCS=CAI' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!r.ok) return null;
+    const html = await r.text();
+    const canon = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/);
+    if (!canon) return null;
+    return /"isLiveNow":true/.test(html) ? canon[1] : null;   // анонс ефіру, що ще не почався, — не ефір
+  }
+
+  // як часто питати чат (мс): API сам радить мінімум (pollingIntervalMillis), більше — економимо квоту
+  function interval(apiMin) {
+    const b = busy();   // 2 — реєстрація / чекаємо відповідь; 1 — відкрита панель; 0 — нікого
+    return Math.max(apiMin || 0, b >= 2 ? 6000 : b === 1 ? 15000 : 60000);
+  }
+
+  async function loop() {
+    while (!stopped) {
+      try {
+        if (Date.now() < st.quotaUntil) { st.state = 'quota'; await sleep(60000); continue; }
+        if (!busy()) { st.state = 'sleep'; await sleep(30000); continue; }   // панель закрита — ефір не шукаємо зовсім
+        st.state = 'search';
+        const vid = await findLive();
+        if (!vid) { st.live = false; st.videoId = null; st.state = 'offline'; await sleep(60000); continue; }
+        const v = await api('videos', { part: 'liveStreamingDetails', id: vid });
+        const chatId = v.items?.[0]?.liveStreamingDetails?.activeLiveChatId;
+        if (!chatId) { st.live = false; st.state = 'offline'; await sleep(60000); continue; }
+        if (st.videoId !== vid) log(`[YT ${handle}] Ефір ${vid} — читаю чат`);
+        st.live = true; st.videoId = vid; st.state = 'live'; st.error = null;
+        let page = null, first = true;
+        while (!stopped) {
+          const j = await api('liveChat/messages', { liveChatId: chatId, part: 'snippet,authorDetails', maxResults: '200', ...(page ? { pageToken: page } : {}) });
+          page = j.nextPageToken || page;
+          if (!first) for (const m of j.items || []) {   // перша сторінка — історія до нашого підключення, її пропускаємо
+            const sn = m.snippet || {}, a = m.authorDetails || {};
+            if (sn.type !== 'textMessageEvent' && sn.type !== 'superChatEvent') continue;
+            const text = String(sn.displayMessage || sn.textMessageDetails?.messageText || '').trim();
+            if (!text || !a.displayName) continue;
+            st.msgs++; st.lastMsgAt = Date.now();
+            try { onMessage({ name: a.displayName.replace(/^@/, ''), text, member: !!a.isChatSponsor, mod: !!a.isChatModerator, owner: !!a.isChatOwner, avatar: a.profileImageUrl || '' }); }
+            catch (e) { log(`[YT ${handle}] помилка обробки: ` + e.message); }
+          }
+          first = false;
+          await sleep(interval(j.pollingIntervalMillis));
+        }
+      } catch (e) {
+        st.error = e.reason || e.message;
+        if (/quota|dailyLimit/i.test(st.error)) { st.quotaUntil = Date.now() + 30 * 60000; log(`[YT ${handle}] Закінчилась квота ключа — пауза 30 хв`); }
+        else if (/liveChatEnded|liveChatNotFound|liveChatDisabled/i.test(st.error)) { st.live = false; st.state = 'offline'; await sleep(30000); continue; }
+        else log(`[YT ${handle}] ` + st.error);
+        st.state = 'error'; await sleep(20000);
+      }
+    }
+  }
+  loop();
+  return { status: () => ({ ...st }), stop() { stopped = true; } };
+}
