@@ -30,6 +30,7 @@
     let n = 0; for (const P of paths) n += P.frames.p.length;
     const fp = new Float32Array(n * 3), ft = new Float32Array(n * 3), fu = new Float32Array(n * 3), fr = new Float32Array(n * 3);
     const W = new Float32Array(n), H = new Float32Array(n), Rf = new Float32Array(n), open = new Uint8Array(n);
+    const roof = new Float32Array(n);   // стеля над жолобом (скло пачинко, тунель): 0 — немає
     const pathOf = new Int16Array(n), gs = new Float32Array(n), gsc = new Float32Array(n);
     const pa = [], pb = [], pnext = [], pprev = paths.map(() => []);
     let o = 0;
@@ -39,7 +40,7 @@
       for (let i = 0; i < m; i++) {
         const g = o + i;
         for (let q = 0; q < 3; q++) { fp[g * 3 + q] = F.p[i][q]; ft[g * 3 + q] = F.T[i][q]; fu[g * 3 + q] = F.U[i][q]; fr[g * 3 + q] = F.R[i][q]; }
-        W[g] = F.W[i]; H[g] = F.H[i]; Rf[g] = F.Rf[i]; open[g] = F.open[i];
+        W[g] = F.W[i]; H[g] = F.H[i]; Rf[g] = F.Rf[i]; open[g] = F.open[i]; if (F.roof) roof[g] = F.roof[i];
         pathOf[g] = k; gs[g] = s0 + i * j.ds * sc; gsc[g] = sc;
       }
       o += m;
@@ -49,7 +50,7 @@
     const sib = paths.map((P, k) => pprev[k].length ? paths.map((_, q) => q).filter(q => q !== k && pprev[q].join() === pprev[k].join()) : []);
     const ends = pb.filter((e, k) => !pnext[k].length);
     const map = {
-      raw: j, n, ds: j.ds, fp, ft, fu, fr, W, H, Rf, open,
+      raw: j, n, ds: j.ds, fp, ft, fu, fr, W, H, Rf, open, roof,
       pathOf, gs, gsc, pa, pb, pnext, pprev, sib, endIdx: ends[0],
       // запас «товщини» борту для розрахунку: скільки кулька може заглибитись у борт і ще бути відштовхнутою
       // (стандарт 0.3 / 0.6 м; траси з різкими злиттями дають більше)
@@ -63,7 +64,8 @@
     map.pegs.sort((a, b) => a.i - b.i);
     map.faces = []; for (let i = 1; i < n; i++) if (pathOf[i] === pathOf[i - 1] && map.open[i - 1] && !map.open[i]) map.faces.push(i);
     map.gapStarts = []; for (let i = 1; i < n; i++) if (pathOf[i] === pathOf[i - 1] && !map.open[i - 1] && map.open[i]) map.gapStarts.push(i);   // губи трамплінів
-    map.pegFirst = map.pegs.length ? map.pegs[0].i - 6 : 1e9; map.pegLast = map.pegs.length ? map.pegs[map.pegs.length - 1].i + 6 : -1;
+    map.pegWin = j.pegWin || 4;                      // скільки рамок у кожен бік шукати кілки (великі перешкоди — більше)
+    map.pegFirst = map.pegs.length ? map.pegs[0].i - map.pegWin - 2 : 1e9; map.pegLast = map.pegs.length ? map.pegs[map.pegs.length - 1].i + map.pegWin + 2 : -1;
     map.pegsMove = j.pegsMove !== 0;                 // «Гнев Зевса» — колони стоять на місці
     // хмарні бампери: циліндри, що відкидають кульку з запасом енергії (як у пінболі)
     map.bumpers = (j.bumpers || []).map(p => ({ x: p.p[0], y: p.p[1], z: p.p[2], ax: p.a[0], ay: p.a[1], az: p.a[2], r: p.r, h: p.h, i: p.i, hit: 0 }));
@@ -71,6 +73,7 @@
     map.boost = j.boost || [];                       // бусти: ділянки рамок, де кульку розганяє вздовж траси
     map.posts = (j.posts || []).map(p => ({ x: p.p[0], y: p.p[1], z: p.p[2], r: p.r, h: p.h }));   // нерухомі вертикальні стовпи (носи перегородок)
     map.maxPen = j.maxPen || 0;
+    map.floorT = j.floorT || 0.3;                    // запас «товщини» підлоги: під тиском купи кульку не продавлює крізь дно
     map.startRound = j.startRound || 0;               // закруглений початок траси: центр півкола на цій відстані від рамки 0
     map.cap = j.cap || [];                           // стеля швидкості [від, до, м/с] — круті віражі, вежі-спіралі
     // обертові балки з арками: c — центр на підлозі, u — «вгору», r0 — напрям плеча при куті 0, w — рад/с,
@@ -278,7 +281,7 @@
         if (Math.abs(lx2) < m.W[bk] + m.wallT && ly2 > -0.9 && ly2 < m.H[bk] + 1.2) { s.idx[i] = bk; return trackStep(s, i, 1); }
       }
     }
-    const onTrack = !m.open[bi] && ax < W + m.edgeT && ly > -0.9 && ly < H + 1.2;
+    const onTrack = !m.open[bi] && ax < W + m.edgeT && ly > -0.6 - m.floorT && ly < H + 1.2;
     if (!onTrack) {
       if (!m.open[bi] || ly < -1.5) s.fallT[i] += DT / SUB; // поза жолобом або вже нижче провалу — падає
       return;
@@ -286,7 +289,7 @@
     s.fallT[i] = 0;
     const inner = W - Rf;
     if (ax <= inner) {
-      if (ly < R && ly > -0.3) resolve(s, i, fu[o], fu[o + 1], fu[o + 2], R - ly);
+      if (ly < R && ly > -m.floorT) resolve(s, i, fu[o], fu[o + 1], fu[o + 2], R - ly);
     } else if (ly < Rf) {
       const sx = lx > 0 ? 1 : -1, cx = sx * inner, cy = Rf;
       const dx = lx - cx, dy = ly - cy, d = Math.hypot(dx, dy) || 1e-6;
@@ -299,11 +302,14 @@
       const sx = lx > 0 ? 1 : -1, pen = ax - (W - R);
       resolve(s, i, -fr[o] * sx, -fr[o + 1] * sx, -fr[o + 2] * sx, pen);
     }
+    // стеля (скло над стіною-пачинко, склепіння тунелю): кулька не вилітає з-під неї
+    const rfH = m.roof[bi];
+    if (rfH > 0 && ly > rfH - R && ly < rfH + 1.2) resolve(s, i, -fu[o], -fu[o + 1], -fu[o + 2], ly - (rfH - R));
     // кілки поруч
     if (bi >= m.pegFirst && bi <= m.pegLast) {
       const P = m.pegs;
       for (let q = 0; q < P.length; q++) {
-        const p = P[q]; if (p.i < bi - 4) continue; if (p.i > bi + 4) break;
+        const p = P[q]; if (p.i < bi - m.pegWin) continue; if (p.i > bi + m.pegWin) break;
         const off = s.pegOff[q];
         if (2 * p.h + off < 0.03) continue;                 // сховався в підлогу
         const qx = s.px[i] - p.x, qy = s.py[i] - p.y, qz = s.pz[i] - p.z;

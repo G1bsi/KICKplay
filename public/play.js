@@ -115,7 +115,6 @@ function init3d() {
     BR3.loadGLB('fpgun2.glb').then(x => (tick(), x), () => (tick(), null))]).then(([kit, isl, sold, gun]) => {
     const cv = $('p-cv');
     const R = BR3.makeRenderer(cv, { dpr: TOUCH ? 1.25 : 1.5 });
-    if (TOUCH) R.shadowMap.enabled = false;
     R.toneMappingExposure = 0.95;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(40, 1, 0.5, big ? (TOUCH ? 1100 : 1900) : 900);
@@ -157,7 +156,6 @@ function applyQ() {
   if (!W) return;
   // телефон: екран щільний (2–3 точки на піксель) — нижче 1× картинка «мильна» й пікселі дерев видно; тож на тачі щаблі 2 → 1.6 → 1.3 → 1
   W.R.setPixelRatio(Math.min((TOUCH ? [2, 1.6, 1.3, 1] : [1.5, 1, 0.8, 0.62])[Q], window.devicePixelRatio || 1));
-  if (!TOUCH) { W.L.sun.castShadow = Q < 2; W.R.shadowMap.autoUpdate = Q === 0; W.R.shadowMap.needsUpdate = true; }
   resize();
 }
 function qTick(ms) {

@@ -16,6 +16,8 @@
             look: ['#27315f', '#f0c27a', '#ffffff'] },
     // авторська карта стрімера (blender/mb2_towers.py): розвилки, три доріжки, дві вежі-спіралі
     towers: { name: 'Спиральные башни', v: '20261202d', theme: 'sky', look: ['#bfd6f2', '#3f62aa', '#e3172a'] },
+    // авторська карта стрімера (blender/mb2_winter.py): стіна-пачинко, «ялинка» з петель, тунель, стрибок на сніговий острів
+    winter: { name: 'Зима', v: '20261216c', theme: 'winter', look: ['#e6edf2', '#0f4a55', '#ffc21f'] },
   };
   const PP_BASE = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
   const PP_FILES = ['shaders/CopyShader.js', 'shaders/LuminosityHighPassShader.js',
@@ -83,7 +85,8 @@
   }
   let ppP = null;
   function loadPost() {
-    if (!ppP) ppP = (async () => { for (const f of PP_FILES) await loadScript(PP_BASE + f); })().catch(e => { console.warn('[mb2] bloom недоступний', e); ppP = null; });
+    // нова three (vendor/three-r187.js) уже містить сяйво; файли r128 потрібні лише запасній старій версії (?three=old)
+    if (!ppP) ppP = (async () => { if (THREE.EffectComposer && THREE.UnrealBloomPass) return; for (const f of PP_FILES) await loadScript(PP_BASE + f); })().catch(e => { console.warn('[mb2] bloom недоступний', e); ppP = null; });
     return ppP;
   }
   function loadMap(id) {
@@ -141,6 +144,91 @@
     g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
   }
+  // ── «Зима»: сіро-білий туман, темний бірюзовий лід, «вʼязаний» орнамент на стіні-пачинко, снігопад ──
+  const isDay = th => th === 'sky' || th === 'winter';   // світлі теми: море хмар під трасою, без зірок
+  function winterSky() {
+    const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, '#aab6c0'); gr.addColorStop(0.35, '#c6d0d8'); gr.addColorStop(0.6, '#dbe2e8'); gr.addColorStop(1, '#dbe2e8');
+    g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  }
+  // лід жолоба: темна бірюза з графітовими плямами, інеєм і тонкими тріщинами (плитка безшовна)
+  function wnIceTexture() {
+    const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
+    g.fillStyle = '#0e4651'; g.fillRect(0, 0, N, N);
+    let seed = 31; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const wrap = (x, y, rr, fn) => { for (const dx of [0, x < N / 2 ? N : -N]) for (const dy of [0, y < N / 2 ? N : -N]) fn(x + dx, y + dy, rr); };
+    for (let k = 0; k < 90; k++) {
+      const col = r() < 0.5 ? '26,116,128' : '6,34,42', a = 0.16 + r() * 0.2;
+      wrap(r() * N, r() * N, 24 + r() * 80, (x, y, rr) => { const gr = g.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, 'rgba(' + col + ',' + a.toFixed(2) + ')'); gr.addColorStop(1, 'rgba(' + col + ',0)'); g.fillStyle = gr; g.fillRect(x - rr, y - rr, rr * 2, rr * 2); });
+    }
+    for (let k = 0; k < 2600; k++) { g.fillStyle = r() < 0.4 ? 'rgba(210,238,244,' + (0.08 + r() * 0.18).toFixed(2) + ')' : 'rgba(3,22,28,' + (0.15 + r() * 0.3).toFixed(2) + ')'; const s2 = 0.8 + r() * 1.1; g.fillRect(r() * N, r() * N, s2, s2); }
+    g.lineCap = 'round';
+    for (let k = 0; k < 14; k++) {
+      g.strokeStyle = 'rgba(170,225,235,' + (0.1 + r() * 0.14).toFixed(2) + ')'; g.lineWidth = 0.7 + r();
+      let x = r() * N, y = r() * N; g.beginPath(); g.moveTo(x, y);
+      for (let q = 0; q < 5; q++) { x += (r() - 0.5) * 90; y += (r() - 0.5) * 90; g.lineTo(x, y); }
+      g.stroke();
+    }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+  }
+  // плита пачинко: сіро-білий «вʼязаний» зимовий візерунок — ромби, зигзаги, крапки (10 рапортів на ширину стіни, плитка 8 м)
+  function wnKnitTexture() {
+    const CW = 128, COLS = 10, W = CW * COLS, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    g.fillStyle = '#6c828d'; g.fillRect(0, 0, W, H);
+    // фактура вʼязання: дрібні «петельки»
+    g.fillStyle = 'rgba(40,58,68,.16)';
+    for (let y = 0; y < H; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < W; x += 8) g.fillRect(x, y, 3, 5);
+    const white = '#eef3f6', dark = '#48606b';
+    const diamond = (cx, cy, rx, ry, col, lw) => { g.strokeStyle = col; g.lineWidth = lw; g.lineJoin = 'miter'; g.beginPath(); g.moveTo(cx, cy - ry); g.lineTo(cx + rx, cy); g.lineTo(cx, cy + ry); g.lineTo(cx - rx, cy); g.closePath(); g.stroke(); };
+    for (const y of [10, 246, 266, 500]) { g.fillStyle = white; g.fillRect(0, y - 3, W, 6); }
+    g.fillStyle = dark; g.fillRect(0, 254, W, 4);
+    for (let k = 0; k < COLS; k++) {
+      const x0 = k * CW, cx = x0 + CW / 2;
+      diamond(cx, 128, 50, 92, white, 9); diamond(cx, 128, 28, 52, white, 6);
+      g.fillStyle = white; g.beginPath(); g.moveTo(cx, 128 - 16); g.lineTo(cx + 9, 128); g.lineTo(cx, 128 + 16); g.lineTo(cx - 9, 128); g.fill();
+      g.fillStyle = dark; for (const [dx, dy] of [[-CW / 2, 128], [-CW / 2, 40], [-CW / 2, 216]]) { g.beginPath(); g.arc(x0 + CW / 2 + dx, dy, 7, 0, 6.3); g.fill(); g.beginPath(); g.arc(x0 + CW / 2 - dx, dy, 7, 0, 6.3); g.fill(); }
+      // зигзаг
+      g.strokeStyle = white; g.lineWidth = 8; g.lineJoin = 'miter'; g.beginPath();
+      g.moveTo(x0, 370); g.lineTo(x0 + CW / 4, 310); g.lineTo(x0 + CW / 2, 370); g.lineTo(x0 + 3 * CW / 4, 310); g.lineTo(x0 + CW, 370); g.stroke();
+      g.strokeStyle = dark; g.lineWidth = 5; g.beginPath();
+      g.moveTo(x0, 400); g.lineTo(x0 + CW / 4, 340); g.lineTo(x0 + CW / 2, 400); g.lineTo(x0 + 3 * CW / 4, 340); g.lineTo(x0 + CW, 400); g.stroke();
+      // крапки-сніжинки
+      g.fillStyle = white; for (const dx of [16, 48, 80, 112]) { g.fillRect(x0 + dx - 5, 440, 10, 10); g.fillRect(x0 + dx - 13 + 16, 462, 6, 6); }
+    }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+  }
+  // сніжинка для снігопаду: мʼяка біла пляма
+  function snowSprite() {
+    const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
+    const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+    return new THREE.CanvasTexture(c);
+  }
+  // снігопад: точки в коробці навколо камери; хто вийшов за край — зʼявляється з іншого боку
+  const SNOW_N = 2600, SNOW_BOX = [130, 80, 130];
+  function buildSnow() {
+    if (G.snow) return;
+    const base = new Float32Array(SNOW_N * 3), pos = new Float32Array(SNOW_N * 3), ph = new Float32Array(SNOW_N);
+    for (let i = 0; i < SNOW_N; i++) { for (let k = 0; k < 3; k++) base[i * 3 + k] = Math.random() * SNOW_BOX[k]; ph[i] = Math.random() * 6.28; }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: snowSprite(), color: 0xffffff, size: 0.42, sizeAttenuation: true, transparent: true, opacity: 0.95, depthWrite: false, fog: false, toneMapped: false }));
+    pts.frustumCulled = false; pts.renderOrder = 6; G.scene.add(pts);
+    G.snow = { pts, base, ph, t: 0 };
+  }
+  function updateSnow(dt) {
+    const sn = G.snow; if (!sn || !sn.pts.visible) return;
+    sn.t += dt;
+    const c = G.camera.position, pos = sn.pts.geometry.attributes.position.array, b = sn.base, B = SNOW_BOX, t = sn.t;
+    for (let i = 0; i < SNOW_N; i++) {
+      const o = i * 3, sp = 3.2 + (i % 7) * 0.35;
+      let x = b[o] + t * 1.6 + Math.sin(t * 0.7 + sn.ph[i]) * 0.9, y = b[o + 1] - t * sp, z = b[o + 2] + Math.cos(t * 0.5 + sn.ph[i]) * 0.9;
+      x = c.x + ((((x - c.x) % B[0]) + B[0]) % B[0]) - B[0] / 2; y = c.y + ((((y - c.y) % B[1]) + B[1]) % B[1]) - B[1] / 2; z = c.z + ((((z - c.z) % B[2]) + B[2]) % B[2]) - B[2] / 2;
+      pos[o] = x; pos[o + 1] = y; pos[o + 2] = z;
+    }
+    sn.pts.geometry.attributes.position.needsUpdate = true;
+  }
   // денне небо над морем хмар («Спиральные башни»): глибока синява згори → світлий горизонт
   function daySky() {
     const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d');
@@ -151,7 +239,7 @@
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
   }
   // море хмар: білі купи з синіми розривами (шум із кількох октав, безшовний)
-  function cloudSeaTexture() {
+  function cloudSeaTexture(winter) {
     const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), im = g.createImageData(N, N), d = im.data;
     let seed = 11; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const oct = [4, 8, 16, 32].map(f => { const a = []; for (let k = 0; k < f * f; k++) a.push(r()); return { f, a }; });
@@ -161,7 +249,9 @@
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       let v = 0, w = 0.5; for (const o of oct) { v += val(o, x / N, y / N) * w; w *= 0.5; }
       const k = Math.max(0, Math.min(1, (v / 0.94 - 0.42) / 0.2)), o2 = (y * N + x) * 4;
-      d[o2] = 60 + k * 190; d[o2 + 1] = 96 + k * 157; d[o2 + 2] = 168 + k * 85; d[o2 + 3] = 255;
+      if (winter) { d[o2] = 168 + k * 66; d[o2 + 1] = 180 + k * 58; d[o2 + 2] = 191 + k * 50; }   // зима: сіро-білі хмари без синіх розривів
+      else { d[o2] = 60 + k * 190; d[o2 + 1] = 96 + k * 157; d[o2 + 2] = 168 + k * 85; }
+      d[o2 + 3] = 255;
     }
     g.putImageData(im, 0, 0);
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); t.anisotropy = 8; return t;
@@ -298,7 +388,7 @@
     // німб лідера і золоте кільце
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: chevronSprite(), depthWrite: false, depthTest: false, transparent: true, toneMapped: false, fog: false }));
     halo.scale.set(0.9, 0.9, 1); halo.renderOrder = 20; halo.visible = false; scene.add(halo);
-    G = { renderer, scene, camera, sun, hemi, envTex, envNeon: envTex, envZeus, flashL, bolts: [], skies: { neon: scene.background, zeus: zeusSky(), sky: daySky() }, ballMat, ballGeo, balls: null, cap: 0, halo, stars, track: null, trackId: null, gate: null, composer: null, bloom: null,
+    G = { renderer, scene, camera, sun, hemi, envTex, envNeon: envTex, envZeus, flashL, bolts: [], skies: { neon: scene.background, zeus: zeusSky(), sky: daySky(), winter: winterSky() }, ballMat, ballGeo, balls: null, cap: 0, halo, stars, track: null, trackId: null, gate: null, composer: null, bloom: null,
       cam: { pos: new THREE.Vector3(), look: new THREE.Vector3(), init: false, shot: 'chase', shotT: 0, subj: -1, free: false }, mtmp: new THREE.Matrix4(), v3: new THREE.Vector3() };
     window.addEventListener('resize', resize);
     return G;
@@ -306,6 +396,20 @@
   // тема оточення під карту: небо, туман, світло, світіння, відбиття
   function applyTheme(theme) {
     if (!G || G.theme === theme) return; G.theme = theme;
+    if (G.snow) G.snow.pts.visible = theme === 'winter';
+    if (theme === 'winter') {
+      // похмурий зимовий день у хмарах: сіро-білий туман, мʼяке світло без різкого сонця, снігопад
+      buildSnow(); G.snow.pts.visible = true;
+      G.scene.background = G.skies.winter;
+      G.scene.fog.color.copy(lin(0xdbe2e8)); G.scene.fog.density = 0.0042;
+      G.hemi.color.copy(lin(0xf4f8fb)); G.hemi.groundColor.copy(lin(0x8b9aa6)); G.hemi.intensity = 0.9;
+      G.sun.color.copy(lin(0xf6fbff)); G.sun.intensity = 1.45;
+      G.stars.visible = false;
+      G.envTex = G.envZeus; G.ballMat.envMap = G.envTex; G.ballMat.needsUpdate = true;
+      G.renderer.toneMappingExposure = 0.9;
+      if (G.bloom) { G.bloom.strength = 0.42; G.bloom.radius = 0.35; G.bloom.threshold = 0.985; }
+      return;
+    }
     if (theme === 'sky') {
       // день над морем хмар: світле небо, яскраве сонце, світлі відбиття; неону майже нема — світіння ледь-ледь
       G.scene.background = G.skies.sky;
@@ -404,7 +508,28 @@
     const tsPylon = new THREE.MeshStandardMaterial({ color: lin(0xd9e2f0), roughness: 0.4, metalness: 0.05, envMap: G.envTex, envMapIntensity: 0.4 });
     const tsBowl = new THREE.MeshStandardMaterial({ color: lin(0xa9bedf), roughness: 0.45, metalness: 0.0, envMap: G.envTex, envMapIntensity: 0.3 });
     const tsFinish = new THREE.MeshStandardMaterial({ color: 0xffffff, map: tex2.finish, roughness: 0.35, metalness: 0.05, envMap: G.envTex, envMapIntensity: 0.5 });
+    // «Зима»: темний бірюзовий лід, графіт зовні, засніжені кромки, крижані шипи, золоті лінії
+    const wnTex = G.wnTex || (G.wnTex = { ice: wnIceTexture(), knit: wnKnitTexture() });
+    const wnIce = new THREE.MeshStandardMaterial({ color: 0xffffff, map: wnTex.ice, roughness: 0.2, metalness: 0.25, envMap: G.envTex, envMapIntensity: 0.75 });
+    const wnOut = new THREE.MeshStandardMaterial({ color: lin(0x0b2a33), roughness: 0.32, metalness: 0.45, envMap: G.envTex, envMapIntensity: 0.8 });
+    const wnLip = new THREE.MeshStandardMaterial({ color: lin(0xd6e0e7), roughness: 0.8, metalness: 0, envMap: G.envTex, envMapIntensity: 0.25 });
+    const wnSnow = new THREE.MeshStandardMaterial({ color: lin(0xdbe4ea), roughness: 0.92, metalness: 0, envMap: G.envTex, envMapIntensity: 0.15 });
+    const wnWall = new THREE.MeshStandardMaterial({ color: lin(0xd0d8de), map: wnTex.knit, roughness: 0.7, metalness: 0, envMap: G.envTex, envMapIntensity: 0.2 });
+    const wnGlass = new THREE.MeshStandardMaterial({ color: lin(0xe6f6ff), roughness: 0.04, metalness: 0, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide, envMap: G.envTex, envMapIntensity: 1.0 });
+    const wnCrystal = new THREE.MeshStandardMaterial({ color: lin(0x1f8a9a), roughness: 0.1, metalness: 0.25, flatShading: true, emissive: lin(0x0b4b56), emissiveIntensity: 0.3, envMap: G.envTex, envMapIntensity: 1.3 });
+    const wnPost = new THREE.MeshStandardMaterial({ color: lin(0x25b4c0), roughness: 0.22, metalness: 0.15, emissive: lin(0x0b5058), emissiveIntensity: 0.4, envMap: G.envTex, envMapIntensity: 0.9 });
+    const wnGate = new THREE.MeshStandardMaterial({ color: lin(0x0f4a55), roughness: 0.3, metalness: 0.2, envMap: G.envTex, transparent: true, opacity: 1 });
     const pick = (name, old) => {
+      if (/^WN_Ice/.test(name)) return wnIce;
+      if (/^WN_Out/.test(name)) return wnOut;
+      if (/^WN_Lip/.test(name)) return wnLip;
+      if (/^WN_Snow/.test(name)) return wnSnow;
+      if (/^WN_Wall/.test(name)) return wnWall;
+      if (/^WN_Glass/.test(name)) return wnGlass;
+      if (/^WN_Gold/.test(name)) return neon(0xffc21f);
+      if (/^WN_Crystal/.test(name)) return wnCrystal;
+      if (/^WN_Post/.test(name)) return wnPost;
+      if (/^WN_Gate/.test(name)) return wnGate;
       if (/^TS_Inner/.test(name)) return tsInner;
       if (/^TS_Outer/.test(name)) return tsOuter;
       if (/^TS_GlassLip/.test(name)) return neon(0xcfe9ff);
@@ -448,7 +573,7 @@
       if (!o.geometry.attributes.uv) { const a = (Array.isArray(o.material) ? o.material : [o.material]).map(m => m === floor ? floorPlain : m === zMarble ? zMarblePlain : m === twMarble ? twMarblePlain : m); o.material = a.length === 1 ? a[0] : a; }
       if (/Pegs/.test(o.name)) { const a = (Array.isArray(o.material) ? o.material : [o.material]).map(m => m === tower ? chrome : m); o.material = a.length === 1 ? a[0] : a; }
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      const isGlass = mats.every(m => m === glass || m === zGlass || m === twGlass || m === tsGlass), isNeon = mats.every(m => m.isMeshBasicMaterial);
+      const isGlass = mats.every(m => m === glass || m === zGlass || m === twGlass || m === tsGlass || m === wnGlass), isNeon = mats.every(m => m.isMeshBasicMaterial);
       if (mats.every(m => m === zCloud)) { o.castShadow = false; o.receiveShadow = false; return; }
       o.castShadow = !isGlass && !isNeon; o.receiveShadow = !isNeon;
       if (isGlass) o.renderOrder = 5;
@@ -456,7 +581,7 @@
       if (/GATE/.test(o.name)) { gate = o; o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); }
     });
     // кілки: рухомі (неон) малюємо самі інстансами, нерухомі (колони Олімпу) — як є з GLB
-    const day0 = MAPS[mapId].theme === 'sky';
+    const day0 = isDay(MAPS[mapId].theme);
     if (M.map.pegsMove) { root.traverse(o => { if (o.isMesh && /Pegs/.test(o.name)) o.visible = false; }); buildPegs(M.map, day0 ? twRed : chrome, day0 ? 0xff7a7a : 0xff2fae); }
     else removePegs();
     // хмарні бампери: у кожного свій матеріал — спалахує при ударі
@@ -467,14 +592,17 @@
     buildBoosts(M.map);
     buildSpinners(M.map, twRed);
     // море хмар під трасою — лише в денній темі
-    const day = MAPS[mapId].theme === 'sky';
+    const day = isDay(MAPS[mapId].theme), wint = MAPS[mapId].theme === 'winter';
     if (day && !G.cloudSea) {
       const tex = cloudSeaTexture();
+      G.cloudTex = { sky: tex, winter: null };
       G.cloudSea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshBasicMaterial({ map: tex, fog: true }));
       G.cloudSea.rotation.x = -Math.PI / 2; G.cloudSea.renderOrder = -1; G.scene.add(G.cloudSea);
     }
     if (G.cloudSea) {
       G.cloudSea.visible = day;
+      if (wint && !G.cloudTex.winter) G.cloudTex.winter = cloudSeaTexture(true);
+      if (day) { G.cloudSea.material.map = wint ? G.cloudTex.winter : G.cloudTex.sky; G.cloudSea.material.needsUpdate = true; }
       if (day) { const m = M.map; let y0 = 1e9, cx = 0, cz = 0; for (let i = 0; i < m.n; i++) { y0 = Math.min(y0, m.fp[i * 3 + 1]); cx += m.fp[i * 3]; cz += m.fp[i * 3 + 2]; }
         G.cloudSea.position.set(cx / m.n, y0 - 45, cz / m.n); }
     }
@@ -497,8 +625,8 @@
     if (!map.boost || !map.boost.length) return;
     const tex = chevronTex(); G.boostTex = tex;
     // нітро: на світлій трасі (денна тема) — помаранчеве без адитивного змішування (на світлому мармурі воно перепалювалось у біле)
-    const day = MAPS[mapId] && MAPS[mapId].theme === 'sky';
-    const mat = new THREE.MeshBasicMaterial({ map: tex, color: day ? lin(0xff5a00) : lin(0x2fe8ff).multiplyScalar(2.2), transparent: true, blending: day ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+    const day = MAPS[mapId] && isDay(MAPS[mapId].theme), wint = MAPS[mapId] && MAPS[mapId].theme === 'winter';
+    const mat = new THREE.MeshBasicMaterial({ map: tex, color: wint ? lin(0xffb000).multiplyScalar(1.5) : day ? lin(0xff5a00) : lin(0x2fe8ff).multiplyScalar(2.2), transparent: true, blending: day ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
     for (const r of map.boost) {
       const pos = [], uv = [], idx = [];
       for (let i = r[0], k = 0; i <= r[1]; i++, k++) {
@@ -1091,7 +1219,8 @@
     const C = G && G.cam; if (!C || !dom) return;
     if (n <= 0) n = 1;   // 0 — назад до лідера (режисера більше немає)
     if (fly.on) setFree(false);
-    if (!orb.on || silent) { orb.init = false; orb.pitch = 0.42; }
+    const mc = S && S.map.raw.cam;   // підказки карти: кут і відстань камери за замовчуванням
+    if (!orb.on || silent) { orb.init = false; orb.pitch = (mc && mc.pitch) || 0.42; if (silent) orb.dist = (mc && mc.dist) || 11; }
     orb.on = true; orb.rank = n; orb.glide = 0;
     hint(false);   // без підказки-плашки внизу (стрімер попросив прибрати)
     dom.free.classList.toggle('on', fly.on); dom.auto.classList.toggle('on', !fly.on && orb.on);
@@ -1102,6 +1231,17 @@
     if (i == null) return false;
     if (i !== orb.subj) { orb.subj = i; orb.glide = orb.init ? 0.0001 : 1; }
     const x = ST.rx[i], y = ST.ry[i], z = ST.rz[i];
+    // «Зима»: поки лідер у вирві й на стіні-пачинко — нерухомий план стіни спереду (ззаду її закриває сама плита)
+    const mcam = S.map.raw.cam, wc = mcam && mcam.wall;
+    if (wc && S.raceOn && S.zone[i] !== 2 && (S.zone[i] === 0 || S.idx[i] <= wc.to)) {
+      const cam = G.camera, k = S.zone[i] === 0 ? 0 : 0.35;
+      orb.p.set(x, y, z); orb.init = true; orb.yaw = mcam.yaw; orb.glide = 1;
+      cam.position.set(wc.pos[0], wc.pos[1], wc.pos[2]);
+      const lx = wc.look[0] + (x - wc.look[0]) * k, ly = wc.look[1] + (y - wc.look[1]) * k, lz = wc.look[2] + (z - wc.look[2]) * k;
+      cam.lookAt(lx, ly, lz);
+      G.cam.pos.copy(cam.position); G.cam.look.set(lx, ly, lz);
+      return true;
+    }
     // центр: на зміні кульки — плавний переліт, далі — щільно за кулькою
     orb.glide = Math.min(1, orb.glide + dt / 0.9);
     const kc = !orb.init ? 1 : orb.glide < 1 ? 1 - Math.exp(-4 * dt) : 1 - Math.exp(-14 * dt);
@@ -1110,7 +1250,7 @@
     // Стартовий кут — позаду кульки в напрямку її руху на момент натискання цифри
     if (!orb.init) {
       const vx = S.vx[i], vz = S.vz[i];
-      orb.yaw = Math.hypot(vx, vz) > 0.5 ? Math.atan2(vx, vz) : Math.atan2(orb.p.x - G.camera.position.x, orb.p.z - G.camera.position.z);
+      orb.yaw = mcam && mcam.yaw != null ? mcam.yaw : Math.hypot(vx, vz) > 0.5 ? Math.atan2(vx, vz) : Math.atan2(orb.p.x - G.camera.position.x, orb.p.z - G.camera.position.z);
     }
     const head = orb.yaw;
     const cpch = Math.cos(orb.pitch), d = orb.dist;
@@ -1160,6 +1300,7 @@
   }
   function updateFx(dt) {
     if (G.boostTex) G.boostTex.offset.y -= dt * 2.4;   // шеврони біжать уперед
+    updateSnow(dt);
     if (S && S.strikes.length) { for (const e of S.strikes) spawnStrike(e); S.strikes.length = 0; }
     for (let i = G.bolts.length - 1; i >= 0; i--) {
       const b = G.bolts[i]; b.t += dt;

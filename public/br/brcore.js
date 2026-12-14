@@ -18,6 +18,11 @@
 const V = '20261211c';
 const BASE = '/assets/models/br/';
 const cache = {};
+// нова three (r187, public/vendor/three-r187.js): кольори «як є» й світло як у r128 дає її шар сумісності (tools/three-compat.js);
+// тут лише нові назви шматків шейдера й UV-шарів. NEXT = false — запасна стара r128 (сторінка з ?three=old)
+const NEXT = +THREE.REVISION >= 152, LI = 1;
+const ENC = NEXT ? '  #include <colorspace_fragment>' : '  #include <encodings_fragment>';
+const srgb = t => { if (NEXT) t.colorSpace = THREE.SRGBColorSpace; else t.encoding = THREE.sRGBEncoding; return t; };
 // текстура бійця: матеріал у грі власний (колір гравця в шейдері), тож карту кольору беремо з матеріалу моделі
 function soldMap(g) {
   if (g._map === undefined) { let t = null; g.scene.traverse(n => { if (n.isMesh && n.material && n.material.map) t = n.material.map; }); g._map = t; }
@@ -93,8 +98,12 @@ const GLSL_NOISE = [
   '  return mix(mix(brHash(i), brHash(i + vec2(1.0, 0.0)), f.x), mix(brHash(i + vec2(0.0, 1.0)), brHash(i + vec2(1.0, 1.0)), f.x), f.y); }'].join('\n');
 // вітер: верхівки дерев, кущі й трава гойдаються (фаза — від місця інстанса, амплітуда — від висоти вершини)
 const GLSL_SWAY = [
-  '#ifdef USE_INSTANCING',
+  '#if defined( USE_INSTANCING ) || defined( USE_BATCHING )',
+  '  #ifdef USE_BATCHING',
+  '  vec2 brIp = batchingMatrix[3].xz; float brH = max(position.y, 0.0);',
+  '  #else',
   '  vec2 brIp = instanceMatrix[3].xz; float brH = max(position.y, 0.0);',
+  '  #endif',
   '  float brPh = uTime * 1.5 + brIp.x * 0.31 + brIp.y * 0.23, brA = brH * 0.012 + brH * brH * 0.0035;',
   '  transformed.x += sin(brPh) * brA + sin(brPh * 2.7 + position.z * 1.3) * brA * 0.25;',
   '  transformed.z += cos(brPh * 0.8) * brA * 0.7;',
@@ -108,7 +117,9 @@ function zonePatch(sh, o) {
     .replace('#include <begin_vertex>', '#include <begin_vertex>' + (o.sway ? '\n' + GLSL_SWAY : ''))
     .replace('#include <project_vertex>', [
       '#include <project_vertex>',
-      '#ifdef USE_INSTANCING',
+      '#ifdef USE_BATCHING',
+      '  vWPos = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz;',
+      '#elif defined( USE_INSTANCING )',
       '  vWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;',
       '#else',
       '  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
@@ -116,10 +127,12 @@ function zonePatch(sh, o) {
       (o.splat ? 'vSplat = aSplat; vForest = aForest; vWN = normalize(mat3(modelMatrix) * normal);' : '')].join('\n'));
   let fs = sh.fragmentShader;
   // «детальна» текстура: множник довкола 0.5 (0.5 = без змін) поверх вершинного кольору — палітра лишається своя
-  if (o.tex2) fs = fs.replace('#include <map_fragment>', '#ifdef USE_MAP\n  vec4 texelColor = texture2D(map, vUv);\n  diffuseColor *= vec4(texelColor.rgb * 2.0, texelColor.a);\n#endif');
+  if (o.tex2) fs = fs.replace('#include <map_fragment>', '#ifdef USE_MAP\n  vec4 texelColor = texture2D(map, ' + (NEXT ? 'vMapUv' : 'vUv') + ');\n  diffuseColor *= vec4(texelColor.rgb * 2.0, texelColor.a);\n#endif');
   // листя-картки: світло не залежить від боку картки, трохи просвічує
   if (o.leaf) fs = fs.replace('reflectedLight.indirectDiffuse += ( gl_FrontFacing ) ? vIndirectFront : vIndirectBack;', 'reflectedLight.indirectDiffuse += vIndirectFront;')
-    .replace('reflectedLight.directDiffuse = ( gl_FrontFacing ) ? vLightFront : vLightBack;', 'reflectedLight.directDiffuse = vLightFront + vLightBack * 0.25;');
+    .replace('reflectedLight.directDiffuse = ( gl_FrontFacing ) ? vLightFront : vLightBack;', 'reflectedLight.directDiffuse = vLightFront + vLightBack * 0.25;')
+    // r152+: Lambert рахується в пікселі, нормаль зворотного боку перевертається — повертаємо її назад (обидва боки картки світяться однаково)
+    .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n  normal *= faceDirection;\n#endif');
   // рельєф: шість текстур змішуються вагами з вершин (трава → ліс → ґрунт → пісок → скеля → сніг); скеля — з трьох боків (без розтягів на схилах)
   if (o.splat) fs = fs.replace('#include <color_fragment>', [
     '#include <color_fragment>',
@@ -178,6 +191,7 @@ function zonePatch(sh, o) {
 function propMat(m, o) {
   o = o || {};
   m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
+  m.userData.brzOpt = { sway: !!o.sway, tex2: !!o.tex2, leaf: !!o.leaf, grid: !!o.grid, detail: !!o.detail };
   m.onBeforeCompile = sh => zonePatch(sh, o);
   m.customProgramCacheKey = () => 'brz' + (o.grid ? 'g' : '') + (o.detail ? 'd' : '') + (o.sway ? 's' : '') + (o.splat ? 'p' : '') + (o.tex2 ? 't' : '') + (o.leaf ? 'l' : '');
   return m;
@@ -234,7 +248,7 @@ function waterMat(hTex, e) {
       '  c = mix(c, uFog, far); a = max(a, far);',
       '  gl_FragColor = vec4(c, a);',
       '  #include <tonemapping_fragment>',
-      '  #include <encodings_fragment>',
+      ENC,
       '}'].join('\n'),
   });
 }
@@ -260,7 +274,7 @@ function makeSky() {
       '  }',
       '  gl_FragColor = vec4(c, 1.0);',
       '  #include <tonemapping_fragment>',
-      '  #include <encodings_fragment>',
+      ENC,
       '}'].join('\n'),
   }));
   m.renderOrder = -100; m.frustumCulled = false; m.scale.setScalar(380);
@@ -710,7 +724,7 @@ class Fx {
         '  #ifdef USE_FOG', '  #ifdef FOG_EXP2', '  float ff = 1.0 - exp(-fogDensity * fogDensity * vDepth * vDepth);', '  #else', '  float ff = smoothstep(fogNear, fogFar, vDepth);', '  #endif',
         '  col = mix(col, fogColor * (1.0 - vA.y), ff);', '  #endif',
         '  gl_FragColor = vec4(col, 1.0);',
-        '  #include <encodings_fragment>',
+        ENC,
         '  gl_FragColor = vec4(gl_FragColor.rgb * a, a * (1.0 - vA.y));',
         '}'].join('\n') });
     mat.uniforms.map.value = tex;
@@ -932,14 +946,15 @@ function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w
 function makeRenderer(canvas, opts) {
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   r.setPixelRatio(Math.min(opts && opts.dpr || 1.5, window.devicePixelRatio || 1));
-  r.outputEncoding = THREE.sRGBEncoding; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.98;
-  r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (NEXT) r.outputColorSpace = THREE.SRGBColorSpace; else r.outputEncoding = THREE.sRGBEncoding;
+  r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.98;
+  r.shadowMap.enabled = false;   // тіней у Батл Роялі немає (власник, 2026-12-14): кадр удвічі легший, на вигляд майже не впливають
   return r;
 }
 function lights(scene, size, mapSize) {
-  const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x6b5a3a, 0.72); scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff2d6, 1.2);
-  sun.position.set(-0.55, 1, 0.35).multiplyScalar(size); sun.castShadow = true;
+  const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x6b5a3a, 0.72 * LI); scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff2d6, 1.2 * LI);
+  sun.position.set(-0.55, 1, 0.35).multiplyScalar(size); sun.castShadow = false;
   sun.shadow.mapSize.set(mapSize || 2048, mapSize || 2048);
   const c = sun.shadow.camera; c.left = -size * 0.8; c.right = size * 0.8; c.top = size * 0.8; c.bottom = -size * 0.8; c.near = 1; c.far = size * 3.5;
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
@@ -958,7 +973,7 @@ function skyTex() {
   const c = document.createElement('canvas'); c.width = 2; c.height = 256; const x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#4aa3ff'); g.addColorStop(0.55, '#9fd4ff'); g.addColorStop(1, '#e9f6ff');
   x.fillStyle = g; x.fillRect(0, 0, 2, 256);
-  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  return srgb(new THREE.CanvasTexture(c));
 }
 
 // ══ острів (blender/br_island3.py → island3.glb + island_kit3.glb + island3.json; будинки й техніка — зі старого island_kit.glb) ══
@@ -1008,7 +1023,7 @@ function buildIsland(scene, D, opts) {
     o.material = tMat; o.receiveShadow = true; I.terrain = o;
     // ваги текстур лежать у трьох UV-шарах (blender/br_island3_place.py): (скеля, пісок), (ґрунт, сніг), (ліс, –)
     const g = o.geometry, n = g.attributes.position.count, a = new Float32Array(n * 4), f = new Float32Array(n);
-    const u0 = g.attributes.uv, u1 = g.attributes.uv2, u2 = g.attributes.texcoord_2;
+    const u0 = g.attributes.uv, u1 = NEXT ? g.attributes.uv1 : g.attributes.uv2, u2 = NEXT ? g.attributes.uv2 : g.attributes.texcoord_2;
     if (u0 && u1 && u2) for (let i = 0; i < n; i++) { a[i * 4] = u0.getX(i); a[i * 4 + 1] = u0.getY(i); a[i * 4 + 2] = u1.getX(i); a[i * 4 + 3] = u1.getY(i); f[i] = u2.getX(i); }
     g.setAttribute('aSplat', new THREE.BufferAttribute(a, 4)); g.setAttribute('aForest', new THREE.BufferAttribute(f, 1));
   });
@@ -1081,9 +1096,22 @@ function buildIsland(scene, D, opts) {
   I.far = [];
   const proxyGeo = g => { const p = new THREE.BufferGeometry(); for (const k in g.attributes) p.setAttribute(k, g.attributes[k]); p.index = g.index; p.groups = g.groups; return p; };
   const _bs = new THREE.Sphere(), _bb = new THREE.Box3();
+  // opts.batch (нова версія three + WEBGL_multi_draw): усе «штучне» оточення — будинки, техніка, камені, поодинокі дерева (менше ніж BATCH_MAX
+  // штук на карту) — збирається в BatchedMesh, по одному на матеріал: один виклик малювання на матеріал замість виклику на кожну частину
+  // кожної моделі в кожному квадраті. Масова рослинність (трава, кущі, сосни) лишається інстансами — там один виклик малює сотні копій
+  const BATCH = NEXT && opts.batch && THREE.BatchedMesh ? {} : null, BATCH_MAX = 250;
+  const gsig = g => Object.keys(g.attributes).sort().map(k => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name[0] + (a.normalized ? 'n' : ''); }).join(',') + (g.index ? '|i' + g.index.array.constructor.name[1] : '|-');
   for (const key in byProto) {
     const parts = protos[key]; if (!parts) continue;
     const small = /^L_(grass|flowers|lily|reed|mushrooms|fern)/.test(key), hideFar = small || /^L_bush/.test(key);
+    if (BATCH && !hideFar && !(key in spin) && !bob.has(key) && byProto[key].length < BATCH_MAX) {
+      const tintB = sway.has(key) || /^(L_rock|R_)/.test(key);
+      for (const part of parts) {
+        const k = part.mat.uuid + '|' + gsig(part.geo), b = BATCH[k] || (BATCH[k] = { mat: part.mat, items: [], geos: new Set(), inst: 0 });
+        b.items.push({ geo: part.geo, local: part.local, list: byProto[key], tint: tintB }); b.geos.add(part.geo); b.inst += byProto[key].length;
+      }
+      continue;
+    }
     // opts.lite (телефони): дрібної рослинності — третина, на бій вона не впливає, а трикутників значно менше
     const list0 = opts.lite && small ? byProto[key].filter((p, i) => i % 3 === 0) : byProto[key];
     const tint = sway.has(key) || /^(L_rock|R_)/.test(key), dyn = (key in spin) ? 'spin' : bob.has(key) ? 'bob' : null;
@@ -1104,6 +1132,7 @@ function buildIsland(scene, D, opts) {
           });
           geo.boundingSphere = _bb.getBoundingSphere(new THREE.Sphere()); geo.boundingSphere.radius += rMax;
           im.castShadow = shadows && !small; im.receiveShadow = true; im.frustumCulled = true;
+          if (NEXT) im.boundingSphere = geo.boundingSphere;   // нові версії відсікають інстанси за межею самого InstancedMesh
           if (part.mat.userData.leaf && leafDepth) im.customDepthMaterial = leafDepth;
           if (hideFar) I.far.push({ im, c: geo.boundingSphere.center, r: geo.boundingSphere.radius });
           scene.add(im); I.props.push(im);
@@ -1124,6 +1153,26 @@ function buildIsland(scene, D, opts) {
       if (dyn) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); I.anim.push({ im, list, local: part.local, dyn, speed: spin[key] || 0 }); }
       scene.add(im); I.props.push(im);
     }
+  }
+  if (BATCH) for (const k in BATCH) {
+    const b = BATCH[k]; let nv = 0, ni = 0;
+    for (const g of b.geos) { nv += g.attributes.position.count; ni += g.index ? g.index.count : 0; }
+    // матеріал — власна копія: якщо той самий об'єкт матеріалу ділять BatchedMesh і InstancedMesh, three на кожному перемиканні
+    // між ними заново збирає опис програми (це дорожче, ніж самі виклики малювання)
+    const bmat = propMat(b.mat.clone(), b.mat.userData.brzOpt || {}); bmat.userData.leaf = b.mat.userData.leaf;
+    const bm = new THREE.BatchedMesh(b.inst, nv, ni, bmat), ids = new Map();
+    bm.sortObjects = false;                                             // непрозорі: порядок не важить, а сортування щокадру — зайва робота
+    for (const it of b.items) {
+      let gid = ids.get(it.geo); if (gid === undefined) ids.set(it.geo, gid = bm.addGeometry(it.geo));
+      for (const p of it.list) {
+        q.setFromAxisAngle(Y, p[4]); s.set(p[5], p[5], p[5]); v.set(p[1], p[2], p[3]);
+        const id = bm.addInstance(gid); bm.setMatrixAt(id, m4.compose(v, q, s).multiply(it.local));
+        if (it.tint) { const br = 0.84 + 0.3 * rnd(p[1], p[3], 1), w = (rnd(p[1], p[3], 2) - 0.5) * 0.16; bm.setColorAt(id, col.setRGB(br * (1 + w), br, br * (1 - w))); }
+      }
+    }
+    bm.castShadow = shadows; bm.receiveShadow = true;
+    if (b.mat.userData.leaf && leafDepth) bm.customDepthMaterial = leafDepth;
+    scene.add(bm); I.props.push(bm);
   }
   // вода (карта висот → глибина; 8 біт на проміжок −4…+2 м: біля берега точність ~2 см)
   const n = js.n, data = new Uint8Array(n * n * 4);
@@ -1163,7 +1212,7 @@ function buildIsland(scene, D, opts) {
       uniforms: { uPx: { value: 400 } }, transparent: true, depthWrite: false,
       vertexShader: 'attribute float aSize; attribute float aAlpha; attribute float aShade; uniform float uPx; varying float vA; varying float vS;\nvoid main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = aSize * uPx / max(0.1, -mv.z); vA = aAlpha; vS = aShade; }',
       fragmentShader: ['varying float vA; varying float vS;', 'void main(){', '  float d = length(gl_PointCoord - 0.5) * 2.0; float a = smoothstep(1.0, 0.2, d) * vA; if (a < 0.004) discard;',
-        '  gl_FragColor = vec4(vec3(vS), a);', '  #include <tonemapping_fragment>', '  #include <encodings_fragment>', '}'].join('\n'),
+        '  gl_FragColor = vec4(vec3(vS), a);', '  #include <tonemapping_fragment>', ENC, '}'].join('\n'),
     });
     const pts = new THREE.Points(g, sm); pts.frustumCulled = false; pts.renderOrder = 3;
     const sz2 = new THREE.Vector2();
@@ -1734,7 +1783,7 @@ function fpPartY(e, part) { return part === 'head' ? (e.crouch ? 1.24 : 1.72) : 
 // віддача, спринт, перезарядка (магазин і ліва рука йдуть униз і назад), кидок гранати.
 function ViewModel(gunGlb, soldGlb) {
   const sc = this.scene = new THREE.Scene(), cam = this.cam = new THREE.PerspectiveCamera(50, 1, 0.01, 80);
-  sc.add(new THREE.HemisphereLight(0xe8f0ff, 0x6a5a48, 0.85)); const dl = new THREE.DirectionalLight(0xfff0d8, 0.9); dl.position.set(-1.2, 2, 1.4); sc.add(dl);
+  sc.add(new THREE.HemisphereLight(0xe8f0ff, 0x6a5a48, 0.85 * LI)); const dl = new THREE.DirectionalLight(0xfff0d8, 0.9 * LI); dl.position.set(-1.2, 2, 1.4); sc.add(dl);
   const g = this.g = new THREE.Group(); sc.add(g);
   this.tint = { value: new THREE.Color(0.2, 0.55, 0.25) };
   gunGlb.scene.updateMatrixWorld(true);
@@ -1768,7 +1817,7 @@ function ViewModel(gunGlb, soldGlb) {
   const fl = this.flash = new THREE.Group();
   for (const [sx, sy, rz] of [[0.26, 0.075, 0], [0.26, 0.075, Math.PI / 2], [0.15, 0.15, 0.6]]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(sx, sy), fmat); q.rotation.z = rz; q.renderOrder = 4; fl.add(q); }
   fl.position.copy(this.muz); fl.position.z -= 0.05; fl.visible = false; g.add(fl);
-  this.light = new THREE.PointLight(0xffc860, 0, 2.5); this.light.position.copy(this.muz); this.light.position.y += 0.06; g.add(this.light);
+  this.light = new THREE.PointLight(0xffc860, 0, 2.5); this.light.decay = 1; this.light.position.copy(this.muz); this.light.position.y += 0.06; g.add(this.light);
   this.ads = 0; this.spr = 0; this.snap();
 }
 ViewModel.HIP = [0.088, -0.08, -0.012];   // з рук: праворуч, униз, трохи вперед від положення «через приціл»
@@ -1810,7 +1859,7 @@ ViewModel.prototype.update = function (dt, s) {
   const out = rp < 0 ? 0 : sm(0.16, 0.3, rp) * (1 - sm(0.48, 0.62, rp));
   if (this.mag) { this.mag.position.set(0, -out * 0.3, out * 0.06); this.mag.visible = out < 0.985; }
   if (this.armL) { const l = rp < 0 ? 0 : sm(0.05, 0.2, rp) * (1 - sm(0.6, 0.76, rp)); this.armL.position.set(-l * 0.05, -l * 0.17 - out * 0.16, l * 0.19 + out * 0.04); this.armL.rotation.set(l * 0.35, 0, -l * 0.2); }
-  const on = this.flashT > 0; this.flash.visible = on; this.light.intensity = on ? 2.2 : 0;
+  const on = this.flashT > 0; this.flash.visible = on; this.light.intensity = on ? 2.2 * LI : 0;
   if (on) { this.flash.rotation.z = Math.random() * 3; this.flash.scale.setScalar((0.8 + Math.random() * 0.5) * (1 - 0.5 * A)); }
   const da = sm(0.8, 1, this.ads) * (rp < 0 ? 1 : 0); this.dot.visible = da > 0.02; this.dot.material.opacity = da;
   const fov = 50 - 7 * A; if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
@@ -1827,7 +1876,7 @@ ViewModel.prototype.muzzleWorld = function (worldCam, out) {
   return out.applyMatrix4(worldCam.matrixWorld);
 };
 
-window.BR3 = {
+window.BR3 = { NEXT, LI,
   FP, fpMove, FpGun, fpScan, fpPartY, ViewModel,
   V, loadGLB, soldMap, loadJSON, loadKit, loadIsland, loadBig, loadTex, buildIsland, hue, colorOf, cssOf, snd, sndInit, sndLoop, sndLoopStop, tintMat, zoneMat, propMat, waterMat, makeSky, zoneWall, ZU,
   Crowd, Ragdoll, Debris, Fx, Labels, makeRenderer, lights, focusSun, skyTex, rndDir, C, PARTS, ZERO,

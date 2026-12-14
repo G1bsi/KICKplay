@@ -1,0 +1,150 @@
+<!doctype html>
+<!-- ДЕМО, не частина сайту: та сама карта «Зима» на рушії PlayCanvas для порівняння. Файл можна видалити. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PlayCanvas — демо «Зима»</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #dbe2e8; font-family: system-ui, sans-serif; }
+  canvas { width: 100%; height: 100%; display: block; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 12px; background: rgba(8, 20, 28, .78); color: #e6edf2; font-size: 14px; line-height: 1.5; border-radius: 6px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">Загрузка…</div>
+<script type="module">
+import * as pc from 'https://cdn.jsdelivr.net/npm/playcanvas@2/build/playcanvas.mjs';
+
+const N = Math.max(1, Math.min(5000, +new URLSearchParams(location.search).get('n') || 1000));
+const canvas = document.getElementById('c'), hud = document.getElementById('hud');
+const app = new pc.Application(canvas, { mouse: new pc.Mouse(canvas), graphicsDeviceOptions: { antialias: true } });
+app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+window.addEventListener('resize', () => app.resizeCanvas());
+window.__pc = { app, pc };
+
+// ── атмосфера: сіро-білий туман, як у темі winter ──
+const FOG = new pc.Color(0.86, 0.89, 0.91);
+if (app.scene.fog && typeof app.scene.fog === 'object') { app.scene.fog.type = pc.FOG_EXP2; app.scene.fog.color = FOG; app.scene.fog.density = 0.0042; }
+else { app.scene.fog = pc.FOG_EXP2; app.scene.fogColor = FOG; app.scene.fogDensity = 0.0042; }
+app.scene.ambientLight = new pc.Color(0.5, 0.56, 0.62);
+
+const camera = new pc.Entity('cam');
+camera.addComponent('camera', { clearColor: FOG, farClip: 900, nearClip: 0.3, fov: 50 });
+app.root.addChild(camera);
+
+const sun = new pc.Entity('sun');
+sun.addComponent('light', { type: 'directional', color: new pc.Color(1, 0.98, 0.94), intensity: 1.5, castShadows: true,
+  shadowDistance: 140, shadowResolution: 2048, shadowBias: 0.3, normalOffsetBias: 0.08, numCascades: 2 });
+sun.setEulerAngles(50, 35, 0);
+app.root.addChild(sun);
+
+// ── матеріали за назвами з GLB (ті самі назви, що їх розбирає mb2.js) ──
+function mat(o) {
+  const m = new pc.StandardMaterial();
+  m.diffuse = new pc.Color(...o.c); m.useMetalness = true; m.metalness = o.m || 0; m.gloss = o.g == null ? 0.5 : o.g;
+  if (o.e) { m.emissive = new pc.Color(...o.e); m.emissiveIntensity = o.ei || 1; }
+  if (o.a != null) { m.opacity = o.a; m.blendType = pc.BLEND_NORMAL; m.depthWrite = false; }
+  if (o.two) m.cull = pc.CULLFACE_NONE;
+  m.update(); return m;
+}
+const MATS = {
+  WN_Ice:     mat({ c: [0.02, 0.2, 0.25], m: 0.35, g: 0.9, e: [0.0, 0.07, 0.09] }),
+  WN_Out:     mat({ c: [0.02, 0.05, 0.1], m: 0.3, g: 0.75 }),
+  WN_Lip:     mat({ c: [0.9, 0.93, 0.95], g: 0.35 }),
+  WN_Snow:    mat({ c: [0.93, 0.95, 0.97], g: 0.2 }),
+  WN_Wall:    mat({ c: [0.55, 0.68, 0.76], g: 0.4 }),
+  WN_Glass:   mat({ c: [0.8, 0.9, 0.95], g: 0.95, a: 0.16, two: true }),
+  WN_Crystal: mat({ c: [0.1, 0.5, 0.58], m: 0.25, g: 0.9, e: [0.03, 0.22, 0.26] }),
+  WN_Post:    mat({ c: [0.2, 0.72, 0.8], g: 0.8, e: [0.04, 0.25, 0.3] }),
+  WN_Gate:    mat({ c: [0.8, 0.9, 0.95], g: 0.9, a: 0.25, two: true }),
+  WN_Gold:    mat({ c: [1, 0.76, 0.12], e: [1, 0.76, 0.12], ei: 2.2 })
+};
+
+const BALL_COLS = [[0.95, 0.2, 0.25], [1, 0.6, 0.1], [0.98, 0.85, 0.2], [0.3, 0.8, 0.3], [0.2, 0.75, 0.85], [0.25, 0.35, 0.95], [0.65, 0.25, 0.9], [0.95, 0.3, 0.7]];
+
+const [map] = await Promise.all([
+  fetch('/marbles2/maps/winter.json').then(r => r.json()),
+  new Promise((ok, bad) => app.assets.loadFromUrl('/marbles2/maps/winter.glb', 'container', (err, asset) => {
+    if (err) return bad(err);
+    const e = asset.resource.instantiateRenderEntity({ castShadows: true, receiveShadows: true });
+    app.root.addChild(e);
+    for (const r of e.findComponents('render')) for (const mi of r.meshInstances) {
+      const m = MATS[(mi.material && mi.material.name || '').split('.')[0]];
+      if (m) { mi.material = m; if (m.opacity < 1) mi.castShadow = false; }
+    }
+    ok();
+  }))
+]);
+
+// ── кульки: 8 кольорів, кожен — один виклик малювання (hardware instancing) ──
+const R = map.ballR, device = app.graphicsDevice;
+const sphere = pc.Mesh.fromGeometry(device, new pc.SphereGeometry({ radius: R, latitudeBands: 14, longitudeBands: 18 }));
+const fmt = pc.VertexFormat.getDefaultInstancingFormat(device);
+const groups = BALL_COLS.map((c, k) => {
+  const n = Math.floor(N / 8) + (k < N % 8 ? 1 : 0); if (!n) return null;
+  const data = new Float32Array(n * 16);
+  const vb = new pc.VertexBuffer(device, fmt, n, { usage: pc.BUFFER_DYNAMIC, data });
+  const mi = new pc.MeshInstance(sphere, mat({ c, g: 0.85, m: 0.1 }));
+  mi.setInstancing(vb); mi.cull = false; mi.castShadow = true;
+  const ent = new pc.Entity('balls' + k);
+  ent.addComponent('render', { meshInstances: [mi], castShadows: true });
+  app.root.addChild(ent);
+  return { n, data, vb };
+}).filter(Boolean);
+
+// рух без фізики: кульки котяться вздовж рамок траси й на розвилках обирають випадкову гілку
+const P = map.paths, START = 1;
+const balls = [];
+for (let i = 0; i < N; i++) balls.push({ path: START, f: -((i * 617) % N) * 0.35, off: Math.random() * 2 - 1, v: 20 + Math.random() * 8 });
+function place(b, out, o) {
+  if (b.f < 0) { out[o + 12] = 0; out[o + 13] = -500; out[o + 14] = 0; out[o] = out[o + 5] = out[o + 10] = out[o + 15] = 1; return null; }
+  const F = P[b.path].frames, n = F.p.length; let i = Math.floor(b.f);
+  if (i >= n - 1) {
+    const nx = P[b.path].next;
+    if (nx && nx.length) { b.path = nx[(Math.random() * nx.length) | 0]; b.f = 0; }
+    else { b.path = START; b.f = 0; b.off = Math.random() * 2 - 1; }
+    return place(b, out, o);
+  }
+  const t = b.f - i, a = F.p[i], c = F.p[i + 1], rr = F.R[i], u = F.U[i], w = Math.max(0, F.W[i] - R - 0.3) * b.off;
+  const x = a[0] + (c[0] - a[0]) * t + rr[0] * w + u[0] * R, y = a[1] + (c[1] - a[1]) * t + rr[1] * w + u[1] * R, z = a[2] + (c[2] - a[2]) * t + rr[2] * w + u[2] * R;
+  out[o] = out[o + 5] = out[o + 10] = out[o + 15] = 1; out[o + 12] = x; out[o + 13] = y; out[o + 14] = z;
+  return [x, y, z];
+}
+
+// ── камера: за першою кулькою; мишка крутить, колесо наближає ──
+let yaw = Math.PI / 2, pitch = 0.75, dist = 22, drag = false;
+canvas.addEventListener('mousedown', () => { drag = true; });
+window.addEventListener('mouseup', () => { drag = false; });
+window.addEventListener('mousemove', e => { if (drag) { yaw -= e.movementX * 0.006; pitch = Math.max(0.1, Math.min(1.5, pitch + e.movementY * 0.005)); } });
+canvas.addEventListener('wheel', e => { e.preventDefault(); dist = Math.max(4, Math.min(120, dist * Math.pow(1.13, e.deltaY / 100))); }, { passive: false });
+const tgt = new pc.Vec3(...P[START].frames.p[0]);
+
+let acc = 0, frames = 0, fps = 0;
+app.on('update', dt => {
+  dt = Math.min(dt, 0.05);
+  let lead = null, k = 0;
+  for (const g of groups) {
+    for (let j = 0; j < g.n; j++, k++) {
+      const b = balls[k]; b.f += b.v * dt;
+      const p = place(b, g.data, j * 16); if (k === 0) lead = p;
+    }
+    g.vb.setData(g.data);
+  }
+  if (lead) tgt.lerp(tgt, new pc.Vec3(...lead), 1 - Math.exp(-6 * dt));
+  const cp = Math.cos(pitch);
+  camera.setPosition(tgt.x - Math.sin(yaw) * cp * dist, tgt.y + Math.sin(pitch) * dist, tgt.z - Math.cos(yaw) * cp * dist);
+  camera.lookAt(tgt);
+  acc += dt; frames++;
+  if (acc >= 0.5) {
+    fps = Math.round(frames / acc); acc = 0; frames = 0;
+    const s = app.stats;
+    hud.textContent = 'PlayCanvas ' + pc.version + '\nШариков: ' + N + '\nFPS: ' + fps + '\nВызовов отрисовки: ' + (s && s.drawCalls ? s.drawCalls.total : '—') + '\nМышь — вращать, колесо — ближе/дальше';
+  }
+});
+app.start();
+</script>
+</body>
+</html>

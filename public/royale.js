@@ -179,7 +179,8 @@ function rl3dInit() {
     const L = BR3.lights(scene, RL_BIG ? 700 : 150, 4096);
     L.hemi.intensity = 0.55; L.sun.intensity = 1.2; L.sun.color.set(0xfff0d0); BR3.focusSun(L.sun, 0, 0, RL_BIG ? 600 : 122);
     // острів: рельєф (сітка, шторм, червона зона), реквізит інстансами, вода, небо — спільна збірка з brcore.js
-    const I = BR3.buildIsland(scene, isl, RL_BIG ? { grid: true, sun: L.sun, chunk: 96, farSmall: 200, fogNear: 1600, fogFar: 2700 } : { grid: true, sun: L.sun, fogNear: 330, fogFar: 780 });
+    const batch = BR3.NEXT && R.extensions.has('WEBGL_multi_draw');   // будинки, камені, поодинокі дерева — одним викликом на матеріал
+    const I = BR3.buildIsland(scene, isl, RL_BIG ? { grid: true, sun: L.sun, chunk: 96, farSmall: 200, fogNear: 1600, fogFar: 2700, batch } : { grid: true, sun: L.sun, batch, fogNear: 330, fogFar: 780 });
     if (RL_BIG) BR3.ZU.uGridW.value = 0.45;
     // фінал б'ється прямо на острові — йому потрібні моделі, розстановка й типи колайдерів
     RV.isl = I; RV.hmap = I.hmap; RV.foot = I.foot; RV.terrain = I.terrain; RV.protos = I.protos; RV.place = I.place; RV.props = I.props; RV.kinds = I.kinds;
