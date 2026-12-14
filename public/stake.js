@@ -1208,6 +1208,14 @@
     const ov = $('stake-overlay'), box = $('sk-chat'); if (!ov || !box || !ov.classList.contains('visible')) return;
     const el = document.createElement('div'); el.className = 'sk-msg';
     el.innerHTML = typeof parseChatContent === 'function' ? parseChatContent(String(content)) : esc(content);
+    // клік — копіює повідомлення (напр. ставку чи ID, які гравець написав у чат); якщо виділено шматок мишкою — не заважаємо
+    el.title = 'Нажми, чтобы скопировать';
+    el.addEventListener('click', () => {
+      if (String(getSelection()).trim()) return;
+      const t = String(content);
+      const done = () => { el.classList.add('copied'); setTimeout(() => el.classList.remove('copied'), 1200); };
+      if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, () => {});
+    });
     box.appendChild(el);
     while (box.children.length > 3) box.removeChild(box.firstElementChild);
     const fade = () => { if (el.matches(':hover')) return setTimeout(fade, 1000); el.classList.add('out'); setTimeout(() => el.remove(), 600); };

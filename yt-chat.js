@@ -38,16 +38,22 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
       signal: AbortSignal.timeout(15000),
     });
     const html = r.ok ? await r.text() : '';
-    // сторінка нормальна (є canonical): вона й каже, чи йде ефір. Нема — YouTube не пустив сервер (дата-центрам Render
-    // часто показує перевірку «не бот» або згоду на cookie) → шукаємо через API
-    if (/<link rel="canonical"/.test(html)) {
-      st.via = 'page';
-      const canon = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/);
-      return canon && /"isLiveNow":true/.test(html) ? canon[1] : null;   // анонс ефіру, що ще не почався, — не ефір
-    }
-    st.via = 'api';
-    return findLiveApi();
+    // діагностика для /healthz: що віддав YouTube серверу (без ключів)
+    const canonAny = (html.match(/<link rel="canonical" href="([^"]+)"/) || [])[1] || null;
+    st.page = { status: r.status, url: String(r.url || '').slice(0, 120), len: html.length, canonical: canonAny && canonAny.slice(0, 80),
+      liveNow: /"isLiveNow":true/.test(html), bot: /not a bot|unusual traffic|consent\.youtube/i.test(html + r.url), at: Date.now() };
+    const canon = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/);
+    if (canon && st.page.liveNow) { st.via = 'page'; return canon[1]; }   // сторінка прямо каже: ефір іде
+    // сторінка «ефіру нема» або не відкрилась: дата-центрам (Render) YouTube часто віддає заглушку / перевірку «не бот»,
+    // тому перепитуємо API (2 од.), але не частіше ніж раз на 3 хв — квота
+    if (!keys.length) return null;
+    if (Date.now() - apiAt < 180000) return apiLast;
+    apiAt = Date.now(); st.via = 'api';
+    apiLast = await findLiveApi();
+    st.apiLive = !!apiLast;
+    return apiLast;
   }
+  let apiAt = 0, apiLast = null;
 
   // запасний пошук через API: останні відео з «завантажень» каналу (1 од.) + чи є серед них ефір, що йде (1 од.)
   let uploads = null;
@@ -75,7 +81,7 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
   // поза набором ефір усе одно перевіряємо раз на хвилину — сторінка /live квоти не їсть; панель показує «эфир идёт» зеленим
   let probedAt = 0;
   async function probe() {
-    if (Date.now() - probedAt < (st.via === 'api' ? 300000 : 60000)) return;   // через API — раз на 5 хв (квота)
+    if (Date.now() - probedAt < 60000) return;   // API всередині findLive сам обмежений раз на 3 хв
     probedAt = Date.now();
     try { st.live = !!(await findLive()); } catch (e) { /* мережа — спробуємо за хвилину */ }
   }

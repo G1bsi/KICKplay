@@ -521,6 +521,10 @@ const server = http.createServer((req, res) => {
         channel: T.channel || null, ok: T.kick.subscribed, state: T.kick.state, chatroom: T.chatroomId, msgs: T.kick.msgs,
         lastMsgAgo: T.kick.lastMsgAt ? Math.round((Date.now() - T.kick.lastMsgAt) / 1000) : null,
         reconnects: T.kick.reconnects, error: T.kick.lastError || null, accepting: T.accepting, players: T.players.length,
+        // YouTube (мультистрім): стан пошуку ефіру — без ключів; page — що YouTube віддав серверу на сторінці /live
+        youtube: T.youtube ? (T.yt ? (s => ({ on: T.ytOn !== false, state: s.state, live: s.live, via: s.via || null, apiLive: s.apiLive ?? null, error: s.error, msgs: s.msgs,
+          page: s.page ? { ...s.page, agoSec: Math.round((Date.now() - s.page.at) / 1000), at: undefined } : null }))(T.yt.status()) : { error: 'нет YOUTUBE_API_KEY' }) : undefined,
+        twitch: T.tw && T.twitch ? T.tw.status() : undefined,
       })),
     }));
     return;
