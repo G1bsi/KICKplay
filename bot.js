@@ -620,6 +620,7 @@ const server = http.createServer((req, res) => {
       accepting: T.accepting,
       subsOnly: !!T.subsOnly && subsAllowed(T),
       subsAllowed: subsAllowed(T),
+      multistream: !!T.youtube,   // Kick + YouTube: панель показує значки платформ (лише таким стрімерам, напр. zloyn)
       ytNames: T.youtube ? [...T.ytNames] : [],   // хто з учасників / переможців із YouTube
       participants: T.players,
       count: T.players.length,

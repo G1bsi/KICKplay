@@ -82,8 +82,10 @@ button, input, select, label, a, [onclick], summary, details { pointer-events: a
 /* «Связь» + список Kick / YouTube при наведенні */
 .topbar { position: relative; z-index: 40; }   /* список «Связь» має бути над картками, а не під ними */
 .conn-pill { position: relative; cursor: default; }
+/* решта стрімерів (лише Kick): кнопки не видно, поки з чатом Kick усе гаразд; з'являється червоною, коли зв'язку нема */
+body:not(.kp-multi) #floating-status:has(.dot.open) { display: none; }
 .conn-pop {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; padding: 6px 12px; border-radius: 10px;
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; padding: 6px 12px; border-radius: 10px;
   background: rgba(14,14,20,.97); border: 1px solid var(--border); box-shadow: 0 16px 40px rgba(0,0,0,.5);
   text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--text);
   opacity: 0; visibility: hidden; transform: translateY(-4px); transition: opacity .15s, transform .15s, visibility .15s;
@@ -660,7 +662,8 @@ body:has(#mb2-overlay.visible) #kp-speed { bottom: 62px; }
 .topbar .bl-open::before { content: ''; position: absolute; top: -14px; right: -4px; bottom: -14px; left: -40px; }   /* ширша зона наведення (праворуч не залазить на акаунт) */
 /* порядок праворуч у топбарі: [блеклист] [акаунт] — акаунт у самому куті (через order: не залежить від того, хто вставився першим) */
 .topbar .bl-open { order: 1; margin-left: auto !important; margin-right: 0; }
-.topbar .acct-chip { order: 2; margin-left: 8px; margin-right: 0; }
+.topbar .acct-chip { order: 3; margin-left: 8px; margin-right: 0; }
+.topbar #floating-status { order: 2; margin-left: 8px; }   /* «Связь» — поруч із кнопкою акаунта */
 .topbar .bl-open:hover, .topbar .bl-open:focus-visible, body:has(#bl-modal[style*="grid"]) .topbar .bl-open, body:has(#bl-modal.on) .topbar .bl-open { opacity: 1; }
 /* «В блеклист» у режимах (Дефолт — панель після прокруту, Бонусбуря) — сховано: функція блеклиста прихована,
    лишається лише схована кнопка в топбарі (з'являється при наведенні) */

@@ -133,7 +133,10 @@ let msgCount = 0;
 window.KP_YT = window.KP_YT || new Set();
 const isYtBadges = badges => Array.isArray(badges) && badges.some(b => b && b.type === 'youtube');
 function kpPlatform(name) { return KP_YT.has(String(name || '').toLowerCase()) ? 'youtube' : 'kick'; }
+// значки показуємо лише стрімерам із мультистрімом (Kick + YouTube, сервер шле multistream) — решта стрімить тільки на Kick
+window.KP_MULTI = false;
 function platformIcon(p) {
+  if (!KP_MULTI) return '';
   return p === 'youtube' ? '<img class="plat-ico" src="/assets/img/yt-badge.svg" alt="YouTube" title="YouTube">'
                          : '<img class="plat-ico" src="/assets/img/kick-badge.svg" alt="Kick" title="Kick">';
 }
@@ -287,6 +290,8 @@ async function loadState() {
     cmdInput.value = state.joinCmd || '';
   }
   raffleOpen = state.accepting;
+  if (!!state.multistream !== KP_MULTI) { KP_MULTI = !!state.multistream; renderWinners(); }
+  document.body.classList.toggle('kp-multi', KP_MULTI);   // кнопка «Связь» постійно — лише в мультистрімі (zloyn)
   if (Array.isArray(state.ytNames)) { const n0 = KP_YT.size; for (const n of state.ytNames) KP_YT.add(String(n).toLowerCase()); if (KP_YT.size !== n0) renderWinners(); }   // значки платформи в «Победителях»
   syncSubsOnly(state);
 
