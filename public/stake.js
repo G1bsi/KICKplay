@@ -43,14 +43,10 @@
   const SEG = 30;
   // 12 секторів x2 (у кожній п'ятірці — два) і по 6 на бонус: бонуси чергуються, однакові поруч не стоять
   const WHEEL = (() => { const b = ['tower', 'dice', 'cards'], out = []; let j = 0; for (let i = 0; i < SEG; i++) out.push(i % 5 === 0 || i % 5 === 2 ? 'x2' : b[j++ % 3]); return out; })();
-  // ── шанси полів (⚙ у лівому верхньому куті): стрімер може підкрутити, щоб швидше побачити потрібний бонус ──
-  // зберігаються в localStorage цього браузера; на колесі сектори ті самі, міняється лише ймовірність, на якому з них зупиниться
+  // ── шанси полів: стандартні (x2 40%, бонуси по 20%) ──
   const ODDS_KEY = 'stake_odds', ODDS_DEF = { x2: 40, tower: 20, dice: 20, cards: 20 };
-  function loadOdds() {
-    try { const o = JSON.parse(localStorage.getItem(ODDS_KEY) || 'null'); if (o && FIELDS.every(f => Number.isFinite(+o[f.k]) && +o[f.k] >= 0) && FIELDS.some(f => +o[f.k] > 0)) return Object.fromEntries(FIELDS.map(f => [f.k, +o[f.k]])); } catch (e) {}
-    return { ...ODDS_DEF };
-  }
-  let ODDS = loadOdds();
+  // 2026-12-15 власник прибрав кнопку шансів — завжди стандартні шанси, старі налаштування з браузера не діють
+  let ODDS = { ...ODDS_DEF }; try { localStorage.removeItem(ODDS_KEY); } catch (e) {}
   // підпис «шанс …» на білетах — справжній відсоток від суми
   function applyShares() { const sum = FIELDS.reduce((a, f) => a + ODDS[f.k], 0) || 1; for (const f of FIELDS) f.share = (Math.round(ODDS[f.k] / sum * 1000) / 10).toString().replace('.', ',') + '%'; }
   applyShares();
@@ -99,7 +95,6 @@
     o.innerHTML =
       '<canvas class="sk-canvas" id="sk-canvas"></canvas>' +
       '<button class="sk-close" type="button" onclick="closeStakeOverlay()" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
-      '<button class="sk-close sk-gear" id="sk-gear" type="button" aria-label="Шансы колеса" title="Шансы колеса"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>' +
       '<div class="sk-odds" id="sk-odds"></div>' +
       '<div class="sk-top">' +
         '<div class="sk-who"><div class="sk-av" id="sk-av"></div><div><div class="sk-who-k">Играет</div><div class="sk-who-n" id="sk-who-n"></div><div class="kp-winfo" id="sk-winfo"></div></div></div>' +
@@ -111,7 +106,6 @@
       '<div class="sk-fade" id="sk-fade"></div>' +
       '<div class="sk-result" id="sk-result"><div class="sk-result-card"><div class="sk-result-k" id="sk-result-k"></div><div class="sk-result-v" id="sk-result-v"></div><div class="sk-result-s" id="sk-result-s"></div><div class="sk-result-b" id="sk-result-b"></div></div></div>';
     document.body.appendChild(o);
-    $('sk-gear').onclick = () => toggleOdds();
     const m = document.createElement('div'); m.id = 'stake-start'; m.className = 'sk-start';
     m.innerHTML =
       '<div class="sk-start-card" role="dialog" aria-label="Кто играет">' +
