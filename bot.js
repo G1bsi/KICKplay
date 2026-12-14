@@ -81,6 +81,7 @@ const TENANTS = parseStreamers().map((c, i) => ({
   stateFile: i === 0 ? STATE_FILE : path.join(STATE_DIR, 'state_' + (c.channel || 'main').replace(/[^\w-]/g, '_') + '.json'),
   players: [], accepting: false, joinCmd: '', game: null, checks: {}, blacklist: [],
   subsOnly: false,   // повзунок «Только подписчики» в панелі
+  ytNames: new Set(),   // ніки (малими літерами), що писали з YouTube — панель показує значок платформи й не шукає їх на Kick
   savedWinners: [], savedChatgameWinners: [],
   chatClients: [],        // SSE-підключення панелі цього стрімера (живий чат)
   kick: newKickState(),   // стан звʼязку з чатом — лампочка BOT STATUS у панелі
@@ -206,7 +207,7 @@ const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS ?? 'kosteze231').split(/[,;\s
 function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
 function saveState(T) {
   const state = {
-    rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly,
+    rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000),
     savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist,
     wheelConfig: T.wheel || null, wheelTs: T.wheelTs || 0,
     savedAt: new Date().toISOString()
@@ -226,6 +227,7 @@ function loadState(T) {
     T.accepting = typeof state.raffleAccepting === 'boolean' ? state.raffleAccepting : false;
     T.joinCmd   = state.raffleJoinCmd || '';
     T.subsOnly  = state.raffleSubsOnly === true;
+    T.ytNames   = new Set(Array.isArray(state.ytNames) ? state.ytNames : []);
     T.savedWinners = Array.isArray(state.savedWinners) ? state.savedWinners : [];
     T.savedChatgameWinners = Array.isArray(state.savedChatgameWinners) ? state.savedChatgameWinners : [];
     T.blacklist = Array.isArray(state.raffleBlacklist) ? state.raffleBlacklist.map(normNick).filter(Boolean) : [];
@@ -600,6 +602,7 @@ const server = http.createServer((req, res) => {
   // стрімера, скільки місяців саб (api/v2/channels/<канал>/users/<нік>)
   if (req.url.startsWith('/api/userinfo/')) {
     const name = decodeURIComponent(req.url.slice('/api/userinfo/'.length).split('?')[0]);
+    if (T.ytNames.has(name.toLowerCase())) { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: false, platform: 'youtube' })); return; }
     userInfoGet(T, name).then(info => {
       res.writeHead(info ? 200 : 404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(info || { ok: false }));
@@ -617,6 +620,7 @@ const server = http.createServer((req, res) => {
       accepting: T.accepting,
       subsOnly: !!T.subsOnly && subsAllowed(T),
       subsAllowed: subsAllowed(T),
+      ytNames: T.youtube ? [...T.ytNames] : [],   // хто з учасників / переможців із YouTube
       participants: T.players,
       count: T.players.length,
       game: T.game,
@@ -1332,6 +1336,8 @@ function startYouTube(T) {
       if (m.mod) badges.push({ type: 'moderator', text: 'Модератор' });
       if (m.member) badges.push({ type: 'subscriber', text: 'Спонсор YouTube' });
       if (m.owner) return;   // сам стрімер у розіграші не бере участі (як на Kick)
+      const nl = m.name.toLowerCase();
+      if (!T.ytNames.has(nl)) { T.ytNames.add(nl); if (T.ytNames.size > 5000) T.ytNames.delete(T.ytNames.values().next().value); }
       handleChat(T, { username: m.name, content: m.text, color: '#ff4e45', badges, avatar: m.avatar });
     },
   });

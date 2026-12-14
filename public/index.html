@@ -51,7 +51,13 @@
     <div class="tstat gold"><span class="tstat-k">Победители</span><span class="tstat-v" id="tstat-win">0</span></div>
     <div class="tstat mode"><span class="tstat-k">Режим</span><span class="tstat-v" id="tstat-mode">—</span></div>
   </div>
-  <div id="floating-status" class="status-pill">чат Kick <span class="dot closed" id="conn-dot"></span></div>
+  <!-- «Связь»: крапка — загальний стан; при наведенні — Kick і YouTube (YouTube — лише якщо в STREAMERS вказано youtube) -->
+  <div id="floating-status" class="status-pill conn-pill" tabindex="0">Связь <span class="dot closed" id="conn-dot"></span>
+    <div class="conn-pop" role="tooltip">
+      <div class="conn-row"><span class="dot closed" id="conn-kick-dot"></span><b>Kick</b><span class="conn-txt" id="conn-kick-txt">—</span></div>
+      <div class="conn-row" id="conn-yt" hidden><span class="dot idle" id="conn-yt-dot"></span><b>YouTube</b><span class="conn-txt" id="conn-yt-txt">—</span></div>
+    </div>
+  </div>
 </header>
 
 <div class="layout">

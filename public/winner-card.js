@@ -108,6 +108,11 @@
     box.innerHTML = ''; box.classList.remove('show');
     if (!name) return;
     const my = next(), infoSeq_ = cur;
+    // платформа переможця (Kick / YouTube) — першою плашкою, одразу; ютуберів на Kick не шукаємо (там може бути інша людина)
+    const plat = window.kpPlatform ? kpPlatform(name) : 'kick';
+    const platChip = '<div class="wa-ic plat">' + (window.platformIcon ? platformIcon(plat) : '') + '<b>' + (plat === 'youtube' ? 'YouTube' : 'Kick') + '</b></div>';
+    box.innerHTML = platChip; box.classList.add('show');
+    if (plat === 'youtube') return;
     // Kick час від часу відповідає помилкою — до 3 спроб із паузою
     const load = (n) => fetch('/api/userinfo/' + encodeURIComponent(name), { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null).catch(() => null)
@@ -124,8 +129,7 @@
         if (j.subMonths > 0) out.push(chip('gold', 'Саб', j.subMonths + ' мес.'));
         if (j.moderator) out.push(chip('mod', 'Роль', 'модератор'));
         if (j.banned) out.push(chip('warn', 'Статус', 'забанен'));
-        box.innerHTML = out.join('');
-        if (out.length) box.classList.add('show');
+        box.innerHTML = platChip + out.join('');
       });
   }
 

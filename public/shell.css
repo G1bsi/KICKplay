@@ -78,6 +78,23 @@ button, input, select, label, a, [onclick], summary, details { pointer-events: a
 .dot.open   { background: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .18), 0 0 12px var(--accent); animation: dotPulse 2s ease-in-out infinite; }
 .dot.closed { background: var(--danger); box-shadow: 0 0 0 3px rgba(var(--danger-rgb), .16), var(--glow-danger); }
 .dot.warn   { background: #ffa21f; box-shadow: 0 0 10px #ffa21f; }
+.dot.idle   { background: rgba(255,255,255,.28); }
+/* «Связь» + список Kick / YouTube при наведенні */
+.topbar { position: relative; z-index: 40; }   /* список «Связь» має бути над картками, а не під ними */
+.conn-pill { position: relative; cursor: default; }
+.conn-pop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; padding: 6px 12px; border-radius: 10px;
+  background: rgba(14,14,20,.97); border: 1px solid var(--border); box-shadow: 0 16px 40px rgba(0,0,0,.5);
+  text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--text);
+  opacity: 0; visibility: hidden; transform: translateY(-4px); transition: opacity .15s, transform .15s, visibility .15s;
+}
+.conn-pill:hover .conn-pop, .conn-pill:focus-within .conn-pop { opacity: 1; visibility: visible; transform: none; }
+.conn-pop::before { content: ''; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }   /* місток, щоб список не зникав, поки ведеш мишу */
+.conn-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 12px; white-space: nowrap; }
+.conn-row + .conn-row { border-top: 1px solid rgba(255,255,255,.06); }
+.conn-row[hidden] { display: none; }
+.conn-row b { font-family: var(--font-display); font-size: 12px; }
+.conn-txt { display: none; }   /* подробиці — лише в підказці при наведенні на рядок */
 @keyframes dotPulse { 50% { box-shadow: 0 0 0 6px rgba(var(--accent-rgb), .0), 0 0 18px var(--accent); } }
 
 /* ── Три колонки ─────────────────────────────────────────────── */
@@ -531,7 +548,6 @@ body.reg-open .reg-sub .rs-off { display: none; }
 
 /* ── Шапка: лічильники дублювали інфу з панелей — прибрано; плашка «чат Kick» видна лише коли зв'язку з чатом НЕМАЄ ── */
 .top-stats { display: none !important; }
-#floating-status:has(.dot.open) { display: none !important; }
 
 /* ── Плашка «слово збережено / помилка» під смугою реєстрації ── */
 #saved-msg.reg-note {
@@ -687,3 +703,9 @@ body:has(#mb2-overlay.visible) #kp-speed { bottom: 62px; }
 .mode-tile.mt-off { cursor: not-allowed; opacity: .45; filter: grayscale(.85); pointer-events: none; }
 .mode-tile.mt-off .mt-label { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: rgba(255, 90, 90, .9); }
 .mode-tile.mt-off::before { content: ''; position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: rgba(255, 90, 90, .75); transform: rotate(-12deg); border-radius: 2px; z-index: 3; }
+
+/* значок платформи (Kick / YouTube) перед ніком у чаті, у «Победителях» і плашкою в картці переможця */
+.plat-ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin-right: 5px; display: inline-block; flex: none; }
+.winner-top .plat-ico { width: 16px; height: 16px; margin: 0 2px 0 0; }
+.wa-ic.plat { align-items: center !important; }
+.wa-ic.plat .plat-ico { width: 16px; height: 16px; margin: 0; }

@@ -129,9 +129,18 @@ let msgCount = 0;
 
 // Розпарсити [emote:ID:NAME] у повідомленнях Kick і вивести як <img>
 // Рендеримо значки Kick (модератор, OG, підписник тощо)
+// платформа автора: значок Kick або YouTube перед ніком (мультистрім). KP_YT — ніки з YouTube (сервер + живий чат)
+window.KP_YT = window.KP_YT || new Set();
+const isYtBadges = badges => Array.isArray(badges) && badges.some(b => b && b.type === 'youtube');
+function kpPlatform(name) { return KP_YT.has(String(name || '').toLowerCase()) ? 'youtube' : 'kick'; }
+function platformIcon(p) {
+  return p === 'youtube' ? '<img class="plat-ico" src="/assets/img/yt-badge.svg" alt="YouTube" title="YouTube">'
+                         : '<img class="plat-ico" src="/assets/img/kick-badge.svg" alt="Kick" title="Kick">';
+}
+window.kpPlatform = kpPlatform; window.platformIcon = platformIcon;
 function renderBadges(badges) {
   if (!badges || !badges.length) return '';
-  return badges.map(b => {
+  return badges.filter(b => b && b.type !== 'youtube').map(b => {   // YouTube — значком платформи, не тут
     const url = b.badge_image?.src || b.src || '';
     const label = b.text || b.type || '';
     if (!url) return '';
@@ -148,7 +157,7 @@ function appendChatgameChatMsg(username, content, color, badges) {
 
   const el = document.createElement('div');
   el.className = 'chat-msg';
-  el.innerHTML = renderBadges(badges || []) + '<b style="color:' + escapeHtml(color) + '">' + escapeHtml(username) + '</b>: <span>' + parseChatContent(content) + '</span>';
+  el.innerHTML = platformIcon(isYtBadges(badges) ? 'youtube' : 'kick') + renderBadges(badges || []) + '<b style="color:' + escapeHtml(color) + '">' + escapeHtml(username) + '</b>: <span>' + parseChatContent(content) + '</span>';
   /* той самий якір скролу, що й у головному чаті */
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   box.appendChild(el);
@@ -200,13 +209,15 @@ chatEvtSource.onmessage = (e) => {
 
   const { username, content, color, badges = [] } = parsed;
   chatSeen++;
+  const plat = isYtBadges(badges) ? 'youtube' : 'kick';
+  if (plat === 'youtube') KP_YT.add(String(username).toLowerCase());
 
   const empty = chatBox.querySelector('.empty-box');
   if (empty) empty.remove();
 
   const msgEl = document.createElement('div');
   msgEl.className = 'chat-msg';
-  msgEl.innerHTML = renderBadges(badges) + '<b style="color: ' + escapeHtml(color) + '">' + escapeHtml(username) + '</b>: <span>' + parseChatContent(content) + '</span>';
+  msgEl.innerHTML = platformIcon(plat) + renderBadges(badges) + '<b style="color: ' + escapeHtml(color) + '">' + escapeHtml(username) + '</b>: <span>' + parseChatContent(content) + '</span>';
 
   /* якір скролу: автопрокрутка вниз ЛИШЕ якщо читач і так був унизу;
      якщо він проскролив історію вгору — тримаємо його на тому ж місці */
@@ -276,6 +287,7 @@ async function loadState() {
     cmdInput.value = state.joinCmd || '';
   }
   raffleOpen = state.accepting;
+  if (Array.isArray(state.ytNames)) { const n0 = KP_YT.size; for (const n of state.ytNames) KP_YT.add(String(n).toLowerCase()); if (KP_YT.size !== n0) renderWinners(); }   // значки платформи в «Победителях»
   syncSubsOnly(state);
 
   document.getElementById('participants-count-title').textContent = state.count;
@@ -2689,7 +2701,7 @@ function renderWinners() {
     '<div class="winner-row">' +
       '<div class="winner-top">' +
         '<span class="w-num">' + (i + 1) + '</span>' +
-        '<span class="w-name">' + escapeHtml(w.name) + '</span>' +
+        platformIcon(kpPlatform(w.name)) + '<span class="w-name">' + escapeHtml(w.name) + '</span>' +
       '</div>' +
       // повідомлення переможця в списку не показуємо — лише нік (уся історія — у картці переможця)
     '</div>'
@@ -2772,27 +2784,33 @@ function escapeHtml(s) {
    слухав не той чат Kick, панель виглядала справною: реєстрація «йде»,
    учасників нуль. Тепер лампочка показує саме звʼязок із чатом, а підказка
    на наведення — id чату, скільки повідомлень прийшло і що робити. */
+// кнопка «Связь»: зелена крапка — усе працює, червона — проблема з Kick або YouTube; деталі — у списку при наведенні
 function renderBotStatus(state) {
-  const dot = document.getElementById('conn-dot');
-  const pill = document.getElementById('floating-status');
+  const set = (id, cls, txt) => { const d = document.getElementById(id + '-dot'); d.className = 'dot ' + cls; document.getElementById(id + '-txt').textContent = txt; d.parentElement.title = txt; };
   const k = state.kick;
-  if (!k) { // старий бот без діагностики
-    dot.className = 'dot ' + (state.accepting ? 'open' : 'closed');
-    return;
+  let kickOk;
+  if (!k) { kickOk = !!state.accepting; set('conn-kick', kickOk ? 'open' : 'closed', kickOk ? 'подключён' : 'нет данных'); }   // старий бот без діагностики
+  else {
+    kickOk = k.ok;
+    set('conn-kick', k.ok ? 'open' : 'closed',
+      !k.ok ? 'нет связи (' + k.state + ')' + (k.error ? ': ' + k.error : '')
+      : k.lastMsgAgo === null ? 'подключён к чату ' + k.chatroom + ', сообщений ещё не было'
+      : 'подключён · сообщений ' + k.msgs + ' · последнее ' + k.lastMsgAgo + 'с назад');
   }
-  // напис завжди «чат Kick» (власник не хоче «чат тихий»/«нет чата»); стан — кольором крапки
-  // і в підказці при наведенні: зелена — підключено, червона — звʼязку з чатом немає
-  dot.className = 'dot ' + (k.ok ? 'open' : 'closed');
-  let txt;
-  if (!k.ok) txt = 'нет связи с чатом Kick (' + k.state + ')' + (k.error ? ': ' + k.error : '');
-  else if (k.lastMsgAgo === null) txt = 'подключён к чату ' + k.chatroom + ', но ни одного сообщения не пришло — проверь, твой ли это чат (KICK_CHANNEL)';
-  else txt = 'чат Kick: ' + k.chatroom + ' · сообщений ' + k.msgs + ' · последнее ' + k.lastMsgAgo + 'с назад';
-  // мультистрім: стан чату YouTube — у тій самій підказці
-  const y = state.youtube;
-  if (y) txt += '\nYouTube ' + y.handle + ': ' + (y.live ? 'эфир, сообщений ' + y.msgs + (y.lastMsgAgo != null ? ' · последнее ' + y.lastMsgAgo + 'с назад' : '')
-    : y.state === 'quota' ? 'закончилась квота ключа, пауза' : y.state === 'sleep' ? 'ждёт открытой панели' : 'эфира нет') + (y.error && !y.live ? ' (' + y.error + ')' : '');
-  pill.title = txt;
-  pill.firstChild.textContent = 'чат Kick ';
+  // YouTube (мультистрім): зелена — ефір і чат читається, сіра — ефіру нема, жовта — шукає, червона — помилка ключа / квота
+  const y = state.youtube, row = document.getElementById('conn-yt');
+  row.hidden = !y;
+  let ytBad = false;
+  if (y) {
+    const err = !y.live && y.error;
+    ytBad = !!(err || y.state === 'quota');
+    set('conn-yt', y.live ? 'open' : ytBad ? 'closed' : y.state === 'search' ? 'warn' : 'idle',
+      y.live ? 'эфир · сообщений ' + y.msgs + (y.lastMsgAgo != null ? ' · последнее ' + y.lastMsgAgo + 'с назад' : '')
+      : y.state === 'quota' ? 'закончилась дневная квота ключа — пауза'
+      : err ? 'ошибка: ' + y.error
+      : y.state === 'search' ? 'ищу эфир…' : 'эфира сейчас нет');
+  }
+  document.getElementById('conn-dot').className = 'dot ' + (kickOk && !ytBad ? 'open' : 'closed');
 }
 
 renderWinners();
