@@ -71,6 +71,7 @@ const MOCK_CHAT = [
 ];
 
 let MOCK_WHEEL = null, MOCK_WHEEL_TS = 0;   // «Колесо стріма» — налаштування в памʼяті превʼю
+let MOCK_PLAT = 'kick', MOCK_TW = '', MOCK_YT_ON = true;
 let MOCK_SUBS = false;   // повзунок «Только подписчики»
 let MOCK_BL = [], MOCK_BL_REV = 0;   // блеклист у памʼяті превʼю (як raffleBlacklist у bot.js)
 const server = http.createServer((req, res) => {
@@ -173,6 +174,16 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (url === '/api/contact') return res.end(JSON.stringify({ url: 'https://t.me/g1bsi', label: 'Telegram' }));   // як у bot.js
+    if (url === '/api/raffle/youtube' && req.method === 'POST') {   // тумблер YouTube у «Связь» (як у bot.js)
+      let body = ''; req.on('data', d => body += d);
+      req.on('end', () => { try { MOCK_YT_ON = JSON.parse(body).on !== false; } catch { /* ок */ } res.end(JSON.stringify({ ok: true, on: MOCK_YT_ON })); });
+      return;
+    }
+    if (url === '/api/raffle/platform' && req.method === 'POST') {   // режим KICK / TWITCH і канал (як у bot.js, без справжнього чату)
+      let body = ''; req.on('data', d => body += d);
+      req.on('end', () => { try { const j = JSON.parse(body); if (j.platform === 'kick' || j.platform === 'twitch') MOCK_PLAT = j.platform; if (typeof j.twitch === 'string') MOCK_TW = j.twitch.trim().replace(/^https?:\/\/(www\.)?twitch\.tv\//i, '').replace(/^[@#]/, '').toLowerCase().replace(/[^a-z0-9_]/g, ''); } catch { /* ок */ } res.end(JSON.stringify({ ok: true, platform: MOCK_PLAT, twitch: MOCK_TW })); });
+      return;
+    }
     if (url === '/api/raffle/subsonly' && req.method === 'POST') {
       let body = ''; req.on('data', d => body += d);
       req.on('end', () => { try { MOCK_SUBS = JSON.parse(body).on === true; } catch { /* ок */ } res.end(JSON.stringify({ ok: true, on: MOCK_SUBS })); });
@@ -181,7 +192,7 @@ const server = http.createServer((req, res) => {
     if (url === '/api/raffle/state') {
       const parts = MOCK_PLAYERS;   // тіньовий бан: заблоковані лишаються в списку (як у bot.js)
       return res.end(JSON.stringify({
-        joinCmd: '!призы', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
+        multistream: true, youtube: MOCK_YT_ON ? { handle: '@test', state: 'sleep', live: false, msgs: 0, lastMsgAgo: null, error: null } : { handle: '@test', off: true, state: 'off', live: false, msgs: 0 }, platform: MOCK_PLAT, twitch: { channel: MOCK_TW, state: MOCK_TW ? 'live' : 'off', msgs: 0, lastMsgAgo: null }, joinCmd: '!призы', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
         participants: parts, count: parts.length,
         game: null, winners: [], chatgameWinners: [], blacklist: MOCK_BL, blacklistRev: MOCK_BL_REV,
       }));

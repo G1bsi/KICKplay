@@ -110,9 +110,9 @@
     const my = next(), infoSeq_ = cur;
     // платформа переможця (Kick / YouTube) — першою плашкою, одразу; ютуберів на Kick не шукаємо (там може бути інша людина)
     const plat = window.kpPlatform ? kpPlatform(name) : 'kick';
-    const platChip = !window.KP_MULTI ? '' : '<div class="wa-ic plat">' + (window.platformIcon ? platformIcon(plat) : '') + '<b>' + (plat === 'youtube' ? 'YouTube' : 'Kick') + '</b></div>';
+    const platChip = !window.KP_MULTI ? '' : '<div class="wa-ic plat">' + (window.platformIcon ? platformIcon(plat) : '') + '<b>' + (plat === 'youtube' ? 'YouTube' : plat === 'twitch' ? 'Twitch' : 'Kick') + '</b></div>';
     box.innerHTML = platChip; if (platChip) box.classList.add('show');
-    if (plat === 'youtube') return;
+    if (plat === 'youtube' || plat === 'twitch') return;   // дані акаунта є лише для Kick
     // Kick час від часу відповідає помилкою — до 3 спроб із паузою
     const load = (n) => fetch('/api/userinfo/' + encodeURIComponent(name), { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null).catch(() => null)

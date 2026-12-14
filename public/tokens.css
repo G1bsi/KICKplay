@@ -122,3 +122,14 @@
 @media (prefers-reduced-motion: reduce) {
   :root { --t-fast: 1ms; --t-base: 1ms; --t-slow: 1ms; }
 }
+
+/* ── тема Twitch: клік по «KICK» у логотипі (index.html) вмикає html.tw — той самий сайт у фіолетовому ── */
+html.tw {
+  --accent:        #9146ff;
+  --accent-hi:     #bf94ff;
+  --accent-deep:   #772ce8;
+  --accent-dim:    #1f0f3d;
+  --accent-rgb:    145, 70, 255;
+  --accent-fill:   linear-gradient(135deg, #c9a6ff 0%, #9146ff 45%, #6a2bd9 100%);
+  --on-accent:     #ffffff;
+}

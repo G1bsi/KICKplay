@@ -131,19 +131,22 @@ let msgCount = 0;
 // Рендеримо значки Kick (модератор, OG, підписник тощо)
 // платформа автора: значок Kick або YouTube перед ніком (мультистрім). KP_YT — ніки з YouTube (сервер + живий чат)
 window.KP_YT = window.KP_YT || new Set();
+window.KP_TW = window.KP_TW || new Set();   // ніки з Twitch
 const isYtBadges = badges => Array.isArray(badges) && badges.some(b => b && b.type === 'youtube');
-function kpPlatform(name) { return KP_YT.has(String(name || '').toLowerCase()) ? 'youtube' : 'kick'; }
+const isTwBadges = badges => Array.isArray(badges) && badges.some(b => b && b.type === 'twitch');
+function kpPlatform(name) { const n = String(name || '').toLowerCase(); return KP_YT.has(n) ? 'youtube' : KP_TW.has(n) ? 'twitch' : 'kick'; }
 // значки показуємо лише стрімерам із мультистрімом (Kick + YouTube, сервер шле multistream) — решта стрімить тільки на Kick
 window.KP_MULTI = false;
 function platformIcon(p) {
   if (!KP_MULTI) return '';
+  if (p === 'twitch') return '<img class="plat-ico" src="/assets/img/twitch-badge.svg" alt="Twitch" title="Twitch">';
   return p === 'youtube' ? '<img class="plat-ico" src="/assets/img/yt-badge.svg" alt="YouTube" title="YouTube">'
                          : '<img class="plat-ico" src="/assets/img/kick-badge.svg" alt="Kick" title="Kick">';
 }
 window.kpPlatform = kpPlatform; window.platformIcon = platformIcon;
 function renderBadges(badges) {
   if (!badges || !badges.length) return '';
-  return badges.filter(b => b && b.type !== 'youtube').map(b => {   // YouTube — значком платформи, не тут
+  return badges.filter(b => b && b.type !== 'youtube' && b.type !== 'twitch').map(b => {   // YouTube — значком платформи, не тут
     const url = b.badge_image?.src || b.src || '';
     const label = b.text || b.type || '';
     if (!url) return '';
@@ -160,7 +163,7 @@ function appendChatgameChatMsg(username, content, color, badges) {
 
   const el = document.createElement('div');
   el.className = 'chat-msg';
-  el.innerHTML = platformIcon(isYtBadges(badges) ? 'youtube' : 'kick') + renderBadges(badges || []) + '<b style="color:' + escapeHtml(color) + '">' + escapeHtml(username) + '</b>: <span>' + parseChatContent(content) + '</span>';
+  el.innerHTML = platformIcon(isYtBadges(badges) ? 'youtube' : isTwBadges(badges) ? 'twitch' : 'kick') + renderBadges(badges || []) + '<b style="color:' + escapeHtml(color) + '">' + escapeHtml(username) + '</b>: <span>' + parseChatContent(content) + '</span>';
   /* той самий якір скролу, що й у головному чаті */
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   box.appendChild(el);
@@ -212,8 +215,9 @@ chatEvtSource.onmessage = (e) => {
 
   const { username, content, color, badges = [] } = parsed;
   chatSeen++;
-  const plat = isYtBadges(badges) ? 'youtube' : 'kick';
+  const plat = isYtBadges(badges) ? 'youtube' : isTwBadges(badges) ? 'twitch' : 'kick';
   if (plat === 'youtube') KP_YT.add(String(username).toLowerCase());
+  if (plat === 'twitch') KP_TW.add(String(username).toLowerCase());
 
   const empty = chatBox.querySelector('.empty-box');
   if (empty) empty.remove();
@@ -293,6 +297,8 @@ async function loadState() {
   if (!!state.multistream !== KP_MULTI) { KP_MULTI = !!state.multistream; renderWinners(); }
   document.body.classList.toggle('kp-multi', KP_MULTI);   // кнопка «Связь» постійно — лише в мультистрімі (zloyn)
   if (Array.isArray(state.ytNames)) { const n0 = KP_YT.size; for (const n of state.ytNames) KP_YT.add(String(n).toLowerCase()); if (KP_YT.size !== n0) renderWinners(); }   // значки платформи в «Победителях»
+  if (Array.isArray(state.twNames)) for (const n of state.twNames) KP_TW.add(String(n).toLowerCase());
+  kpPlatSync(state);
   syncSubsOnly(state);
   if (state.stakeAllowed && window.kpStakeAllow) window.kpStakeAllow();   // «Крейзи» — лише для каналів зі STAKE_CHANNELS
 
@@ -419,6 +425,43 @@ function syncSubsOnly(st) {
   document.body.classList.toggle('subs-only', box.checked);
 }
 function postSubsOnly(on) { return fetch('/api/raffle/subsonly', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) }).catch(() => {}); }
+// ── режим KICK / TWITCH (клік по логотипу) і Twitch-канал стрімера ──
+// Головна копія — на сервері (своя в кожного стрімера); браузер тримає запасну: на Render стан сервера стирається з деплоєм,
+// тоді панель повертає йому режим і канал сама (як блеклист)
+const platKey = st => 'kp_plat:' + ((st && st.tenant) || ''), twKey = st => 'kp_twch:' + ((st && st.tenant) || '');
+function postPlatform(body) { return fetch('/api/raffle/platform', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => null); }
+window.kpSetPlatform = async function (p) {
+  try { localStorage.setItem(platKey(state), p); } catch (e) {}
+  await postPlatform({ platform: p });
+  if (p === 'twitch') { const inp = document.getElementById('tw-channel'); if (inp && !inp.value) setTimeout(() => inp.focus(), 50); }
+  loadState();
+};
+window.kpSetTwitch = async function (v) {
+  try { localStorage.setItem(twKey(state), String(v || '').trim()); } catch (e) {}
+  const j = await postPlatform({ twitch: String(v || '') });
+  const inp = document.getElementById('tw-channel'); if (j && inp) inp.value = j.twitch || '';
+  loadState();
+};
+let platRestoring = false;
+function kpPlatSync(st) {
+  const tw = st.twitch || {}, H = document.documentElement;
+  let lp = null, lc = '';
+  try { lp = localStorage.getItem(platKey(st)); lc = localStorage.getItem(twKey(st)) || ''; } catch (e) {}
+  // сервер «забув» (деплой): каналу нема, а в браузері є — повертаємо режим і канал
+  if (!tw.channel && lc && !platRestoring) { platRestoring = true; postPlatform({ platform: lp === 'twitch' ? 'twitch' : (st.platform || 'kick'), twitch: lc }).finally(() => { platRestoring = false; loadState(); }); return; }
+  const p = st.platform === 'twitch' ? 'twitch' : 'kick';
+  if (H.classList.contains('tw') !== (p === 'twitch')) { H.classList.toggle('tw', p === 'twitch'); if (window.kpThemeApply) kpThemeApply(); }
+  try { localStorage.setItem('kp_plat_theme', p); localStorage.setItem(platKey(st), p); if (tw.channel) localStorage.setItem(twKey(st), tw.channel); } catch (e) {}
+  const inp = document.getElementById('tw-channel');
+  if (inp && document.activeElement !== inp) inp.value = tw.channel || '';
+  const dot = document.getElementById('tw-dot');
+  if (dot) {
+    const s = !tw.channel ? 'none' : tw.state === 'live' ? 'live' : 'wait';
+    dot.className = 'reg-tw-dot ' + s;
+    dot.title = s === 'live' ? 'Чат Twitch подключён' + (tw.lastMsgAgo != null ? ' · последнее сообщение ' + tw.lastMsgAgo + ' с назад' : '') : s === 'wait' ? 'Подключаемся к чату Twitch…' : 'Впиши свой канал на Twitch';
+  }
+}
+
 async function setSubsOnly(on) {
   try { localStorage.setItem(subsKey(state), on ? '1' : '0'); } catch (e) {}
   document.body.classList.toggle('subs-only', on);
@@ -2790,6 +2833,15 @@ function escapeHtml(s) {
    слухав не той чат Kick, панель виглядала справною: реєстрація «йде»,
    учасників нуль. Тепер лампочка показує саме звʼязок із чатом, а підказка
    на наведення — id чату, скільки повідомлень прийшло і що робити. */
+// тумблер YouTube у «Связь»: вимкнено — сервер не читає чат YouTube (реєстрація лише з Kick / Twitch)
+async function kpSetYouTube(on) {
+  kpSetYouTube.busy = true;
+  try { await fetch('/api/raffle/youtube', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) }); } catch (e) {}
+  kpSetYouTube.busy = false;
+  loadState();
+}
+window.kpSetYouTube = kpSetYouTube;
+
 // кнопка «Связь»: зелена крапка — усе працює, червона — проблема з Kick або YouTube; деталі — у списку при наведенні
 function renderBotStatus(state) {
   const set = (id, cls, txt) => { const d = document.getElementById(id + '-dot'); d.className = 'dot ' + cls; document.getElementById(id + '-txt').textContent = txt; d.parentElement.title = txt; };
@@ -2807,7 +2859,10 @@ function renderBotStatus(state) {
   const y = state.youtube, row = document.getElementById('conn-yt');
   row.hidden = !y;
   let ytBad = false;
-  if (y) {
+  const ytSw = document.getElementById('conn-yt-on');
+  if (ytSw && y && !kpSetYouTube.busy) ytSw.checked = !y.off;
+  if (y && y.off) set('conn-yt', 'idle', 'выключен');
+  else if (y) {
     const err = !y.live && y.error;
     ytBad = !!(err || y.state === 'quota');
     set('conn-yt', y.live ? 'open' : ytBad ? 'closed' : y.state === 'search' ? 'warn' : 'idle',

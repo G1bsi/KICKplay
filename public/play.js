@@ -261,7 +261,6 @@ function onState(m) {
   if (phase !== 'fight' && phase !== 'end' && nick && mapMsg) { phase = 'fight'; screen('scr-game'); }
   if (!W) return;
   // скільки гранат лишилось (одна на фінал) — сервер знає точно; локально лише зменшуємо одразу після кидка
-  { const mi = W.fighters.findIndex(f => f.me), r = mi >= 0 && m.f ? m.f[mi] : null; if (r && r[13] != null) nadeLeft = Math.min(nadeLeft, r[13]); }
   // постріли й вибухи — одразу (трасери короткі, лерп їм не потрібен)
   for (const sh of m.s || []) {
     const f = W.fighters[sh[0]]; if (!f) continue;
@@ -618,9 +617,9 @@ function moveVec() {
 function wantFire() { return (mouseDown && locked()) || fireTouch; }
 function adsWanted() { return (adsHeld && locked()) || adsToggle; }
 function sprintWanted() { return !!(keys.ShiftLeft || keys.ShiftRight) || (sticks.l.id !== null && sticks.l.dy < -0.92); }
-const NADE_CD = 9;
+const NADE_CD = 10;   // як PLAYER_NADE_CD у shootout.js: гранат без ліку, раз на 10 с
 let adsHeld = false, adsToggle = false, jumpReq = false, nadeCd = 0, nadeLeft = 1, firedAt = 0;
-function throwNade() { if (!fpsOn() || !canAct() || nadeCd > 0 || nadeLeft <= 0) return; nadeCd = NADE_CD; nadeLeft--; inp.nade = true; BR3.snd('br-pin', 0.55); }
+function throwNade() { if (!fpsOn() || !canAct() || nadeCd > 0 || nadeLeft <= 0) return; nadeCd = NADE_CD; inp.nade = true; BR3.snd('br-pin', 0.55); }
 function locked() { return document.pointerLockElement === cv || TOUCH; }
 // після загибелі — камера над живими (як на стрімі)
 let specIdx = -1, killer = '', myPlace = 0, zoneNow = null, deadCrates = new Set();
@@ -839,6 +838,19 @@ function toggleFs() {
 }
 if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) $('p-tfs').classList.add('hidden');   // iPhone: повного екрана для сторінок немає
 tbtn('p-tfs', null, () => toggleFs(), true);
+// iPhone у Safari: повного екрана для сторінок немає, але панель Safari можна сховати вручну (меню ≡ → «Скрыть панель инструментов»).
+// Підказка — лише горизонтально, поки панель видно (висота вікна помітно менша за коротку сторону екрана); ✕ — більше не показувати
+const IOS_BAR = TOUCH && !STANDALONE && !(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+let iosBarOff = false; try { iosBarOff = localStorage.getItem('kp_play_iosbar') === '1'; } catch (e) {}
+function iosBarUpd() {
+  if (!IOS_BAR) return;
+  const land = innerWidth > innerHeight, full = innerHeight >= Math.min(screen.width, screen.height) - 40;
+  $('p-iosbar').classList.toggle('hidden', iosBarOff || !land || full);
+}
+if (IOS_BAR) {
+  tbtn('p-iosbar-x', null, () => { iosBarOff = true; try { localStorage.setItem('kp_play_iosbar', '1'); } catch (e) {} iosBarUpd(); }, true);
+  addEventListener('resize', iosBarUpd); setInterval(iosBarUpd, 1500); iosBarUpd();
+}
 document.addEventListener('fullscreenchange', () => $('p-tfs').classList.toggle('on', !!fsEl()));
 if (TOUCH) document.body.classList.add('touch');
 // iPhone у Safari: повного екрана для сторінок нема — підказуємо додати гру на екран «Домой» (звідти вона відкривається без панелей)

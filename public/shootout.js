@@ -25,6 +25,7 @@ const V3 = () => new THREE.Vector3();
 let W = null;      // світ (рендерер, сцена, арена) — створюється один раз
 let G = null;      // поточний бій
 let raf = 0, lastT = 0;
+const PLAYER_NADE_CD = 10;   // гравці: граната раз на 10 с, без ліку (боти — як і раніше, одна на бій)
 
 // ── DOM: HUD фіналу (MOBA): рядок портретів зверху, анонси подій, картка бійця, панель камери, кілфід ──
 function ensureDom() {
@@ -1404,7 +1405,7 @@ function hud() {
   $('so-fps-btn').classList.toggle('on', !!G.cam.fps && G.cam.mode !== 'overview');
   $('royale-shootout').classList.toggle('sf-fps', !!G.cam.fpsNow);
   $('so-speed-btn').classList.toggle('on', G.speed > 1);
-  { const me = G.sandbox ? G.fighters[0] : G.me && G.me.alive ? G.me : null; if (me) { const a = $('sf-ammo'); $('sf-ammo-n').textContent = me.ammo; a.classList.toggle('rl', me.reload > 0); a.classList.toggle('low', me.ammo <= 6); } }
+  { const me = G.sandbox ? G.fighters[0] : G.me && G.me.alive ? G.me : null; if (me) { const nb = $('sf-tb-nade'); if (nb) nb.classList.toggle('cd', me.pnadeT > G.t); const a = $('sf-ammo'); $('sf-ammo-n').textContent = me.ammo; a.classList.toggle('rl', me.reload > 0); a.classList.toggle('low', me.ammo <= 6); } }
 }
 // аватарка з Kick (/api/avatar/нік); поки вантажиться або її нема — буква на кольоровому тлі
 function avatarHtml(nick) {
@@ -1761,7 +1762,8 @@ function humanShoot(f, al, dt) {
   }
   f.target = best;
   if (!inp) return;
-  if (inp.nade && f.nadeCd <= 0 && (f.nades == null || f.nades > 0)) { if (f.nades != null && !G.sandbox) f.nades--; const nd = f.local ? clamp(14 + LOC.pitch * 24, 5, 30) : 13; throwNade(f, f.x + Math.sin(f.yaw) * nd, f.z + Math.cos(f.yaw) * nd); f.nadeCd = f.local ? 2.5 : 9; }
+  // гравці (стрімер і фіналісти з /play): гранат без ліку, але не частіше за раз на PLAYER_NADE_CD секунд (власник, 2026-12-14: «хае кд 10 секунд»)
+  if (inp.nade && !(f.pnadeT > G.t)) { const nd = f.local ? clamp(14 + LOC.pitch * 24, 5, 30) : 13; throwNade(f, f.x + Math.sin(f.yaw) * nd, f.z + Math.cos(f.yaw) * nd); f.pnadeT = G.t + PLAYER_NADE_CD; }
   if (f.local) LOC.nade = false;
   const ox = f.x, oy = eyeY(f) + 0.12 + (f.jy > 0 ? f.jy : 0), oz = f.z;
   if (f.local) {

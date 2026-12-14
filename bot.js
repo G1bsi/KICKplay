@@ -9,6 +9,7 @@ import { createPlayRelay } from './ws-play.js';
 import { createRunRelay } from './ws-run.js';
 import { createGuessBook, normCmd } from './guesses.js';
 import { createYouTubeChat } from './yt-chat.js';
+import { createTwitchChat, normTwitchChannel } from './twitch-chat.js';
 const MP_ENABLED = process.env.MP !== '0';   // мультиплеєр фіналу Батл Рояля (фіналісти грають самі); MP=0 — вимкнути
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,6 +64,7 @@ function parseStreamers() {
     botToken: c.botToken || (i === 0 ? process.env.BOT_TOKEN || '' : ''),
     // мультистрім: YouTube-канал стрімера (@нік або id UC…) — його чат теж читаємо (потрібен YOUTUBE_API_KEY)
     youtube: String(c.youtube || '').trim(),
+    twitch: String(c.twitch || '').trim(),   // Twitch-канал за замовчуванням (зазвичай стрімер вписує його сам у панелі)
   })).map(c => ({ ...c, youtube: c.youtube || YT_DEFAULTS[c.channel] || '' }));
 }
 // YouTube-канали за замовчуванням (якщо в STREAMERS поле youtube не вписано): канал=@нік через кому. Інший список — змінною YOUTUBE_CHANNELS на Render.
@@ -82,11 +84,14 @@ function newKickState() {
 }
 const TENANTS = parseStreamers().map((c, i) => ({
   id: c.channel || 'main', channel: c.channel, password: c.password, botToken: c.botToken, youtube: c.youtube || '', yt: null,
+  ytOn: true,   // тумблер YouTube у «Связь»: вимкнено — чат YouTube не читаємо (і квота ключа не витрачається)
+  twitch: c.twitch || '', tw: null, platform: 'kick',   // режим панелі KICK / TWITCH: з якого чату йде реєстрація (клік по логотипу)
   chatroomId: c.chatroom || (i === 0 ? 235222 : 0),   // іншим — без «чужого» дефолту: спершу знайдемо їхній чат
   // перший стрімер лишається на старому файлі стану (сумісність), решта — на своїх
   stateFile: i === 0 ? STATE_FILE : path.join(STATE_DIR, 'state_' + (c.channel || 'main').replace(/[^\w-]/g, '_') + '.json'),
   players: [], accepting: false, joinCmd: '', game: null, checks: {}, blacklist: [],
   subsOnly: false,   // повзунок «Только подписчики» в панелі
+  twNames: new Set(),   // ніки з Twitch (малими літерами) — значок платформи, без пошуку акаунта на Kick
   ytNames: new Set(),   // ніки (малими літерами), що писали з YouTube — панель показує значок платформи й не шукає їх на Kick
   savedWinners: [], savedChatgameWinners: [],
   chatClients: [],        // SSE-підключення панелі цього стрімера (живий чат)
@@ -214,6 +219,7 @@ function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || ''
 function saveState(T) {
   const state = {
     rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000),
+    platform: T.platform || 'kick', twitchChannel: T.twitch || '', ytOn: T.ytOn !== false, twNames: [...T.twNames].slice(-5000),
     savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist, raffleBlacklistRev: T.blacklistRev || 0,
     wheelConfig: T.wheel || null, wheelTs: T.wheelTs || 0,
     savedAt: new Date().toISOString()
@@ -234,6 +240,10 @@ function loadState(T) {
     T.joinCmd   = state.raffleJoinCmd || '';
     T.subsOnly  = state.raffleSubsOnly === true;
     T.ytNames   = new Set(Array.isArray(state.ytNames) ? state.ytNames : []);
+    T.twNames   = new Set(Array.isArray(state.twNames) ? state.twNames : []);
+    T.platform  = state.platform === 'twitch' ? 'twitch' : 'kick';
+    T.ytOn      = state.ytOn !== false;
+    if (state.twitchChannel) T.twitch = normTwitchChannel(state.twitchChannel);
     T.savedWinners = Array.isArray(state.savedWinners) ? state.savedWinners : [];
     T.savedChatgameWinners = Array.isArray(state.savedChatgameWinners) ? state.savedChatgameWinners : [];
     T.blacklist = Array.isArray(state.raffleBlacklist) ? state.raffleBlacklist.map(normNick).filter(Boolean) : [];
@@ -616,6 +626,7 @@ const server = http.createServer((req, res) => {
   // стрімера, скільки місяців саб (api/v2/channels/<канал>/users/<нік>)
   if (req.url.startsWith('/api/userinfo/')) {
     const name = decodeURIComponent(req.url.slice('/api/userinfo/'.length).split('?')[0]);
+    if (T.twNames.has(name.toLowerCase())) { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: false, platform: 'twitch' })); return; }
     if (T.ytNames.has(name.toLowerCase())) { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: false, platform: 'youtube' })); return; }
     userInfoGet(T, name).then(info => {
       res.writeHead(info ? 200 : 404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -636,7 +647,8 @@ const server = http.createServer((req, res) => {
       subsAllowed: subsAllowed(T),
       stakeAllowed: stakeAllowed(T),   // плитка «Крейзи» (STAKE_CHANNELS)
       multistream: !!T.youtube,   // Kick + YouTube: панель показує значки платформ (лише таким стрімерам, напр. zloyn)
-      ytNames: T.youtube ? [...T.ytNames] : [],   // хто з учасників / переможців із YouTube
+      ytNames: T.youtube ? [...T.ytNames] : [],
+      platform: T.platform || 'kick', twNames: [...T.twNames],   // хто з учасників / переможців із YouTube
       participants: T.players,
       count: T.players.length,
       game: T.game,
@@ -655,8 +667,10 @@ const server = http.createServer((req, res) => {
         reconnects: T.kick.reconnects,
       },
       // чат YouTube (мультистрім), якщо для стрімера вказано канал
-      youtube: T.yt ? (s => ({ handle: s.handle, state: s.state, live: s.live, msgs: s.msgs, lastMsgAgo: s.lastMsgAt ? Math.round((Date.now() - s.lastMsgAt) / 1000) : null, error: s.error }))(T.yt.status())
+      youtube: T.youtube && T.ytOn === false ? { handle: T.youtube, off: true, state: 'off', live: false, msgs: 0, lastMsgAgo: null, error: null }
+        : T.yt ? (s => ({ handle: s.handle, state: s.state, live: s.live, msgs: s.msgs, lastMsgAgo: s.lastMsgAt ? Math.round((Date.now() - s.lastMsgAt) / 1000) : null, error: s.error }))(T.yt.status())
         : T.youtube ? { handle: T.youtube, state: 'error', live: false, msgs: 0, lastMsgAgo: null, error: 'на Render не задан YOUTUBE_API_KEY' } : null,
+      twitch: T.tw ? T.tw.status() : { channel: T.twitch || '', state: 'off', msgs: 0, lastMsgAgo: null, error: null },
     }));
     return;
   }
@@ -732,6 +746,37 @@ const server = http.createServer((req, res) => {
   }
 
   // повзунок «Только подписчики»; панель ще й тримає його в localStorage і повторює після деплою (файл стану на Render зникає)
+  // режим панелі KICK / TWITCH і Twitch-канал стрімера: { platform: 'kick'|'twitch', twitch: 'канал' } (обидва поля необов'язкові)
+  if (req.url === '/api/raffle/platform' && req.method === 'POST') {
+    let body = '';
+    req.on('data', d => { body += d; if (body.length > 500) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const j = JSON.parse(body);
+        if (j.platform === 'kick' || j.platform === 'twitch') T.platform = j.platform;
+        if (typeof j.twitch === 'string') { T.twitch = normTwitchChannel(j.twitch); if (T.tw) T.tw.setChannel(T.twitch); }
+        saveState(T);
+        console.log(`[РОЗІГРАШ ${T.id}] Платформа: ${T.platform}, Twitch: ${T.twitch || '—'}`);
+        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, platform: T.platform, twitch: T.twitch }));
+      } catch { res.writeHead(400); res.end(); }
+    });
+    return;
+  }
+
+  // тумблер YouTube у «Связь» (лише стрімерам із мультистрімом): { on: true|false }
+  if (req.url === '/api/raffle/youtube' && req.method === 'POST') {
+    let body = '';
+    req.on('data', d => { body += d; if (body.length > 200) req.destroy(); });
+    req.on('end', () => {
+      try {
+        T.ytOn = JSON.parse(body).on !== false; saveState(T);
+        console.log(`[YT ${T.id}] Чат YouTube: ` + (T.ytOn ? 'ВКЛ' : 'выкл'));
+        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, on: T.ytOn }));
+      } catch { res.writeHead(400); res.end(); }
+    });
+    return;
+  }
+
   if (req.url === '/api/raffle/subsonly' && req.method === 'POST') {
     let body = '';
     req.on('data', d => { body += d; if (body.length > 200) req.destroy(); });
@@ -1295,7 +1340,7 @@ server.listen(process.env.PORT || 3000, () => {
 // ── Kick realtime (Centrifugo) ──────────────────────────────
 function kickState(T, st) { T.kick.state = st; T.kick.stateAt = Date.now(); }
 // ── одне повідомлення чату (Kick або YouTube): панель, коди /play і /run, прогнози, відповідь переможця, реєстрація ──
-function handleChat(T, { username, content, color, badges, avatar }) {
+function handleChat(T, { username, content, color, badges, avatar, platform = 'kick', noJoin = false }) {
   // Відправляємо повідомлення у кастомний чат на фронтенді
   const chatMsg = JSON.stringify({ username, content, color, badges });
   T.chatClients.forEach(c => c.write(`data: ${chatMsg}\n\n`));
@@ -1333,11 +1378,13 @@ function handleChat(T, { username, content, color, badges, avatar }) {
   const cmdMatch = !T.joinCmd ? (unameL !== T.channel && !CHAT_BOTS.has(unameL)) : (lower === T.joinCmd
     || lower === '!' + T.joinCmd
     || (T.joinCmd[0] === '!' && lower === T.joinCmd.slice(1)));
-  if (T.accepting && cmdMatch && (!(T.subsOnly && subsAllowed(T)) || isSubscriber(badges))) {
+  // реєстрація — лише з чату платформи, обраної в панелі (KICK / TWITCH); YouTube (мультистрім) — завжди, як і було
+  const platOk = platform === 'youtube' || platform === (T.platform || 'kick');
+  if (T.accepting && cmdMatch && platOk && !noJoin && (!(T.subsOnly && subsAllowed(T)) || isSubscriber(badges))) {
     if (!T.players.includes(username)) {
     T.players.push(username);
     // аватар: з YouTube приходить готовий (шукати ник на Kick не можна — там може бути інша людина), для Kick — як було
-    if (avatar) avatarCache.set(username.toLowerCase(), { url: avatar, t: Date.now() }); else avatarWant(username);
+    if (avatar) avatarCache.set(username.toLowerCase(), { url: avatar, t: Date.now() }); else if (platform === 'kick') avatarWant(username);   // Twitch-ніків на Kick не шукаємо: там може бути інша людина
     saveState(T);
     // одразу в панель (без чекання її опитування раз на 2 с — учасники з'являлися «пачками»)
     const joinMsg = JSON.stringify({ type: 'join', name: username, count: T.players.length });
@@ -1358,8 +1405,9 @@ function startYouTube(T) {
     handle: T.youtube, keys: YT_KEYS,
     // як часто опитувати: 2 — йде реєстрація або чекаємо відповідь переможця; 1 — відкрита панель; 0 — панель закрита
     // читаємо YouTube лише під час набору або коли чекаємо відповідь переможця — інакше квота не витрачається
-    busy: () => (T.accepting || Object.values(T.checks).some(c => c && c.active)) ? 2 : 0,
+    busy: () => T.ytOn === false ? 0 : (T.accepting || Object.values(T.checks).some(c => c && c.active)) ? 2 : 0,   // вимкнено тумблером — спить
     onMessage: m => {
+      if (T.ytOn === false) return;   // вимкнено тумблером у «Связь»
       const badges = [YT_BADGE];
       if (m.owner) badges.push({ type: 'broadcaster', text: 'Владелец канала' });
       if (m.mod) badges.push({ type: 'moderator', text: 'Модератор' });
@@ -1367,10 +1415,30 @@ function startYouTube(T) {
       if (m.owner) return;   // сам стрімер у розіграші не бере участі (як на Kick)
       const nl = m.name.toLowerCase();
       if (!T.ytNames.has(nl)) { T.ytNames.add(nl); if (T.ytNames.size > 5000) T.ytNames.delete(T.ytNames.values().next().value); }
-      handleChat(T, { username: m.name, content: m.text, color: '#ff4e45', badges, avatar: m.avatar });
+      handleChat(T, { username: m.name, content: m.text, color: '#ff4e45', badges, avatar: m.avatar, platform: 'youtube' });
     },
   });
   console.log(`[YT ${T.id}] Чат YouTube: ${T.youtube}`);
+}
+
+// Чат Twitch (twitch-chat.js): канал кожен стрімер вписує у своїй панелі (режим TWITCH) — читаємо анонімно, без ключів
+const TW_BADGE = { type: 'twitch', text: 'Twitch', src: '/assets/img/twitch-badge.svg' };
+function startTwitch(T) {
+  T.tw = createTwitchChat({
+    channel: T.twitch,
+    log: (...a) => console.log(`[TW ${T.id}]`, ...a),
+    onMessage: m => {
+      const badges = [TW_BADGE];
+      if (m.owner) badges.push({ type: 'broadcaster', text: 'Владелец канала' });
+      if (m.mod) badges.push({ type: 'moderator', text: 'Модератор' });
+      if (m.vip) badges.push({ type: 'vip', text: 'VIP' });
+      if (m.sub) badges.push({ type: 'subscriber', text: 'Подписчик Twitch' });
+      const nl = m.name.toLowerCase();
+      if (!m.owner && !T.twNames.has(nl)) { T.twNames.add(nl); if (T.twNames.size > 5000) T.twNames.delete(T.twNames.values().next().value); }
+      // сам стрімер у розіграші не бере участі (як на Kick), але його повідомлення видно в чаті панелі
+      handleChat(T, { username: m.name, content: m.text, color: m.color || '#a970ff', badges, platform: 'twitch', noJoin: m.owner });
+    },
+  });
 }
 
 async function connect(T) {
@@ -1528,6 +1596,7 @@ for (const T of TENANTS) {
   loadState(T);
   resolveChatroom(T).catch(() => {}).then(() => connect(T));
   startYouTube(T);
+  startTwitch(T);
 }
 // сторож: якщо стрімер довше 90 с без підписки на чат і нічого не відбувається (стан не змінюється) —
 // примусово перепідключаємо. Раніше один «завислий» запит лишав канал без чату до перезапуску сервера

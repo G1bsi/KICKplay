@@ -8,13 +8,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@500;700;800&family=JetBrains+Mono:wght@400;500;700&family=Oswald:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="/assets/tokens.css">
-<link rel="stylesheet" href="/assets/app.css?v=20261214a">
-<link rel="stylesheet" href="/assets/shell.css">
+<!-- тема платформи: клік по «KICK» у логотипі → «TWITCH» і фіолетовий акцент; вибір пам'ятає браузер (ставимо до малювання, без миготіння) -->
+<script>try { if (localStorage.getItem('kp_plat_theme') === 'twitch') document.documentElement.classList.add('tw'); } catch (e) {}</script>
+<link rel="stylesheet" href="/assets/tokens.css?v=20261216a">
+<link rel="stylesheet" href="/assets/app.css?v=20261216a">
+<link rel="stylesheet" href="/assets/shell.css?v=20261216b">
 <link rel="stylesheet" href="/assets/royale.css">
 <link rel="stylesheet" href="/assets/br/br.css?v=20261127b">
 <link rel="stylesheet" href="/assets/br/br-dock.css?v=20261214a">
-<link rel="stylesheet" href="/assets/br/br-final.css?v=20261216c">
+<link rel="stylesheet" href="/assets/br/br-final.css?v=20261216d">
 <link rel="stylesheet" href="/assets/marbles.css">
 <link rel="stylesheet" href="/assets/marbles2/mb2.css?v=20261130b">
 <!-- стилі гонки лишаються навіть коли режим прихований: вони ховають розмітку #f1-overlay -->
@@ -39,10 +41,20 @@
       <svg viewBox="0 0 32 32"><path d="M18.5 3 7 18h7.5L12 29l13-16h-7.8z"/></svg>
     </span>
     <span class="brand-text">
-      <span class="brand-name">KICK<em>PLAY</em></span>
+      <span class="brand-name"><span id="brand-plat" class="brand-plat" role="button" tabindex="0" title="Сменить платформу: Kick / Twitch">KICK</span><em>PLAY</em></span>
       <span class="brand-sub">розыгрыши для стрима</span>
     </span>
   </div>
+  <script>
+  (function () {
+    const el = document.getElementById('brand-plat'), H = document.documentElement;
+    const apply = () => { const tw = H.classList.contains('tw'); el.textContent = tw ? 'TWITCH' : 'KICK'; document.title = (tw ? 'TWITCH' : 'KICK') + 'PLAY'; };
+    const flip = () => { H.classList.toggle('tw'); const p = H.classList.contains('tw') ? 'twitch' : 'kick'; try { localStorage.setItem('kp_plat_theme', p); } catch (e) {} apply(); if (window.kpSetPlatform) kpSetPlatform(p); };
+    window.kpThemeApply = apply;
+    el.addEventListener('click', flip); el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+    apply();
+  })();
+  </script>
   <div class="top-stats">
     <div class="tstat"><span class="tstat-k">Участники</span><span class="tstat-v" id="tstat-part">0</span></div>
     <div class="tstat gold"><span class="tstat-k">Победители</span><span class="tstat-v" id="tstat-win">0</span></div>
@@ -52,7 +64,8 @@
   <div id="floating-status" class="status-pill conn-pill" tabindex="0">Связь <span class="dot closed" id="conn-dot"></span>
     <div class="conn-pop" role="tooltip">
       <div class="conn-row"><span class="dot closed" id="conn-kick-dot"></span><b>Kick</b><span class="conn-txt" id="conn-kick-txt">—</span></div>
-      <div class="conn-row" id="conn-yt" hidden><span class="dot idle" id="conn-yt-dot"></span><b>YouTube</b><span class="conn-txt" id="conn-yt-txt">—</span></div>
+      <div class="conn-row" id="conn-yt" hidden><span class="dot idle" id="conn-yt-dot"></span><b>YouTube</b><span class="conn-txt" id="conn-yt-txt">—</span>
+        <label class="conn-sw" title="Включить / выключить чат YouTube"><input type="checkbox" id="conn-yt-on" checked onchange="kpSetYouTube(this.checked)"><span class="reg-sw"></span></label></div>
     </div>
   </div>
 </header>
@@ -70,6 +83,11 @@
       <div class="reg-bar">
         <input type="text" id="raffle-cmd" value="" placeholder="любое сообщение" title="Пусто — участвует любое сообщение в чате" aria-label="Слово для участия" onkeydown="if(event.key==='Enter'){event.preventDefault();if(!raffleOpen)toggleRegistration();else saveRaffleCmd();}">
         <button type="button" id="btn-reg-toggle" class="btn-green" title="Начать регистрацию" onclick="toggleRegistration()"><span class="rb-ico">▶</span></button>
+      </div>
+      <div class="reg-tw" title="Твой канал на Twitch — регистрация пойдёт из его чата">
+        <img src="/assets/img/twitch-badge.svg" alt="" aria-hidden="true"><span class="reg-tw-pre">twitch.tv/</span>
+        <input type="text" id="tw-channel" placeholder="твой канал" autocomplete="off" spellcheck="false" aria-label="Канал на Twitch" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" onchange="kpSetTwitch(this.value)">
+        <i class="reg-tw-dot" id="tw-dot"></i>
       </div>
       <label class="reg-subs" id="reg-subs-row" style="display:none" title="В розыгрыш попадут только те, у кого в чате Kick значок подписчика">
         <input type="checkbox" id="reg-subs" onchange="setSubsOnly(this.checked)"><span class="reg-sw"></span><span>Только платные подписчики</span>
@@ -523,13 +541,13 @@
 </div>
 
 <script src="/assets/kpsfx.js?v=20261130"></script>
-<script src="/assets/app.js"></script>
+<script src="/assets/app.js?v=20261216b"></script>
 <script src="/assets/ui.js"></script>
 <script src="/assets/blacklist.js?v=20261214a"></script>
 <script src="/assets/revolver3d.js"></script>
 <script src="/assets/cashhunt3d.js"></script>
 <script src="/assets/roulette2.js"></script>
-<script src="/assets/winner-card.js"></script>
+<script src="/assets/winner-card.js?v=20261216a"></script>
 <script src="/assets/wincard-modes.js"></script>
 <script src="/assets/plinko.js"></script>
 <!-- «Нищий кейс»: телефон банкіра — «Western Electric 500 Vintage Rotary Telephone» by Skyice (sketchfab.com/vicky12218), CC BY 4.0, змінено. Див. CREDITS.md -->
@@ -540,9 +558,9 @@
 <script src="/assets/run/run-net.js?v=20261215a"></script>
 <script src="/assets/run/run-host.js?v=20261215a"></script>
 <script src="/assets/wheel.js?v=20261211c"></script>
-<script src="/assets/br/brcore.js?v=20261216d"></script>
+<script src="/assets/br/brcore.js?v=20261216e"></script>
 <script src="/assets/royale.js?v=20261216b"></script>
-<script src="/assets/shootout.js?v=20261216b"></script>
+<script src="/assets/shootout.js?v=20261216c"></script>
 <!-- Гонка прихована — не вантажимо ~70КБ на кожне відкриття панелі. Щоб повернути, розкоментуй:
 <script src="/assets/f1race.js"></script>
 -->

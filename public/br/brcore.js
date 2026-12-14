@@ -988,10 +988,12 @@ loadIsland.parts = 6;
 // велика карта 1×1 км (blender/br_bigmap.py → bigmap.glb + bigmap_kit.glb + bigmap_ext.glb + bigmap.json) — той самий формат, що й острів
 function loadBig(tick) {
   const t = p => p.then(x => { if (tick) tick(); return x; });
-  return Promise.all([t(loadGLB('bigmap.glb')), t(loadJSON('bigmap.json')), t(loadGLB('bigmap_kit.glb')), t(loadGLB('bigmap_ext.glb')), t(loadGLB('island_kit.glb')), t(loadGLB('island_kitph.glb')), t(loadTex())])
-    .then(([glb, js, k1, k2, k3, k4]) => ({ glb, js, kits: [k1, k2, k3, k4], big: true }));
+  // bigmap_props.glb — ящики й бочки фіналу (вирізані з island_kit3.glb: node tools/glb-extract.mjs … K_L_crate K_L_barrel);
+  // без них /play малював кубики-заглушки, а фінал на стрімі — нічого (ящики при цьому лишались невидимими перешкодами)
+  return Promise.all([t(loadGLB('bigmap.glb')), t(loadJSON('bigmap.json')), t(loadGLB('bigmap_kit.glb')), t(loadGLB('bigmap_ext.glb')), t(loadGLB('island_kit.glb')), t(loadGLB('island_kitph.glb')), t(loadGLB('bigmap_props.glb')), t(loadTex())])
+    .then(([glb, js, k1, k2, k3, k4, k5]) => ({ glb, js, kits: [k1, k2, k3, k4, k5], big: true }));
 }
-loadBig.parts = 7;
+loadBig.parts = 8;
 function glowTex() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
