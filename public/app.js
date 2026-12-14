@@ -2866,7 +2866,8 @@ function renderBotStatus(state) {
     const err = !y.live && y.error;
     ytBad = !!(err || y.state === 'quota');
     set('conn-yt', y.live ? 'open' : ytBad ? 'closed' : y.state === 'search' ? 'warn' : 'idle',
-      y.live ? 'эфир · сообщений ' + y.msgs + (y.lastMsgAgo != null ? ' · последнее ' + y.lastMsgAgo + 'с назад' : '')
+      y.live && y.state === 'sleep' ? 'эфир идёт · чат читаю во время набора'
+      : y.live ? 'эфир · сообщений ' + y.msgs + (y.lastMsgAgo != null ? ' · последнее ' + y.lastMsgAgo + 'с назад' : '')
       : y.state === 'quota' ? 'закончилась дневная квота ключа — пауза'
       : err ? 'ошибка: ' + y.error
       : y.state === 'search' ? 'ищу эфир…' : y.state === 'sleep' ? 'читаю только во время набора' : 'эфира сейчас нет');

@@ -192,7 +192,7 @@ const server = http.createServer((req, res) => {
     if (url === '/api/raffle/state') {
       const parts = MOCK_PLAYERS;   // тіньовий бан: заблоковані лишаються в списку (як у bot.js)
       return res.end(JSON.stringify({
-        multistream: true, youtube: MOCK_YT_ON ? { handle: '@test', state: 'sleep', live: false, msgs: 0, lastMsgAgo: null, error: null } : { handle: '@test', off: true, state: 'off', live: false, msgs: 0 }, platform: MOCK_PLAT, twitch: { channel: MOCK_TW, state: MOCK_TW ? 'live' : 'off', msgs: 0, lastMsgAgo: null }, joinCmd: '!призы', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
+        multistream: true, youtube: MOCK_YT_ON ? { handle: '@test', state: 'sleep', live: true, msgs: 0, lastMsgAgo: null, error: null } : { handle: '@test', off: true, state: 'off', live: false, msgs: 0 }, platform: MOCK_PLAT, twitch: { channel: MOCK_TW, state: MOCK_TW ? 'live' : 'off', msgs: 0, lastMsgAgo: null }, joinCmd: '!призы', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
         participants: parts, count: parts.length,
         game: null, winners: [], chatgameWinners: [], blacklist: MOCK_BL, blacklistRev: MOCK_BL_REV,
       }));
