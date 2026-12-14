@@ -166,13 +166,13 @@ body.touch .p-touch { display: block; }
 .p-tb.dn { transform: scale(.9); background: rgba(255, 255, 255, .3); }
 .p-tb.on { background: rgba(83, 252, 24, .28); box-shadow: inset 0 0 0 1.5px rgba(83, 252, 24, .9); }
 .p-tb.cd { opacity: .35; }
-.p-fire { right: calc(28px + var(--sar)); bottom: calc(70px + var(--sab)); width: 80px; height: 80px; background: rgba(255, 77, 61, .3); box-shadow: inset 0 0 0 2px rgba(255, 125, 110, .85); }
+.p-fire { right: calc(24px + var(--sar)); bottom: calc(30px + var(--sab)); width: 108px; height: 108px; background: rgba(255, 77, 61, .3); box-shadow: inset 0 0 0 2px rgba(255, 125, 110, .85); }
 .p-fire.dn { background: rgba(255, 77, 61, .62); }
-.p-jump { right: calc(20px + var(--sar)); bottom: calc(160px + var(--sab)); width: 54px; height: 54px; }
-.p-adsb { right: calc(122px + var(--sar)); bottom: calc(118px + var(--sab)); width: 54px; height: 54px; }
-.p-crouch { right: calc(120px + var(--sar)); bottom: calc(56px + var(--sab)); width: 50px; height: 50px; }
-.p-reload { right: calc(80px + var(--sar)); bottom: calc(172px + var(--sab)); width: 46px; height: 46px; }
-.p-nade { right: calc(34px + var(--sar)); bottom: calc(12px + var(--sab)); width: 50px; height: 50px; }
+.p-jump { right: calc(146px + var(--sar)); bottom: calc(172px + var(--sab)); width: 54px; height: 54px; }
+.p-adsb { right: calc(36px + var(--sar)); bottom: calc(152px + var(--sab)); width: 84px; height: 84px; }
+.p-crouch { right: calc(150px + var(--sar)); bottom: calc(102px + var(--sab)); width: 50px; height: 50px; }
+.p-nade { right: calc(150px + var(--sar)); bottom: calc(34px + var(--sab)); width: 50px; height: 50px; }
+.p-tb svg.kp-bullet { width: 58%; height: 58%; }   /* патрон — кольоровий значок, не обвідка */
 body.touch:not(.fps) .p-tb:not(.p-tu), body.touch:not(.fps) .p-stickhint { display: none; }
 /* службові: налаштування й повний екран — біля радара */
 .p-tu { left: calc(112px + var(--sal)); width: 36px; height: 36px; border-radius: 4px; }

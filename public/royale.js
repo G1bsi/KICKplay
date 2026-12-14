@@ -249,6 +249,7 @@ function rlLoop() {
   if (!RV.ready || rlPhase === 'idle') { BR3.sndLoop('br-amb', 0, 0.5); return; }
   const shootout = document.getElementById('royale-shootout');
   const paused = shootout && shootout.classList.contains('visible');
+  if (!paused) { const sg = rlDom.stage; if (Math.abs(sg.offsetWidth - RV.w) > 1 || Math.abs(sg.offsetHeight - RV.h) > 1) rlResize3d(); }   // поворот телефона: resize буває раніше за нові розміри
   BR3.sndLoop('br-amb', !paused && rlDom.stage && rlDom.stage.offsetParent ? 0.035 : 0, 0.8);   // атмосфера острова (прибій, птахи, вітер) — поки лобі на екрані
   const now = performance.now(), dt = Math.min(0.05, (now - (RV.last || now)) / 1000); RV.last = now;
   if (!paused) {

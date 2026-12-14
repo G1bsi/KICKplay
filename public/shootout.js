@@ -76,8 +76,9 @@ function ensureDom() {
     '<div class="sf-xh" id="sf-xh"><i></i><i></i><i></i><i></i><u></u></div><div class="sf-hitm" id="sf-hitm"><i></i><i></i><i></i><i></i></div>' +   // приціл у режимі «від першої особи»
     // «прогулянка по острову» (лише локально): патрони, підказки клавіш, кнопки ботів
     '<div class="sf-ammo" id="sf-ammo"><b id="sf-ammo-n">30</b><span>/ ' + 30 + '</span><em>перезарядка</em></div>' +
+    '<div class="sf-sens" id="sf-sens"></div>' +
     '<div class="sf-sbx" id="sf-sbx">' +
-      '<div class="sf-sbx-keys"><em>Прогулка по острову</em><span><b>WASD</b>бег</span><span><b>Shift</b>спринт</span><span><b>Пробел</b>прыжок</span><span><b>C</b>присесть</span><span><b>ЛКМ</b>огонь</span><span><b>ПКМ</b>прицел</span><span><b>R</b>перезарядка</span><span><b>G</b>граната</span><span><b>B / N</b>+1 / +5 ботов</span><span><b>K</b>убрать ботов</span><span><b>Esc</b>курсор</span><span class="sf-sbx-fr"><b>Края</b>поворот камеры</span></div>' +
+      '<div class="sf-sbx-keys"><em>Прогулка по острову</em><span><b>WASD</b>бег</span><span><b>Shift</b>спринт</span><span><b>Пробел</b>прыжок</span><span><b>C</b>присесть</span><span><b>ЛКМ</b>огонь</span><span><b>ПКМ</b>прицел</span><span><b>R</b>перезарядка</span><span><b>G</b>граната</span><span><b>B / N</b>+1 / +5 ботов</span><span><b>K</b>убрать ботов</span><span><b>Esc</b>курсор</span><span><b>Колесо</b>чувствительность</span><span class="sf-sbx-fr"><b>Края</b>поворот камеры</span></div>' +
       '<div class="sf-sbx-bar">' +
         '<button class="sf-b sf-bl" id="sf-sbx-b1" type="button"><span>+1 бот</span><kbd>B</kbd></button>' +
         '<button class="sf-b sf-bl" id="sf-sbx-b5" type="button"><span>+5 ботов</span><kbd>N</kbd></button>' +
@@ -89,11 +90,10 @@ function ensureDom() {
     '<div class="sf-rotate"><i></i><b>Поверни телефон горизонтально</b></div>' +
     '<div class="sf-tc" id="sf-tc">' +
       '<div class="sf-stick" id="sf-stick"><i></i></div>' +
-      '<button type="button" class="sf-tb sf-tb-fire" id="sf-tb-fire" aria-label="Огонь"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>' +
-      '<button type="button" class="sf-tb sf-tb-ads" id="sf-tb-ads" aria-label="Прицел"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7v7M7 10.5h7M15.5 15.5 21 21"/></svg></button>' +
+      '<button type="button" class="sf-tb sf-tb-fire" id="sf-tb-fire" aria-label="Огонь"><svg class="kp-bullet" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9.6C9 5.6 10.6 2.6 12 2c1.4.6 3 3.6 3 7.6z" fill="#e8925a" stroke="#7a3d16" stroke-width="1"/><rect x="8.6" y="9.6" width="6.8" height="10.2" rx="1" fill="#f4c650" stroke="#8a6414" stroke-width="1"/><rect x="8" y="19.4" width="8" height="2.6" rx=".8" fill="#d9a632" stroke="#8a6414" stroke-width="1"/><path d="M10.3 11.2v7" stroke="#fff6c8" stroke-width="1.2" opacity=".75"/></svg></button>' +
+      '<button type="button" class="sf-tb sf-tb-ads" id="sf-tb-ads" aria-label="Прицел"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>' +
       '<button type="button" class="sf-tb sf-tb-jump" id="sf-tb-jump" aria-label="Прыжок"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12l6-6 6 6M6 19l6-6 6 6"/></svg></button>' +
       '<button type="button" class="sf-tb sf-tb-crouch" id="sf-tb-crouch" aria-label="Присесть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l6 6 6-6M6 12l6 6 6-6"/></svg></button>' +
-      '<button type="button" class="sf-tb sf-tb-reload" id="sf-tb-reload" aria-label="Перезарядка"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5"/></svg></button>' +
       '<button type="button" class="sf-tb sf-tb-nade" id="sf-tb-nade" aria-label="Граната"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V4h6v3M10 4V2h4M12 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/></svg></button>' +
     '</div>' +
     '<div class="sf-count" id="so-countdown"></div>' +
@@ -570,6 +570,7 @@ function loop() {
   if (SO_BIG && G.cam.ready) { const d = W.camera.position.distanceTo(G.cam.look), f = W.scene.fog; f.near = Math.max(350, d * 1.1); f.far = f.near + 1100; BR3.ZU.uWFar.value.set(f.near * 0.8, f.far);
     // ближня площина — від дистанції (як у лобі): здалеку вода не «проїдає» мости й береги
     if (!G.cam.fpsNow) { const nr = Math.max(0.5, d * 0.12); if (Math.abs(nr - W.camera.near) > W.camera.near * 0.04) { W.camera.near = nr; W.camera.updateProjectionMatrix(); } } }
+  if (typeof rlDom !== 'undefined' && rlDom && rlDom.stage) { const sg = rlDom.stage; if (Math.abs(sg.offsetWidth - RV.w) > 1 || Math.abs(sg.offsetHeight - RV.h) > 1) { rlResize3d(); resize(); } }
   W.R.render(W.scene, W.camera);   // полотно лобі
   if (G.cam.fpsNow) vmDraw(rdt);
   drawLabels();
@@ -1820,7 +1821,8 @@ function humanShoot(f, al, dt) {
 const IS_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 // телефон чи планшет: замість миші й клавіш — стік під лівим пальцем, обзор правим, кнопки (як на сторінці гравця /play)
 const SO_TOUCH = matchMedia('(pointer: coarse)').matches || /[?&]touch=1\b/.test(location.search);
-const LOC = { st: { id: null, x: 0, y: 0, dx: 0, dy: 0 }, look: null, adsT: false, crT: false, rlAt: 0, tapAt: 0, free: false, ex: 0.5, ey: 0.5, keys: {}, yaw: 0, pitch: 0, fire: false, ads: false, jn: 0, nade: false, sens: 0.0022, inp: { tg: -1 }, bound: false, gun: new BR3.FpGun() };
+const LOC = { st: { id: null, x: 0, y: 0, dx: 0, dy: 0 }, look: null, adsT: false, crT: false, rlAt: 0, tapAt: 0, free: false, ex: 0.5, ey: 0.5, keys: {}, yaw: 0, pitch: 0, fire: false, ads: false, jn: 0, nade: false, sens: 0.0022, tsens: 1, inp: { tg: -1 }, bound: false, gun: new BR3.FpGun() };
+try { LOC.sens = clamp(parseFloat(localStorage.getItem('kp_play_sens')) || LOC.sens, 0.0006, 0.008); LOC.tsens = clamp(parseFloat(localStorage.getItem('kp_play_tsens')) || 1, 0.4, 2.5); } catch (e) {}   // спільні з /play
 // керування з цієї сторінки діє в «прогулянці» й коли стрімер сам грає у фіналі (поки живий)
 function locOn() { return !!(G && (G.sandbox || (G.me && G.me.alive && G.phase !== 'outro'))); }
 function sbxLocked() { return SO_TOUCH || LOC.free || document.pointerLockElement === $('royale-shootout'); }
@@ -1851,7 +1853,8 @@ function locInput() {
   I.mx = sy * fw - cy * r; I.mz = cy * fw + sy * r; I.aim = LOC.yaw + LOC.gun.ry; I.pitch = clamp(LOC.pitch + LOC.gun.rp, -1.4, 1.4);   // приціл = погляд + віддача
   I.fire = (LOC.fire || performance.now() - LOC.tapAt < 90) && lk;   // короткий клік теж дає постріл, навіть якщо кнопку відпущено до наступного кадру
   I.ads = (LOC.ads || LOC.adsT) && lk; I.nade = LOC.nade; I.tg = -1;
-  I.cr = !!(k.ControlLeft || k.ControlRight || k.KeyC || LOC.crT); I.sp = !!(k.ShiftLeft || k.ShiftRight || LOC.st.dy < -0.92) && fw > 0.5 && !I.fire;   // стік до упору вперед — спринт I.jn = LOC.jn; I.rl = !!k.KeyR || performance.now() - LOC.rlAt < 150;   // стрільба спринт скасовує
+  I.cr = !!(k.ControlLeft || k.ControlRight || k.KeyC || LOC.crT); I.sp = !!(k.ShiftLeft || k.ShiftRight || LOC.st.dy < -0.92) && fw > 0.5 && !I.fire;   // стік до упору вперед — спринт
+  I.jn = LOC.jn; I.rl = !!k.KeyR || performance.now() - LOC.rlAt < 150;   // стрільба спринт скасовує
   return I;
 }
 function touchBind(root) {
@@ -1879,7 +1882,7 @@ function touchBind(root) {
         let dx = t.clientX - S.x, dy = t.clientY - S.y; const L = Math.hypot(dx, dy), R = 55; if (L > R) { dx *= R / L; dy *= R / L; }
         S.dx = dx / R; S.dy = dy / R; stick.firstChild.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; stick.classList.toggle('run', S.dy < -0.92);
       } else if (LOC.look && LOC.look.id === t.identifier) {
-        const ls = LOC.adsT ? 0.55 : 1;
+        const ls = (LOC.adsT ? 0.55 : 1) * LOC.tsens;
         LOC.yaw -= (t.clientX - LOC.look.x) * 0.006 * ls; LOC.pitch = clamp(LOC.pitch - (t.clientY - LOC.look.y) * 0.005 * ls, -1.35, 1.35);
         LOC.look.x = t.clientX; LOC.look.y = t.clientY;
       }
@@ -1906,7 +1909,6 @@ function touchBind(root) {
   tb('ads', () => { LOC.adsT = !LOC.adsT; $('sf-tb-ads').classList.toggle('on', LOC.adsT); });
   tb('jump', () => { LOC.jn++; });
   tb('crouch', () => { LOC.crT = !LOC.crT; $('sf-tb-crouch').classList.toggle('on', LOC.crT); });
-  tb('reload', () => { LOC.rlAt = performance.now(); });
   tb('nade', () => { LOC.nade = true; });
 }
 // початок гри від першої особи на телефоні: скидаємо перемикачі й ставимо роздільність
@@ -1968,6 +1970,12 @@ function sbxBind() {
   });
   addEventListener('mouseup', e => { if (e.button === 0) LOC.fire = false; else if (e.button === 2) LOC.ads = false; });
   root.addEventListener('contextmenu', e => { if (on()) e.preventDefault(); });
+  addEventListener('wheel', e => {   // колесо — чутливість миші (те саме значення, що на /play)
+    if (!on() || !sbxLocked() || SO_TOUCH) return;
+    LOC.sens = clamp(LOC.sens * (e.deltaY < 0 ? 1.1 : 0.91), 0.0006, 0.008);
+    try { localStorage.setItem('kp_play_sens', LOC.sens); } catch (er) {}
+    const el = $('sf-sens'); if (el) { el.textContent = 'Чувствительность ' + (LOC.sens * 1000).toFixed(1); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+  }, { passive: true });
   addEventListener('mousemove', e => {
     if (!on() || !sbxLocked()) return;
     const mx = clamp(e.movementX || 0, -150, 150), my = clamp(e.movementY || 0, -150, 150), sn = LOC.sens * (LOC.ads ? 0.55 : 1);

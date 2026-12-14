@@ -182,7 +182,7 @@ function cullFighters() {
 }
 function resize() {
   if (!W) return;
-  const w = innerWidth, h = innerHeight;
+  const w = innerWidth, h = innerHeight; W.sw = w; W.sh = h;
   W.R.setSize(w, h, false); W.camera.aspect = w / h; W.camera.updateProjectionMatrix(); W.labels.resize(w, h);
 }
 function soldierMat(col, base) {
@@ -388,6 +388,7 @@ const STEPS = ['br-step1', 'br-step2', 'br-step3', 'br-step4'];
 function stepSnd(vol, pan) { BR3.snd(STEPS[(Math.random() * 4) | 0], vol, 0.88 + Math.random() * 0.24, 0, pan || 0); }
 function loop() {
   requestAnimationFrame(loop);
+  if (W && (innerWidth !== W.sw || innerHeight !== W.sh)) resize();   // поворот/повний екран на телефоні: resize буває раніше за нові розміри
   const now = performance.now(), raw = now - lastT, dt = Math.min(0.05, raw / 1000); lastT = now; qTick(raw);
   if (!W || !W.fighters.length || !states.length) { if (W) render(); return; }
   // дві сусідні копії стану навколо «зараз мінус затримка»
@@ -816,7 +817,6 @@ tbtn('p-nade', () => throwNade(), null, true);
 tbtn('p-ads', () => { adsToggle = !adsToggle; $('p-ads').classList.toggle('on', adsToggle); });
 tbtn('p-jump', () => { if (fpsOn()) jumpReq = true; });
 tbtn('p-crouch', () => { crouchToggle = !crouchToggle; $('p-crouch').classList.toggle('on', crouchToggle); });
-tbtn('p-reloadb', () => startReload());
 // ⚙ — чутливість обзору та автовогонь; ⛶ — повний екран (де браузер дозволяє) із закріпленням горизонтальної орієнтації
 function tSetUi() { $('p-ts-v').textContent = Math.round(tSens * 100) + '%'; const b = $('p-taf'); b.classList.toggle('on', autoFire); b.textContent = autoFire ? 'вкл' : 'выкл'; }
 function tSave() { try { localStorage.setItem('kp_play_tsens', tSens); localStorage.setItem('kp_play_af', autoFire ? '1' : '0'); } catch (e) {} tSetUi(); }
