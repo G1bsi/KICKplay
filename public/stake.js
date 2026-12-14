@@ -198,12 +198,15 @@
     x.fillStyle = g; x.fillRect(0, 0, W, H);
     x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 6; rrect(x, 18, 18, W - 36, H - 36, 40); x.stroke();
     x.globalAlpha = miss ? 0.45 : 1;
-    x.save(); x.translate(W / 2, H * 0.37); x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 14; x.shadowOffsetY = 6; fieldIcon(x, f.k, H * 0.46); x.restore();
-    const cap = f.k === 'x2' ? 'СТАВКА × 2' : f.name.toUpperCase();
+    const big = f.k === 'x2';   // x2 — просто великий «x2» на всю плашку, без підпису
+    x.save(); x.translate(W / 2, H * (big ? 0.56 : 0.37)); x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 14; x.shadowOffsetY = 6; fieldIcon(x, f.k, H * (big ? 0.86 : 0.46)); x.restore();
+    const cap = big ? '' : f.name.toUpperCase();
+    if (cap) {
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
     let fs = 96; x.font = '900 ' + fs + 'px ' + FONT; const w = x.measureText(cap).width; if (w > W * 0.86) { fs = Math.floor(fs * W * 0.86 / w); x.font = '900 ' + fs + 'px ' + FONT; }
     x.lineJoin = 'round'; x.lineWidth = fs * 0.16; x.strokeStyle = 'rgba(0,0,0,.35)'; x.strokeText(cap, W / 2, H * 0.8); x.fillText(cap, W / 2, H * 0.8);
-    x.globalAlpha = 1;
+    }
+    x.globalAlpha = 1; x.textAlign = 'center'; x.textBaseline = 'middle';
     // шанс — у лівому верхньому куті
     x.font = '900 72px ' + FONT; const pw = x.measureText(f.share).width + 56;
     x.fillStyle = 'rgba(8,8,16,.5)'; rrect(x, 40, 40, pw, 100, 50); x.fill(); x.fillStyle = '#fff'; x.fillText(f.share, 40 + pw / 2, 93);
