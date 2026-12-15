@@ -1692,20 +1692,35 @@ async function runRace(qualifiers, totalLaps) {
 // Бере до 6 рандомних учасників, крутить барабан, вибиває по одному — останній перемагає.
 
 let revolverQualifiers = [];
+/* Один барабан — одна гра. revRun — номер поточної гри: нова гра або закриття його
+   збільшують, і стара гра (у 2D і в revolver3d.js) на найближчому кроці зупиняється.
+   Без цього подвійний клік по СТАРТ, поки чекаємо random.org, запускав дві гри
+   в одному барабані: по 2 патрони в каморі й зайві постріли. */
+let revRun = 0, revPicking = false;
 
 async function startRevolverGame() {
+  if (revPicking) return;   // уже чекаємо random.org
+  if (phase === 'racing' && document.getElementById('revolver-overlay').classList.contains('visible')) return;   // гра вже йде
   if (state.participants.length < 2) return alert('Нужно минимум 2 участника!');
   const n = Math.min(state.participants.length, 6);
   /* random.org відповідає лише за НАБІР учасників у барабан — це єдиний
      ролл, який тут щось вирішує наосліп. Самі прокрути далі крутяться
      локально: там під кінець лишається 2 гравці, і «випало 1 з 2» у звіті
      перевірки виглядало б безглуздо */
-  revolverQualifiers = await rollPick(typeof blEligible === 'function' ? blEligible(state.participants) : state.participants, n,
-    'Револьвер: набор ' + n + ' участников из ' + state.participants.length + ' зарегистрированных');
+  const my = ++revRun;
+  revPicking = true;
+  let picked;
+  try {
+    picked = await rollPick(typeof blEligible === 'function' ? blEligible(state.participants) : state.participants, n,
+      'Револьвер: набор ' + n + ' участников из ' + state.participants.length + ' зарегистрированных');
+  } finally { if (my === revRun) revPicking = false; }
+  if (my !== revRun) return;   // поки чекали, режим закрили або змінили
+  revolverQualifiers = picked;
   runRevolver(revolverQualifiers);
 }
 
 function closeRevolverOverlay() {
+  revRun++; revPicking = false;
   document.getElementById('revolver-overlay').classList.remove('visible');
   if (phase !== 'idle') { phase = 'idle'; resetGameUI(); }
 }
@@ -1731,6 +1746,7 @@ async function runRevolver(qualifiers) {
   const hammer   = document.getElementById('revolver-barrel-indicator');
   const bullet   = document.getElementById('revolver-bullet');
 
+  const my = revRun, alive = () => my === revRun && phase === 'racing';
   phase = 'racing';
   overlay.classList.add('visible');
   controls.style.display = 'none';
@@ -1746,6 +1762,7 @@ async function runRevolver(qualifiers) {
 
   // Розміри рахуємо від фактичної сторони барабана — після показу оверлея
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  if (!alive()) return;
   const S = cylinder.clientWidth || 480;
   const CH = Math.round(S * REV_CH);
 
@@ -1783,9 +1800,10 @@ async function runRevolver(qualifiers) {
     c.el.classList.add('loaded');
     playSfx('rev-load', 0.7, 1, 260);   // лише клац, хвіст обрізаємо
     await sleep(240);
-    if (phase !== 'racing') return;
+    if (!alive()) return;
   }
   await sleep(300);
+  if (!alive()) return;
   chambers.forEach(c => c.el.classList.remove('loaded'));
 
   let remaining = [...chambers];
@@ -1812,7 +1830,7 @@ async function runRevolver(qualifiers) {
   hint.textContent = '';
 
   while (remaining.length > 1) {
-    if (phase !== 'racing') return;
+    if (!alive()) return;
     hint.textContent = 'Крутим барабан...';
 
     const killIdx = secureRandomInt(remaining.length);   // прокрут барабана — локально
@@ -1844,7 +1862,7 @@ async function runRevolver(qualifiers) {
     await sleep(SPIN_MS);
     playSfx('rev-load', 0.45, 1, 260);  // барабан став на фіксатор
     await sleep(140);
-    if (phase !== 'racing') return;
+    if (!alive()) return;
 
     // ── Постріл: курок б'є, куля влітає в камору, спалах, іскри, віддача ──
     hammer.classList.add('strike');
@@ -1879,6 +1897,7 @@ async function runRevolver(qualifiers) {
     remaining.splice(killIdx, 1);
     await sleep(1000);
   }
+  if (!alive()) return;
 
   const winner = remaining[0];
   winner.el.classList.add('winner');

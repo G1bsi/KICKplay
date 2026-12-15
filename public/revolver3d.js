@@ -42,8 +42,13 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // ── сцена: рендерер, світло, оточення для металу ──
-  async function ensureScene(area) {
-    if (R && R.area === area) return R;
+  let sceneP = null;   // сцена будується один раз, навіть якщо гру перезапустили, поки вантажилась модель
+  function ensureScene(area) {
+    if (R && R.area === area) return Promise.resolve(R);
+    if (!sceneP) sceneP = buildScene(area).finally(() => { sceneP = null; });
+    return sceneP;
+  }
+  async function buildScene(area) {
     const scene0 = await loadGLB();
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -208,6 +213,11 @@
   function clearChambers() {
     for (const ch of R.chambers) { if (ch.obj) R.cyl.remove(ch.obj); if (ch.label) ch.label.remove(); }
     R.chambers = []; R.labels.innerHTML = '';
+    // хвости перерваної гри: незавершені твіни, патрон у польоті, спалах, дим
+    R.tweens = [];
+    if (R.flying) { R.root.remove(R.flying); R.flying = null; }
+    R.flash.material.opacity = 0; R.flashL.intensity = 0; R.glowL.intensity = 0; R.shake = 0;
+    for (const s of R.smokes) s.visible = false;
     for (const f of R.free) R.scene.remove(f.o); R.free = [];
   }
   // донце патрона: латунь із фаскою, капсуль у центрі, гравіювання по колу (рисуємо на canvas)
@@ -264,9 +274,10 @@
     await tween(140, k => { R.swing = 0.025 * Math.sin(Math.PI * k); }, ease.outCubic);
     R.swing = 0;
   }
-  async function fire(ch) {
+  async function fire(ch, alive) {
     tween(110, k => { R.cock = 1 - k; }, ease.outCubic);
     await sleep(90);
+    if (!alive()) return;
     if (typeof playSfx === 'function') playSfx('rev-shot', 1);
     R.flash.material.opacity = 1; R.flash.scale.set(6.5, 6.5, 1); R.flashL.intensity = 6; R.shake = 0.6;
     tween(170, k => { R.flash.material.opacity = 1 - k; R.flashL.intensity = 6 * (1 - k); R.flash.scale.setScalar(6.5 + 3 * k); }, ease.outCubic);
@@ -279,7 +290,7 @@
       // кольт: весь патрон вилітає вперед — з камори крізь ствол і далі за дуло
       const b = ch.obj; ch.obj = null;
       const wp = new THREE.Vector3(), wq = new THREE.Quaternion(); b.getWorldPosition(wp); b.getWorldQuaternion(wq);
-      R.cyl.remove(b); R.root.add(b);
+      R.cyl.remove(b); R.root.add(b); R.flying = b;
       R.root.updateMatrixWorld(true);
       b.position.copy(R.root.worldToLocal(wp.clone()));
       b.quaternion.copy(R.root.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(wq));
@@ -289,13 +300,14 @@
         b.position.set(x0 + (x1 - x0) * k, y0 + (MUZZLE[1] - y0) * Math.min(1, k * 4), z0 * (1 - Math.min(1, k * 4)));
         b.visible = k < 0.98;
       }, k => k);
-      R.root.remove(b);
+      R.root.remove(b); R.flying = null;
       return;
     }
     // старий револьвер: патрон → стріляна гільза, що вилітає назад
     R.cyl.remove(ch.obj);
     const cs = R.tplC.clone(true); cs.visible = true; cs.position.set(RIM_X, y, z); R.cyl.add(cs); ch.obj = cs;
     await sleep(260);
+    if (!alive()) return;
     const wp = new THREE.Vector3(), wq = new THREE.Quaternion(); cs.getWorldPosition(wp); cs.getWorldQuaternion(wq);
     R.cyl.remove(cs); R.scene.add(cs); cs.position.copy(wp); cs.quaternion.copy(wq); ch.obj = null;
     cs.traverse(o => { if (o.isMesh) o.castShadow = true; });
@@ -308,20 +320,24 @@
     const hint = document.getElementById('revolver-overlay-hint');
     const controls = document.getElementById('revolver-overlay-controls');
     const area = document.getElementById('revolver-area');
+    const my = revRun, alive = () => my === revRun && phase === 'racing';   // revRun — app.js: нова гра чи закриття зупиняє цю
     phase = 'racing';
     overlay.classList.add('visible', 'rev3d');
     controls.style.display = 'none'; controls.innerHTML = '';
     hint.textContent = 'Заряжаем барабан...';
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (!alive()) return;
     try { await ensureScene(area); } catch (e) {
+      if (!alive()) return;
       console.warn('[revolver3d] 3D недоступне — 2D-версія', e);
       overlay.classList.remove('rev3d'); return runRevolver2D(qualifiers);
     }
+    if (!alive()) return;
     resize(); startLoop();
     clearChambers(); R.spin = 0; R.cock = 0; R.recoil = 0; R.swing = 0;
     const n = qualifiers.length;
     // барабан відкидається вбік — задня стінка відкрита, патрони заходять у камори, а не крізь рамку
-    if (MODEL.swing) { await sleep(250); await swingOut(520); await sleep(150); }
+    if (MODEL.swing) { await sleep(250); if (!alive()) return; await swingOut(520); await sleep(150); if (!alive()) return; }
     // ── заряджання: патрони по одному в'їжджають у камори ──
     for (let i = 0; i < n; i++) {
       const ch = makeRound(i, qualifiers[i]); R.chambers.push(ch);
@@ -330,11 +346,12 @@
       await sleep(240);
       if (typeof playSfx === 'function') playSfx('rev-load', 0.7, 1, 260);
       await sleep(120);
-      if (phase !== 'racing') return;
+      if (!alive()) return;
     }
     await sleep(300);
+    if (!alive()) return;
     // барабан закривається зі змахом і прокрутом на ходу
-    if (MODEL.swing) { await swingIn(); await sleep(250); }
+    if (MODEL.swing) { await swingIn(); await sleep(250); if (!alive()) return; }
     let remaining = R.chambers.slice();
 
     // ── пауза: чекаємо кнопку СТАРТ ──
@@ -357,7 +374,7 @@
     hint.textContent = '';
 
     while (remaining.length > 1) {
-      if (phase !== 'racing') return;
+      if (!alive()) return;
       hint.textContent = 'Крутим барабан...';
       const killIdx = secureRandomInt(remaining.length);   // прокрут барабана — локально, як у 2D-версії
       const target = remaining[killIdx];
@@ -372,12 +389,14 @@
       R.spin = to;
       if (typeof playSfx === 'function') playSfx('rev-load', 0.45, 1, 260);  // барабан став на фіксатор
       await sleep(260);
-      if (phase !== 'racing') return;
+      if (!alive()) return;
       hint.innerHTML = '💥 <b style="color:var(--red);">' + escapeHtml(target.name) + '</b> вылетает!';
-      await fire(target);
+      await fire(target, alive);
+      if (!alive()) return;
       remaining.splice(killIdx, 1);
       await sleep(1000);
     }
+    if (!alive()) return;
 
     const winner = remaining[0];
     winner.label.classList.add('winner');

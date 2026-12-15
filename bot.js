@@ -1344,6 +1344,14 @@ server.listen(process.env.PORT || 3000, () => {
 
 // ── Kick realtime (Centrifugo) ──────────────────────────────
 function kickState(T, st) { T.kick.state = st; T.kick.stateAt = Date.now(); }
+// Кодове слово на початку повідомлення, далі — що завгодно: «призы», «!призы плиз», «призы!!!».
+// Слово має закінчитись: «призыв» — не «призы». Знак «!» спереду не важливий ні в чаті, ні в панелі.
+function joinCmdMatch(text, cmd) {
+  const bare = s => String(s).toLowerCase().trim().replace(/^!+\s*/, '');
+  const t = bare(text), c = bare(cmd);
+  if (!c) return String(text).trim().startsWith(String(cmd).trim());   // слово з самих «!»
+  return t.startsWith(c) && !/^[\p{L}\p{N}\p{M}_]/u.test(t.slice(c.length));
+}
 // ── одне повідомлення чату (Kick або YouTube): панель, коди /play і /run, прогнози, відповідь переможця, реєстрація ──
 function handleChat(T, { username, content, color, badges, avatar, platform = 'kick', noJoin = false }) {
   // Відправляємо повідомлення у кастомний чат на фронтенді
@@ -1380,9 +1388,9 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
   // а глядачі в чаті — «!призи» (і навпаки), і реєстрація мовчки не працювала
   // слово не задане — бере участь будь-яке повідомлення (крім самого стрімера і чат-ботів)
   const unameL = username.toLowerCase();
-  const cmdMatch = !T.joinCmd ? (unameL !== T.channel && !CHAT_BOTS.has(unameL)) : (lower === T.joinCmd
-    || lower === '!' + T.joinCmd
-    || (T.joinCmd[0] === '!' && lower === T.joinCmd.slice(1)));
+  // оголошення «призы — пишите в чат» від бота чи самого стрімера — не реєстрація (стрімер може зайти, написавши рівно слово)
+  const onlyCmd = lower.trim().replace(/^!+/, '') === T.joinCmd.replace(/^!+/, '');
+  const cmdMatch = !CHAT_BOTS.has(unameL) && (unameL !== T.channel || (!!T.joinCmd && onlyCmd)) && (!T.joinCmd || joinCmdMatch(lower, T.joinCmd));
   // реєстрація — лише з чату платформи, обраної в панелі (KICK / TWITCH); YouTube (мультистрім) — завжди, як і було
   const platOk = platform === 'youtube' || platform === (T.platform || 'kick');
   if (T.accepting && cmdMatch && platOk && !noJoin && (!(T.subsOnly && subsAllowed(T)) || isSubscriber(badges))) {
