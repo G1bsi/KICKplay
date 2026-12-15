@@ -119,7 +119,7 @@
       ensureItems(Math.ceil((x + W) / STEP) + 4);
     } else if (S.anim) {
       const a = S.anim, k = Math.min(1, (now - a.t0) / a.ms);
-      const e = 1 - Math.pow(1 - k, a.p || 4.2);            // плавне гальмування
+      const e = a.p === 'io' ? k * k * (3 - 2 * k) : 1 - Math.pow(1 - k, a.p || 4.2);   // плавне гальмування ('io' — м'який зсув зі щілини)
       x = a.from + (a.to - a.from) * e;
       speed = Math.abs(x - S.x) / Math.max(1, now - (S.lastT || now)) * 1000;
       if (k >= 1) { S.anim = null; a.done(); }
@@ -147,7 +147,7 @@
     }
 
     // картки: cover-flow — менші й тьмяніші до країв, легка дуга
-    const blur = Math.min(10, speed / 380);
+    const blur = S.slow ? 0 : Math.min(10, speed / 380);   // у «Дефолті» ніки мають читатися весь прокрут
     const first = Math.max(0, Math.floor((x - mid) / STEP) - 1), last = Math.min(S.items.length - 1, Math.ceil((x + mid) / STEP) + 1);
     const order = [];
     for (let i = first; i <= last; i++) order.push(i);
@@ -155,7 +155,7 @@
     for (const i of order) {
       const dx = i * STEP - x, n = Math.min(1, Math.abs(dx) / (mid + STEP));
       const isWin = S.won && i === S.win;
-      let sc = 1 - 0.22 * n * n, al = 1 - 0.75 * n * n;
+      let sc = 1 - 0.22 * n * n, al = 1 - (S.slow ? 0.45 : 0.75) * n * n;
       if (S.won) { if (isWin) sc *= 1 + 0.16 * Math.min(1, (now - S.won) / 450); else al *= 0.35; }
       if (blur > 0.6 && !isWin) c.filter = 'blur(' + blur.toFixed(1) + 'px)';
       drawCard(c, S.items[i], mid + dx * (1 - 0.06 * n), cy + 14 * n * n, sc, al, isWin, 0.5 + 0.5 * Math.sin(now / 220));
@@ -198,10 +198,11 @@
   function ensureItems(n) { while (S.items.length < n) S.items.push(S.pick()); }
 
   // ── прокрут барабана — і для «Дефолту», і для інших режимів (window.rouletteSpin) ──
+  // slow — повільний прокрут «Дефолту»: без розмиття, ніки йдуть колодою (по колу, без випадкових повторів), зупинка на межі карток.
   // opts: pool — хто крутиться у стрічці; pick() — async, повертає переможця (ролл random.org); fast; hint — підпис згори.
   // Повертає переможця (або null, якщо прокрут перервали). Переможця НЕ записує — це робить той, хто викликав.
   async function spin(opts) {
-    const fast = !!opts.fast;
+    const fast = !!opts.fast, slow = !!opts.slow && !fast;
     const overlay = document.getElementById('roulette-overlay');
     overlay.classList.add('visible', 'rl2');
     if (!ensureStage()) { overlay.classList.remove('rl2'); return opts.pick(); }   // без canvas — просто ролл
@@ -214,40 +215,56 @@
     // гальмування рахуємо від поточної швидкості, коли переможець уже відомий (без «завислого» першого кадру)
     const pool = opts.pool;
     const rnd = () => pool[Math.floor(Math.random() * pool.length)];
-    S.pick = rnd; S.items = []; S.parts = []; S.won = 0; S.anim = null; S.win = -1;
-    S.x = 8 * STEP; S.under = undefined; S.lastT = performance.now();
+    let deck = [];
+    const deal = () => {
+      if (!deck.length) {
+        deck = pool.slice();
+        for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+        const n = deck.length - 1, prev = S.items[S.items.length - 1];
+        if (n > 0 && deck[n] === prev) [deck[n], deck[0]] = [deck[0], deck[n]];   // на стику колод — не той самий нік двічі поспіль
+      }
+      return deck.pop();
+    };
+    S.slow = slow; S.pick = slow ? deal : rnd; S.items = []; S.parts = []; S.won = 0; S.anim = null; S.win = -1;
+    S.x = (slow ? Math.floor(S.w / 2 / STEP) : 8) * STEP; S.under = undefined; S.lastT = performance.now();
     ensureItems(40);
     for (const nm of new Set(S.items)) avatar(nm);
-    S.free = { v: 0, vmax: fast ? 3400 : 2700, acc: fast ? 9000 : 5200 }; S.t0spin = performance.now();
+    S.free = { v: 0, vmax: fast ? 3400 : slow ? 1500 : 2700, acc: fast ? 9000 : slow ? 2200 : 5200 }; S.t0spin = performance.now();
     whoosh(fast ? 1.3 : 2.4);
     if (!S.raf) S.raf = requestAnimationFrame(frame);
 
     const winner = await opts.pick();                              // ролл через random.org
     if (my !== token || !winner) return null;
     // невеличкий мінімум розгону, щоб навіть миттєва відповідь виглядала як прокрут
-    const minSpin = fast ? 250 : 700, waited = performance.now() - (S.t0spin || 0);
+    const minSpin = fast ? 250 : slow ? 3000 : 700, waited = performance.now() - (S.t0spin || 0);
     S.t0spin = 0;
     await new Promise(r => setTimeout(r, Math.max(0, minSpin - waited)));
     if (my !== token) return null;
 
     const P = 3, v = Math.max(400, S.free.v);                      // px/с у момент переходу на гальмування
-    const decel = fast ? 1900 : 5000;
+    const decel = fast ? 1900 : slow ? 12000 : 5000;
     const WINi = Math.round((S.x + v * decel / 1000 / P) / STEP);
     S.win = WINi; ensureItems(WINi + 6);
+    if (slow) {                                                    // міняємо місцями з ще не показаною карткою переможця, щоб ніхто не зник зі стрічки
+      const from = Math.ceil((S.x + S.w / 2) / STEP) + 1;
+      for (let j = from; j < S.items.length; j++) if (S.items[j] === winner) { S.items[j] = S.items[WINi]; break; }
+    }
     S.items[WINi] = winner; avatar(winner);
     // сусіди переможця — не він сам (щоб не здавалось, що «випав двічі»)
     for (const j of [WINi - 2, WINi - 1, WINi + 1, WINi + 2]) if (S.items[j] === winner && pool.length > 1) { let o; do { o = rnd(); } while (o === winner); S.items[j] = o; }
     for (let j = WINi - 6; j <= WINi + 6; j++) avatar(S.items[j]);
 
     // зупинка не в центрі картки, а в випадковому місці (аж до самого краю) — інтрига «чи перескочить?»
-    const edge = (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.26) * CW;
+    // slow: або ледь переповзла на переможця, або ледь не проскочила його, або стала рівно в щілині між двома картками
+    const side = Math.random() < 0.5 ? -1 : 1, gap = slow && Math.random() < 0.4;
+    const edge = side * (gap ? STEP / 2 : slow ? (0.40 + Math.random() * 0.08) * CW : (0.18 + Math.random() * 0.26) * CW);
     const target = WINi * STEP + edge, ms = Math.max(fast ? 900 : 2500, (target - S.x) * P * 1000 / v);
     S.free = null;
     await move(target, ms, P);
     if (my !== token) return null;
-    await new Promise(r => setTimeout(r, fast ? 240 : 380));
+    await new Promise(r => setTimeout(r, fast ? 240 : gap ? 900 : slow ? 650 : 380));
     if (my !== token) return null;
-    await move(WINi * STEP, fast ? 400 : 520);                     // доводка точно в центр
+    await move(WINi * STEP, fast ? 400 : slow ? 1000 : 520, slow ? 'io' : undefined);                     // доводка точно в центр
     if (my !== token) return null;
 
     S.won = performance.now(); lock(); burst(fast ? 110 : 140);
@@ -262,7 +279,7 @@
     if (!eligible.length) return alert('Все участники уже выпадали. Сбросьте розыгрыш и проведите новую регистрацию.');
     if (!ensureStageProbe()) return orig.start(fast);
     phase = 'racing';
-    const winner = await spin({ pool: state.participants, pick: async () => eligible[await rollInt(eligible.length)], fast });
+    const winner = await spin({ pool: state.participants, pick: async () => eligible[await rollInt(eligible.length)], fast, slow: true });
     if (!winner) return;
     document.getElementById('roulette-overlay-hint').innerHTML = '🎉 Победитель: <b>' + escapeHtml(winner) + '</b>';
     document.getElementById('roulette-overlay-controls').style.display = 'flex';
