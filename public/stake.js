@@ -103,6 +103,7 @@
       '<div class="sk-bank"><label>Банк<input id="sk-bank-in" type="number" min="100" step="100" inputmode="numeric"></label><i></i><span>Осталось разложить</span><b id="sk-left">0</b></div>' +
       '<div class="sk-bar"><div class="sk-tools" id="sk-tools"></div><div class="sk-ctrl" id="sk-ctrl"></div></div>' +
       '<div class="sk-info" id="sk-info"><span id="sk-info-t"></span><b id="sk-info-v"></b></div>' +
+      '<div class="sk-rules" id="sk-rules"></div>' +
       '<div class="sk-fade" id="sk-fade"></div>' +
       '<div class="sk-result" id="sk-result"><div class="sk-result-card"><div class="sk-result-k" id="sk-result-k"></div><div class="sk-result-v" id="sk-result-v"></div><div class="sk-result-s" id="sk-result-s"></div><div class="sk-result-b" id="sk-result-b"></div></div></div>';
     document.body.appendChild(o);
@@ -718,8 +719,17 @@
     const th = THEMES[name] || THEMES.main, T = R.theme; if (!T) return;
     T.curtainM.color.set(th.cur); T.halo.visible = name === 'main';
   }
+  // міні-правила бонусу — плашка зліва, поки бонус на екрані (тексти узгоджені з власником 2026-12-15, не міняти без нього)
+  const RULES = {
+    tower: ['На каждом этаже 3 двери, за одной бомба.', 'Прошёл этаж: множитель растёт: x3 → x4 → x6 → x9 → x14 → x20.', 'Забрать можно после любого этажа.'],
+    dice:  ['Один бросок двух кубиков. Множитель равен большему из них.', 'Дубль удваивает: 2–2 = x4, 5–5 = x10, а 6–6 = максималка (x15).', 'Выпала хоть одна единица: ставка сгорает.'],
+    cards: ['Угадай, следующая карта выше или ниже. Равная засчитывается.', 'Чем рискованнее выбор, тем больше множитель, и они перемножаются, максимум x10.', 'Забрать можно после любой угаданной карты. Ошибка сжигает ставку.'],
+  };
   function setStage(name) {
     if (!R) return;
+    const rl = RULES[name], re = $('sk-rules');
+    re.innerHTML = rl ? '<b>' + esc(F[name].name) + '</b>' + rl.map(t => '<p>' + esc(t) + '</p>').join('') : '';
+    re.classList.toggle('show', !!rl);
     R.stage = name; R.main.visible = name === 'main'; applyTheme(name);
     R.tower.g.visible = name === 'tower'; R.dice.g.visible = name === 'dice'; R.cards.g.visible = name === 'cards';
     R.table.visible = name === 'cards';
