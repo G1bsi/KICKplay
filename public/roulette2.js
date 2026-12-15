@@ -119,7 +119,7 @@
       ensureItems(Math.ceil((x + W) / STEP) + 4);
     } else if (S.anim) {
       const a = S.anim, k = Math.min(1, (now - a.t0) / a.ms);
-      const e = a.p === 'io' ? k * k * (3 - 2 * k) : 1 - Math.pow(1 - k, a.p || 4.2);   // плавне гальмування ('io' — м'який зсув зі щілини)
+      const e = a.p === 'io' ? k * k * (3 - 2 * k) : 1 - Math.pow(1 - k, a.p || 4.2);   // плавне гальмування ('io' — м'яка доводка в центр)
       x = a.from + (a.to - a.from) * e;
       speed = Math.abs(x - S.x) / Math.max(1, now - (S.lastT || now)) * 1000;
       if (k >= 1) { S.anim = null; a.done(); }
@@ -198,7 +198,7 @@
   function ensureItems(n) { while (S.items.length < n) S.items.push(S.pick()); }
 
   // ── прокрут барабана — і для «Дефолту», і для інших режимів (window.rouletteSpin) ──
-  // slow — повільний прокрут «Дефолту»: без розмиття, ніки йдуть колодою (по колу, без випадкових повторів), зупинка на межі карток.
+  // slow — повільний прокрут «Дефолту»: без розмиття, ніки йдуть колодою (по колу, без випадкових повторів), зупинка біля краю картки.
   // opts: pool — хто крутиться у стрічці; pick() — async, повертає переможця (ролл random.org); fast; hint — підпис згори.
   // Повертає переможця (або null, якщо прокрут перервали). Переможця НЕ записує — це робить той, хто викликав.
   async function spin(opts) {
@@ -255,14 +255,14 @@
     for (let j = WINi - 6; j <= WINi + 6; j++) avatar(S.items[j]);
 
     // зупинка не в центрі картки, а в випадковому місці (аж до самого краю) — інтрига «чи перескочить?»
-    // slow: або ледь переповзла на переможця, або ледь не проскочила його, або стала рівно в щілині між двома картками
-    const side = Math.random() < 0.5 ? -1 : 1, gap = slow && Math.random() < 0.4;
-    const edge = side * (gap ? STEP / 2 : slow ? (0.40 + Math.random() * 0.08) * CW : (0.18 + Math.random() * 0.26) * CW);
+    // slow: або ледь переповзла на переможця, або ледь не проскочила його; стрілка завжди на картці, не в щілині між ніками
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const edge = side * (slow ? 0.32 + Math.random() * 0.10 : 0.18 + Math.random() * 0.26) * CW;
     const target = WINi * STEP + edge, ms = Math.max(fast ? 900 : 2500, (target - S.x) * P * 1000 / v);
     S.free = null;
     await move(target, ms, P);
     if (my !== token) return null;
-    await new Promise(r => setTimeout(r, fast ? 240 : gap ? 900 : slow ? 650 : 380));
+    await new Promise(r => setTimeout(r, fast ? 240 : slow ? 650 : 380));
     if (my !== token) return null;
     await move(WINi * STEP, fast ? 400 : slow ? 1000 : 520, slow ? 'io' : undefined);                     // доводка точно в центр
     if (my !== token) return null;
