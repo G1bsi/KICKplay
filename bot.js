@@ -10,6 +10,7 @@ import { createRunRelay } from './ws-run.js';
 import { createGuessBook, normCmd } from './guesses.js';
 import { createYouTubeChat } from './yt-chat.js';
 import { createTwitchChat, normTwitchChannel } from './twitch-chat.js';
+import { createKickApi } from './kick-api.js';
 const MP_ENABLED = process.env.MP !== '0';   // мультиплеєр фіналу Батл Рояля (фіналісти грають самі); MP=0 — вимкнути
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -509,16 +510,19 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Повідомлення чату від офіційного API Kick (kick-api.js): без пароля, але з перевіркою підпису Kick
+  if (req.url.split('?')[0] === '/kick/webhook') { kickApi.handle(req, res); return; }
+
   // Публічна перевірка живості — без пароля, щоб її міг смикати пінгер
   // (і щоб із телефона було видно, чи бот узагалі слухає чат)
   if (req.url === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
-      ok: TENANTS.every(T => T.kick.subscribed),
+      ok: TENANTS.every(kickOk),
       uptimeSec: Math.round(process.uptime()),
       random: rngStat,   // чи доходить до random.org (інакше розіграші йдуть на crypto)
       streamers: TENANTS.map(T => ({
-        channel: T.channel || null, ok: T.kick.subscribed, state: T.kick.state, chatroom: T.chatroomId, msgs: T.kick.msgs,
+        channel: T.channel || null, ok: kickOk(T), socket: T.kick.subscribed, api: kickApi.status(T.channel), state: T.kick.state, chatroom: T.chatroomId, msgs: T.kick.msgs,
         lastMsgAgo: T.kick.lastMsgAt ? Math.round((Date.now() - T.kick.lastMsgAt) / 1000) : null,
         reconnects: T.kick.reconnects, error: T.kick.lastError || null, accepting: T.accepting, players: T.players.length,
         // YouTube (мультистрім): стан пошуку ефіру — без ключів; page — що YouTube віддав серверу на сторінці /live
@@ -547,7 +551,7 @@ const server = http.createServer((req, res) => {
     const guesses = GT.guesses.list({ cmd, since, until });
     res.writeHead(200, head);
     // now — годинник бота: модерка бере з нього since/until, щоб не залежати від годинника ПК
-    res.end(JSON.stringify({ ok: true, now: Date.now(), live: GT.kick.subscribed, cmd, count: guesses.length, guesses }));
+    res.end(JSON.stringify({ ok: true, now: Date.now(), live: kickOk(GT), cmd, count: guesses.length, guesses }));
     return;
   }
 
@@ -661,7 +665,8 @@ const server = http.createServer((req, res) => {
       blacklist: T.blacklist, blacklistRev: T.blacklistRev || 0,
       // звʼязок із чатом Kick — щоб «бот не реєструє» було видно одразу в панелі
       kick: {
-        ok: T.kick.subscribed,
+        ok: kickOk(T),
+        api: kickApi.status(T.channel).state, apiError: kickApi.status(T.channel).error,
         state: T.kick.state,
         chatroom: T.chatroomId,
         channel: T.channel || null,
@@ -1388,9 +1393,10 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
   // а глядачі в чаті — «!призи» (і навпаки), і реєстрація мовчки не працювала
   // слово не задане — бере участь будь-яке повідомлення (крім самого стрімера і чат-ботів)
   const unameL = username.toLowerCase();
+  const isOwner = unameL.replace(/_/g, '-') === String(T.channel || '').replace(/_/g, '-');   // нік stas_refund — канал kick.com/stas-refund
   // оголошення «призы — пишите в чат» від бота чи самого стрімера — не реєстрація (стрімер може зайти, написавши рівно слово)
   const onlyCmd = lower.trim().replace(/^!+/, '') === T.joinCmd.replace(/^!+/, '');
-  const cmdMatch = !CHAT_BOTS.has(unameL) && (unameL !== T.channel || (!!T.joinCmd && onlyCmd)) && (!T.joinCmd || joinCmdMatch(lower, T.joinCmd));
+  const cmdMatch = !CHAT_BOTS.has(unameL) && (!isOwner || (!!T.joinCmd && onlyCmd)) && (!T.joinCmd || joinCmdMatch(lower, T.joinCmd));
   // реєстрація — лише з чату платформи, обраної в панелі (KICK / TWITCH); YouTube (мультистрім) — завжди, як і було
   const platOk = platform === 'youtube' || platform === (T.platform || 'kick');
   if (T.accepting && cmdMatch && platOk && !noJoin && (!(T.subsOnly && subsAllowed(T)) || isSubscriber(badges))) {
@@ -1454,13 +1460,39 @@ function startTwitch(T) {
   });
 }
 
+// ── офіційний API Kick — основний шлях чату; сокет нижче — запасний ──
+const kickApi = createKickApi({
+  clientId: (process.env.KICK_CLIENT_ID || '').trim(), clientSecret: (process.env.KICK_CLIENT_SECRET || '').trim(),
+  channels: TENANTS.map(t => t.channel),
+  ...(process.env.KICK_API_URL ? { api: process.env.KICK_API_URL } : {}), ...(process.env.KICK_ID_URL ? { idUrl: process.env.KICK_ID_URL } : {}),   // для тестів
+  onMessage: (channel, m) => { const T = TENANTS.find(t => t.channel === channel); if (T) kickMessage(T, 'api', m); },
+});
+function kickOk(T) { return T.kick.subscribed || kickApi.status(T.channel).state === 'ok'; }
+// Одне повідомлення може прийти обома шляхами — обробляємо раз: за id, а якщо id різні — за ніком і текстом з ІНШОГО шляху
+// (двічі написане людиною те саме йде одним шляхом і рахується двічі, як і має бути)
+function kickMessage(T, src, m) {
+  const now = Date.now(), key = m.username.toLowerCase() + '\n' + m.content;
+  const seen = T.kickSeen = (T.kickSeen || []).filter(x => now - x.at < 30000);
+  if (m.id && seen.some(x => x.id === m.id)) return;
+  const twin = seen.find(x => x.src !== src && x.key === key && !x.paired);
+  if (twin) { twin.paired = true; return; }
+  seen.push({ id: m.id, src, key, at: now });
+  T.kick.msgs++; T.kick.lastMsgAt = now;
+  handleChat(T, { username: m.username, content: m.content, color: m.color, badges: m.badges });
+}
+// наступна спроба сокета: поки чат іде через API, не стукаємо до Kick щосекунди
+function retryConnect(T, ms) {
+  clearTimeout(T.kick.retryT);
+  T.kick.retryT = setTimeout(() => connect(T), kickApi.status(T.channel).state === 'ok' ? Math.max(ms, 5 * 60000) : ms);
+}
+
 async function connect(T) {
   if (T.kick.connecting) return;
   if (!T.chatroomId) {
     // чат каналу ще не знайдено (Kick не відповів) — шукаємо знову, а не слухаємо чужий
     kickState(T, 'no-chatroom');
     await resolveChatroom(T).catch(() => {});
-    if (!T.chatroomId) { setTimeout(() => connect(T), 20000); return; }
+    if (!T.chatroomId) { retryConnect(T, 20000); return; }
   }          // уже підключаємось (сторож і reconnect не мають запускати другий паралельно)
   T.kick.connecting = true;
   kickState(T, 'connecting');
@@ -1472,7 +1504,7 @@ async function connect(T) {
     T.kick.lastError = 'токен: ' + e.message;
     console.error(`[WS ${T.id}] Не вдалось отримати токен Kick: ` + e.message + ' — повтор через 10с');
     T.kick.connecting = false;
-    setTimeout(() => connect(T), 10000);
+    retryConnect(T, 10000);
     return;
   }
   // рукостискання теж обмежене: «завислий» сокет без open/close інакше тримав стрімера без чату
@@ -1551,9 +1583,7 @@ async function connect(T) {
     const badges = data?.sender?.identity?.badges || [];
     
       if (!username || !content) continue;
-    T.kick.msgs++; T.kick.lastMsgAt = Date.now();
-
-    handleChat(T, { username, content, color, badges });
+    kickMessage(T, 'ws', { id: data.id, username, content, color, badges });
     }
   });
 
@@ -1567,7 +1597,7 @@ async function connect(T) {
     kickState(T, 'closed'); T.kick.subscribed = false; T.kick.reconnects++;
     const why = code ? (' код ' + code + (reason ? ' ' + String(reason).slice(0, 120) : '')) : '';
     console.log('[WS] Соединение закрыто' + why + ', переподключение через 5с...');
-    setTimeout(() => connect(T), 5000);
+    retryConnect(T, 5000);
   });
 }
 
@@ -1617,7 +1647,7 @@ setInterval(() => {
   for (const T of TENANTS) {
     if (T.kick.subscribed) continue;
     const idle = Date.now() - (T.kick.stateAt || T.kick.since || 0);
-    if (idle < 90000) continue;
+    if (idle < (kickApi.status(T.channel).state === 'ok' ? 11 * 60000 : 90000)) continue;
     console.log(`[WS ${T.id}] ${Math.round(idle / 1000)}с без чату (стан ${T.kick.state}) — сторож перепідключає`);
     T.kick.lastError = (T.kick.lastError ? T.kick.lastError + '; ' : '') + 'сторож: перепідключення';
     T.kick.connecting = false;
@@ -1642,7 +1672,7 @@ setInterval(() => {
   for (const T of TENANTS) {
     if (!T.accepting) continue;
     const quiet = T.kick.lastMsgAt ? Math.round((Date.now() - T.kick.lastMsgAt) / 1000) : null;
-    if (!T.kick.subscribed) console.log(`[ДІАГ ${T.id}] Немає підписки на чат Kick (стан: ` + T.kick.state + ', помилка: ' + (T.kick.lastError || 'нема') + ')');
+    if (!kickOk(T)) console.log(`[ДІАГ ${T.id}] Немає підписки на чат Kick (стан: ` + T.kick.state + ', помилка: ' + (T.kick.lastError || 'нема') + ')');
     else if (quiet === null) console.log(`[ДІАГ ${T.id}] Підписка на chatroom ` + T.chatroomId + ' є, але жодного повідомлення ще не прийшло — перевір, чи це твій чат');
     else if (quiet > 300) console.log(`[ДІАГ ${T.id}] Останнє повідомлення чату ` + quiet + 'с тому (chatroom ' + T.chatroomId + ')');
   }

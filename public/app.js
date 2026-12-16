@@ -2869,8 +2869,10 @@ function renderBotStatus(state) {
   if (!k) { kickOk = !!state.accepting; set('conn-kick', kickOk ? 'open' : 'closed', kickOk ? 'подключён' : 'нет данных'); }   // старий бот без діагностики
   else {
     kickOk = k.ok;
-    set('conn-kick', k.ok ? 'open' : 'closed',
-      !k.ok ? 'нет связи (' + k.state + ')' + (k.error ? ': ' + k.error : '')
+    set('conn-kick', k.ok ? 'open' : k.api === 'wait' ? 'warn' : 'closed',
+      !k.ok && k.api === 'wait' ? 'подписка на чат есть, жду первое сообщение'
+      : !k.ok && k.apiError ? 'нет связи · API Kick: ' + k.apiError
+      : !k.ok ? 'нет связи (' + k.state + ')' + (k.error ? ': ' + k.error : '')
       : k.lastMsgAgo === null ? 'подключён к чату ' + k.chatroom + ', сообщений ещё не было'
       : 'подключён · сообщений ' + k.msgs + ' · последнее ' + k.lastMsgAgo + 'с назад');
   }
