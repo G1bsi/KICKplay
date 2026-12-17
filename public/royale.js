@@ -720,6 +720,7 @@ function rlUnhover() {
 
 // ── Стан гри ─────────────────────────────────────────────────
 function rlResetState() {
+  if (typeof kpReplyHide === 'function') kpReplyHide();   // нова гра — плашка минулого переможця вже ні до чого
   rlPlayers = {}; rlZone = null; rlJoinLocked = false; rlPhase = 'playing';
   rlPendingFight = null; rlWinner = null; rlNextNum = 1; rlDeathSeq = 0;
   rlTestMode = false; rlBotsStop();
@@ -1200,6 +1201,7 @@ function royLaunchFight() {
   if (!window.RSO || typeof window.RSO.start !== 'function') { rlStatus('Модуль финала не загружен'); return; }
   rlPendingFight = finalists;
   rlPhase = 'shootout';
+  if (typeof kpReplyHide === 'function') kpReplyHide();
   rlSyncControls();
   roySaveState(true);
   rlStatus('ФИНАЛ: ' + finalists.length + ' бойцов');

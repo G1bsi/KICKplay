@@ -679,7 +679,7 @@ function step(dt, rdt) {
   else if (G.phase === 'outro') outro(dt);
   // зона
   if (G.zone) {
-    const Z = G.zone; if (Z.anim) { Z.anim.t += dt; const k = clamp(Z.anim.t / Z.anim.d, 0, 1), e = k * k * (3 - 2 * k); Z.r = Z.anim.r0 + (Z.anim.r1 - Z.anim.r0) * e; Z.x = Z.anim.x0 + (Z.anim.x1 - Z.anim.x0) * e; Z.z = Z.anim.z0 + (Z.anim.z1 - Z.anim.z0) * e; if (k >= 1) Z.anim = null; }
+    const Z = G.zone; if (Z.anim) { Z.anim.t += dt; const k = clamp(Z.anim.t / Z.anim.d, 0, 1), e = k; Z.r = Z.anim.r0 + (Z.anim.r1 - Z.anim.r0) * e; Z.x = Z.anim.x0 + (Z.anim.x1 - Z.anim.x0) * e; Z.z = Z.anim.z0 + (Z.anim.z1 - Z.anim.z0) * e; if (k >= 1) Z.anim = null; }
     BR3.ZU.uZone.value.set(Z.x, Z.z, Z.r, 1); W.wall.visible = true; W.wall.position.set(Z.x, -1, Z.z); W.wall.scale.set(Z.r, 22, Z.r);
   } else { BR3.ZU.uZone.value.w = 0; W.wall.visible = false; }
   BR3.ZU.uRed.value.w = 0; BR3.ZU.uZoneSq.value = 0; BR3.ZU.uGrid.value = 0;   // у фіналі зона кругла, без сітки лобі (лобі поверне своє)
@@ -782,7 +782,7 @@ function countdown(dt) {
     G.countN--; G.countT = 0.85;
     const el = $('so-countdown');
     if (G.countN > 0) { el.textContent = G.countN; BR3.snd('br-beep', 0.7); }
-    else { el.textContent = 'БОЙ!'; BR3.snd('br-go', 0.8); G.phase = 'fight'; G.fightT = 0; G.zoneNext = 14; setTimeout(() => { if ($('so-countdown').textContent === 'БОЙ!') $('so-countdown').textContent = ''; }, 900); }
+    else { el.textContent = 'БОЙ!'; BR3.snd('br-go', 0.8); G.phase = 'fight'; G.fightT = 0; G.zoneNext = G.zoneSpan = WIDE ? 6 : 10; setTimeout(() => { if ($('so-countdown').textContent === 'БОЙ!') $('so-countdown').textContent = ''; }, 900); }
     el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   }
 }
@@ -812,7 +812,7 @@ function fight(dt) {
     if (alive().length <= 1) break;
     if (Math.hypot(f.x - G.zone.x, f.z - G.zone.z) > G.zone.r) {
       f.zoneAcc = (f.zoneAcc || 0) + dt;
-      if (f.zoneAcc > 0.5) { damage(f, (WIDE ? 1 + G.zoneStage * 1.4 : 4 + G.zoneStage * 1.5) * f.zoneAcc, null, 'zone', null); /* на широкому полі перші кола б'ють слабко: бігти далеко */ f.zoneAcc = 0; }
+      if (f.zoneAcc > 0.5) { damage(f, (WIDE ? 2 + G.zoneStage * 1.6 : 4 + G.zoneStage * 1.5) * f.zoneAcc, null, 'zone', null); /* на широкому полі перші кола б'ють слабше: бігти далеко */ f.zoneAcc = 0; }
     }
   }
   if (WIDE && RV.L) { const L = G.cam.look; if (Math.hypot(L.x - (G.sunX == null ? 1e9 : G.sunX), L.z - (G.sunZ == null ? 1e9 : G.sunZ)) > 14) { G.sunX = L.x; G.sunZ = L.z; BR3.focusSun(RV.L.sun, L.x, L.z, 48); } }   // тіні — там, куди дивиться камера
@@ -825,11 +825,22 @@ function fight(dt) {
 // зона йде за кількістю живих: якого кола досить на n бійців і скільки чекати між стисканнями —
 // щоб не було «лишилось двоє, а зона ще величезна»
 function zoneWant(n) { return (WIDE ? 18 : 13) * Math.sqrt(Math.max(2, n) / 2); }
-function zonePause(n) { return n <= 3 ? 4 : n <= 6 ? 6 : 9; }
+function zonePause(n) { return WIDE ? 2.5 : n <= 3 ? 4 : 5; }
+// широке поле: край іде до центру весь час і з рівною швидкістю (м/с), чекати, поки хтось загине, йому не треба;
+// боєць швидший (гравець 5–7.3, бот 5.8), тож від краю можна втекти — але стояти осторонь не вийде
+function zoneSpeed(n) { return WIDE ? (n <= 3 ? 7 : n <= 6 ? 5.5 : 4.5) : 3.6; }
+function zoneGo(P, n) {
+  const Z = G.zone, { r1, x1, z1 } = P;
+  let need = 0; for (const f of alive()) need = Math.max(need, Math.hypot(f.x - x1, f.z - z1) - r1);   // найдальшому має вистачити часу добігти
+  const dur = Math.max(WIDE ? 4 : 6, (Z.r - r1 + Math.hypot(x1 - Z.x, z1 - Z.z)) / zoneSpeed(n), need / 4.5 + 1);
+  Z.anim = { t: 0, d: dur, r0: Z.r, r1, x0: Z.x, z0: Z.z, x1, z1 };
+  const p = zonePause(n); G.zoneNext = G.fightT + dur + p; G.zoneSpan = p;
+}
 function zonePlan() {
   const stage = G.zoneStage; let Z = G.zone;
   if (!Z) {
-    Z = WIDE ? { x: CX, z: CZ, r: AR * 1.42 + 5 } :   // перше коло накриває весь квадрат зони лобі — на старті ніхто не за межею
+    let far = 0; if (WIDE) for (const f of alive()) far = Math.max(far, Math.hypot(f.x - CX, f.z - CZ));
+    Z = WIDE ? { x: CX, z: CZ, r: Math.min(AR * 1.42, far) + 5 } :   // перше коло — по крайньому бійцю: одразу підганяє, а не повзе порожнім морем
       { x: CX + (rnd() - 0.5) * 5, z: CZ + (rnd() - 0.5) * 5, r: AR + 5 };
     if (!WIDE) { const c = nearFree(Z.x, Z.z); Z.x = c.x; Z.z = c.z; }
   }
@@ -854,23 +865,19 @@ function zonePlan() {
 function zoneTick(dt) {
   if (G.zoneNext > 1e8) return;   // «прогулянка»: зони немає
   const n = alive().length;
-  if (G.zoneN != null && n < G.zoneN && n > 1) {   // когось вибили: якщо зона тепер завелика — не чекаємо й не дотискаємо стару, а беремо менше коло
-    const A = G.zone && G.zone.anim, big = zoneWant(n) * 1.5;
-    if (A && A.r1 > big && A.d - A.t > 4) { G.zone.anim = null; G.plan = null; G.zoneStage = Math.max(1, G.zoneStage - 1); G.zoneNext = G.fightT + 2; G.zoneSpan = 2; }
-    else if (!A) { if (G.plan && G.plan.r1 > big) G.plan = null; const p = zonePause(n); if (G.zoneNext - G.fightT > p) { G.zoneNext = G.fightT + p; G.zoneSpan = p; } }
+  if (G.zoneN != null && n < G.zoneN && n > 1) {   // когось вибили: коло, що вже йде, плавно прискорюється й цілить у менше — без зупинок і стрибків
+    const Z = G.zone, A = Z && Z.anim, big = zoneWant(n) * 1.5;
+    if (A) {
+      if (A.r1 > big && Z.r > A.r1 + 2) zoneGo(zonePlan(), n);
+      else if (zoneSpeed(n) > zoneSpeed(G.zoneN)) zoneGo(A, n);
+    } else { if (G.plan && G.plan.r1 > big) G.plan = null; const p = zonePause(n); if (Z && G.zoneNext - G.fightT > p) { G.zoneNext = G.fightT + p; G.zoneSpan = p; } }
   }
   G.zoneN = n;
   if (!G.plan && !(G.zone && G.zone.anim)) G.plan = zonePlan();
   if (G.fightT < G.zoneNext) return;
   const P = G.plan || zonePlan(); G.plan = null; G.zoneStage++;
-  if (!G.zone) G.zone = P.Z0;
-  const Z = G.zone, r1 = P.r1, x1 = P.x1, z1 = P.z1;
-  // велика зона стискається довше: край рухається ~2.4 м/с (боєць біжить 3.6–5.8) — від нього можна втекти пішки
-  // але не довше, ніж треба живим: рахуємо, скільки найдальшому бігти до нового кола (хто біжить туди прямо, того край не наздожене)
-  let need = 0; for (const f of alive()) need = Math.max(need, Math.hypot(f.x - x1, f.z - z1) - r1);
-  const dur = Math.max(6, Math.min((Z.r - r1 + Math.hypot(x1 - Z.x, z1 - Z.z)) / (WIDE ? 2.4 : 3.6), need / 3.2 + 3));
-  Z.anim = { t: 0, d: dur, r0: Z.r, r1, x0: Z.x, z0: Z.z, x1, z1 };
-  const p = zonePause(n); G.zoneNext = G.fightT + dur + p; G.zoneSpan = p;
+  if (!G.zone) { G.zone = P.Z0; for (const f of alive()) G.zone.r = Math.max(G.zone.r, Math.min(AR * 1.42 + 5, Math.hypot(f.x - G.zone.x, f.z - G.zone.z) + 3)); }
+  zoneGo(P, n);
   BR3.snd('br-zone', 0.55);
 }
 // ── карта вгорі праворуч: північ угорі, рельєф і будівлі, поточна зона (фіолетова), наступна (біла пунктиром), ти — стрілка.

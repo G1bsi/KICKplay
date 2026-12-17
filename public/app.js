@@ -2628,11 +2628,20 @@ function updateWinnerLogViews(w) {
     const card = document.getElementById('sf-win-msg'); if (card) { card.innerHTML = html; const l2 = card.querySelector('.kp-reply-log'); if (l2) l2.scrollTop = l2.scrollHeight; }
   }
 }
+// почалась наступна гра — плашка минулого переможця зникає й сама вже не відкриється (його повідомлення далі пишуться в список переможців)
+function kpReplyHide() { const el = document.getElementById('kp-reply'); if (el) { el.classList.remove('on'); el._off = true; } }
+// час на відповідь вийшов — «ждём…» більше не висить
+function kpReplyTimeout(name) {
+  const el = document.getElementById('kp-reply'); if (!el || el.querySelector('.kp-reply-n').textContent.toLowerCase() !== String(name).toLowerCase()) return;
+  const html = '<div class="kp-reply-wait">не ответил вовремя</div>';
+  for (const b of [el.querySelector('.kp-reply-body'), document.getElementById('sf-win-msg')]) if (b && b.querySelector('.kp-reply-wait')) b.innerHTML = html;
+}
 function kpReplyShow(name, message) {
   let el = document.getElementById('kp-reply');
+  if (message == null) { if (el) el._off = false; } else if (el && el._off) return;
   if (!el) {
     el = document.createElement('div'); el.id = 'kp-reply';
-    el.innerHTML = '<div class="kp-reply-top"><span class="kp-reply-k">ПОБЕДИТЕЛЬ</span><b class="kp-reply-n"></b><button type="button" class="kp-reply-x" title="Закрыть">✕</button></div><div class="kp-winfo kp-winfo-sm"></div><div class="kp-reply-body"></div>';
+    el.innerHTML = '<div class="kp-reply-top"><span class="kp-reply-k">ПОБЕДИТЕЛЬ</span><b class="kp-reply-n"></b><button type="button" class="kp-reply-x" title="Закрыть" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="kp-winfo kp-winfo-sm"></div><div class="kp-reply-body"></div>';
     el.querySelector('.kp-reply-x').onclick = () => el.classList.remove('on');
     document.body.appendChild(el);
   }
@@ -2808,6 +2817,7 @@ async function pollCheckState() {
       if (remaining <= 0) {
         w.status = 'bad';
         changed = true;
+        kpReplyTimeout(w.name);
       } else {
         anyPending = true;
         const el = document.querySelector('.w-status.pending[data-name="' + escapeAttr(w.name) + '"]');

@@ -612,7 +612,9 @@ body:has(#so-winner.show) #kp-reply.on { display: none; }   /* картка че
 #kp-reply .kp-reply-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 #kp-reply .kp-reply-k { font: 800 10px/1 var(--font-ui); letter-spacing: 2px; color: var(--text-faint); }
 #kp-reply .kp-reply-n { flex: 1; font: 800 16px/1.1 var(--font-ui); color: #ffd25a; user-select: text; -webkit-user-select: text; }
-#kp-reply .kp-reply-x { width: 26px; height: 26px; border-radius: 8px; border: 0; background: rgba(255,255,255,.08); color: var(--text-muted); font-size: 12px; }
+#kp-reply .kp-reply-x { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 8px; border: 0; background: rgba(255,255,255,.08); color: var(--text-muted); }
+#kp-reply .kp-reply-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+#kp-reply .kp-reply-x:hover { background: rgba(255,255,255,.16); color: #fff; }
 #kp-reply .kp-reply-msg { font: 700 20px/1.3 var(--font-ui); color: #fff; word-break: break-word; user-select: text; -webkit-user-select: text; cursor: text; }
 #kp-reply .kp-reply-msg img { height: 1.3em; vertical-align: -0.25em; }
 #kp-reply .kp-reply-wait { font: 600 13px/1.2 var(--font-ui); color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
