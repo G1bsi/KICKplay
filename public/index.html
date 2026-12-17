@@ -89,7 +89,7 @@
         <input type="text" id="tw-channel" placeholder="твой канал" autocomplete="off" spellcheck="false" aria-label="Канал на Twitch" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" onchange="kpSetTwitch(this.value)">
         <i class="reg-tw-dot" id="tw-dot"></i>
       </div>
-      <label class="reg-subs" id="reg-subs-row" style="display:none" title="В розыгрыш попадут только те, у кого в чате Kick значок подписчика">
+      <label class="reg-subs" id="reg-subs-row" style="display:none" title="Из чата Kick в розыгрыш попадут только те, у кого есть значок подписчика. На зрителей YouTube это не действует">
         <input type="checkbox" id="reg-subs" onchange="setSubsOnly(this.checked)"><span class="reg-sw"></span><span>Только платные подписчики</span>
       </label>
       <div class="field" style="display:none;"><input type="number" id="winners-count" value="1" min="1" max="200"></div>

@@ -72,7 +72,7 @@ function parseStreamers() {
 var YT_DEFAULTS = Object.fromEntries((process.env.YOUTUBE_CHANNELS ?? 'zloyn=@ZLOYnMoney').split(/[,;\s]+/).filter(x => x.includes('='))
   .map(x => { const [k, v] = x.split('='); return [k.trim().toLowerCase().replace(/^@/, ''), v.trim()]; }));
 // «Только подписчики» (повзунок у панелі, T.subsOnly): у розіграш реєструються лише ті, у кого в чаті Kick значок
-// subscriber / founder. Подарована підписка дає той самий значок — чат Kick їх не розрізняє.
+// subscriber / founder. Глядачів YouTube (мультистрім) це не обмежує. Подарована підписка дає той самий значок — чат Kick їх не розрізняє.
 // Повзунок є лише в каналів зі списку SUBS_CHANNELS (за замовчуванням zloyn; інший список — змінною на Render, як WHEEL_CHANNELS).
 const SUBS_CHANNELS = (process.env.SUBS_CHANNELS ?? 'zloyn').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 const subsAllowed = T => SUBS_CHANNELS.includes(String(T.channel || '').toLowerCase());
@@ -1399,7 +1399,9 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
   const cmdMatch = !CHAT_BOTS.has(unameL) && (!isOwner || (!!T.joinCmd && onlyCmd)) && (!T.joinCmd || joinCmdMatch(lower, T.joinCmd));
   // реєстрація — лише з чату платформи, обраної в панелі (KICK / TWITCH); YouTube (мультистрім) — завжди, як і було
   const platOk = platform === 'youtube' || platform === (T.platform || 'kick');
-  if (T.accepting && cmdMatch && platOk && !noJoin && (!(T.subsOnly && subsAllowed(T)) || isSubscriber(badges))) {
+  // «Только подписчики» не стосується YouTube: платної підписки Kick там бути не може, тож звідти беруть участь усі (поки YouTube увімкнено)
+  const subOk = platform === 'youtube' || !(T.subsOnly && subsAllowed(T)) || isSubscriber(badges);
+  if (T.accepting && cmdMatch && platOk && !noJoin && subOk) {
     if (!T.players.includes(username)) {
     T.players.push(username);
     // аватар: з YouTube приходить готовий (шукати ник на Kick не можна — там може бути інша людина), для Kick — як було
@@ -1414,7 +1416,7 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
 }
 
 // Мультистрім: чат YouTube (yt-chat.js). Канал — поле "youtube" у STREAMERS, ключ — YOUTUBE_API_KEY (кілька — через кому).
-// Ніки з YouTube у панелі мають значок YouTube; «Только подписчики» для них — спонсори каналу (платне членство).
+// Ніки з YouTube у панелі мають значок YouTube; «Только подписчики» на них не діє — беруть участь усі.
 const YT_KEYS = (process.env.YOUTUBE_API_KEY || '').split(/[,;\s]+/).filter(Boolean);
 const YT_BADGE = { type: 'youtube', text: 'YouTube', src: '/assets/img/yt-badge.svg' };
 function startYouTube(T) {
