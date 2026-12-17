@@ -51,6 +51,7 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
     for (const b of r.bound.values()) if (b.ws && b.ws.readyState === 1) { try { b.ws.send(raw); } catch { /* ок */ } }
   }
   function boundList(r) { return [...r.bound.values()].map(b => b.nick); }
+  function phones(r) { return [...r.bound.values()].filter(b => b.ws && b.ws._touch).map(b => b.nick); }   // хто грає з телефону
   function newCode(r) {
     for (let i = 0; i < 200; i++) {
       const c = String(crypto.randomInt(0, 10000)).padStart(4, '0');
@@ -75,7 +76,7 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
     for (const [c, p] of r.pending) if (!p.ws || p.ws._k !== key) { r.pending.delete(c); if (p.ws) stale(p.ws); }
     let kicked = false;
     for (const [nk, b] of r.bound) if (!b.ws || b.ws._k !== key) { r.bound.delete(nk); kicked = true; if (b.ws) stale(b.ws); }
-    if (kicked) toHosts(r, { t: 'left', nick: '', list: boundList(r) });
+    if (kicked) toHosts(r, { t: 'left', nick: '', list: boundList(r), ph: phones(r) });
   }
 
   function bindPlayer(r, ws, nick, token) {
@@ -91,7 +92,7 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
     send(ws, { t: 'bound', nick: String(nick), token });
     if (r.lastRoster) send(ws, r.lastRoster);
     if (r.lastMap) send(ws, r.lastMap);
-    toHosts(r, { t: 'joined', nick: String(nick), list: boundList(r) });
+    toHosts(r, { t: 'joined', nick: String(nick), list: boundList(r), ph: phones(r) });
   }
 
   /* Повідомлення з чату Kick від nick у кімнаті roomId: якщо містить код, який чекає, і nick — фіналіст,
@@ -129,10 +130,10 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
           const id = hostRoom(req);
           if (!id) { try { ws.close(4003, 'unauthorized'); } catch { /* ок */ } return; }
           const r = room(id); ws._role = 'host'; ws._room = r; r.hosts.add(ws);
-          send(ws, { t: 'hosted', room: r.id, list: boundList(r) });
+          send(ws, { t: 'hosted', room: r.id, list: boundList(r), ph: phones(r) });
           return;
         }
-        const r = room(playerRoom(req)); ws._role = 'player'; ws._room = r; ws._k = keyOf(req);
+        const r = room(playerRoom(req)); ws._role = 'player'; ws._room = r; ws._k = keyOf(req); ws._touch = !!m.tch;
         if (r.key && ws._k !== r.key && ws._k !== 'cur') { stale(ws); return; }   // посилання від іншого (минулого) фіналу
         if (typeof m.token === 'string' && r.tokens.has(m.token) && isFinalist(r, r.tokens.get(m.token))) {
           bindPlayer(r, ws, r.tokens.get(m.token), m.token);   // повторний вхід без коду
@@ -175,10 +176,10 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
         // постріли гравця: до 8 останніх [номер, ціль (індекс бійця або −1), частина тіла (1 голова, 2 тулуб, 3 ноги; 0 — повз), кут, нахил] —
         // куди влучила куля, рахує сторінка гравця (що на екрані, те й рахується), а стрімер перевіряє й знімає здоров'я
         const sh = Array.isArray(m.sh) ? m.sh.slice(-8).filter(s => Array.isArray(s) && Number.isInteger(s[0]))
-          .map(s => [s[0], Number.isInteger(s[1]) && s[1] >= 0 && s[1] < 2048 ? s[1] : -1, Number.isInteger(s[2]) && s[2] >= 0 && s[2] <= 3 ? s[2] : 0, num(s[3]), Math.max(-1.5, Math.min(1.5, num(s[4])))]) : [];
+          .map(s => [s[0], Number.isInteger(s[1]) && s[1] >= 0 && s[1] < 2048 ? s[1] : -1, Number.isInteger(s[2]) && s[2] >= 0 && s[2] <= 3 ? s[2] : 0, num(s[3]), Math.max(-1.5, Math.min(1.5, num(s[4]))), Number.isInteger(s[5]) ? Math.max(1, Math.min(8, s[5])) : 1, s[6] === 1 || s[6] === 2 ? s[6] : 0]) : [];   // далі: скільки шротин влучило й з якої зброї
         // q — номер пакета (стрімер повертає його в стані: сторінка гравця звіряє своє передбачення руху); jn — лічильник стрибків
         toHosts(r, { t: 'input', nick: rec.nick, q: Number.isInteger(m.q) && m.q > 0 ? m.q : 0, mx: c1(m.mx), mz: c1(m.mz), aim: num(m.aim), pitch: Math.max(-1.4, Math.min(1.4, num(m.pitch))), fire: !!m.fire, nade: !!m.nade, sh,
-          cr: !!m.cr, rl: !!m.rl, sp: !!m.sp, ads: !!m.ads, jn: Number.isInteger(m.jn) ? m.jn : null });
+          cr: !!m.cr, rl: !!m.rl, sp: !!m.sp, ads: !!m.ads, w: m.w ? 1 : 0, tk: Number.isInteger(m.tk) ? m.tk : null, jn: Number.isInteger(m.jn) ? m.jn : null });
       }
     });
 
@@ -195,7 +196,7 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
         const rec = r.bound.get(ws._nickKey);
         if (rec && rec.ws === ws) {
           r.bound.delete(ws._nickKey);
-          toHosts(r, { t: 'left', nick: rec.nick, list: boundList(r) });   // хост поверне бійця боту
+          toHosts(r, { t: 'left', nick: rec.nick, list: boundList(r), ph: phones(r) });   // хост поверне бійця боту
         }
       }
     });

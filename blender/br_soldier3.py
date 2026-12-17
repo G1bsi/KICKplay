@@ -16,6 +16,10 @@ GUN = os.path.join(ROOT, 'blender', 'src', 'hk416.glb')
 GUNTEX = os.path.join(ROOT, 'blender', 'src', 'hk416_base.jpg')
 OUT = os.path.join(ROOT, 'public', 'models', 'br', 'soldier3.glb')
 ARGV = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+OWN = '--own' in ARGV                                       # власні тіло й автомат (blender/br_fighter.py) → soldier4.glb, fpgun4.glb
+if OWN:
+    BODY, GUN = (os.path.join(ROOT, 'blender', 'src', f_) for f_ in ('own_body.glb', 'own_gun.glb')); GUNTEX = os.path.join(ROOT, 'blender', 'src', 'own_gun_1k.jpg')
+    OUT = os.path.join(ROOT, 'public', 'models', 'br', 'soldier4.glb')
 SHOTS = ARGV[ARGV.index('--shots') + 1] if '--shots' in ARGV else None
 H = 1.81                                                    # зріст, м
 TINT = (1.0, 0.0, 1.0, 1.0)
@@ -42,9 +46,12 @@ def sstep(a, b, x): t = np.clip((x - a) / (b - a), 0.0, 1.0); return t * t * (3 
 # ── тіло: зріст H, ноги на z=0, обличчям до −Y ──
 body = import_mesh(BODY); body.name = 'BR_Soldier3'; bme = body.data
 P = get_co(bme)
+AO = None
+if OWN:                                                     # затінення складок із вершинного кольору моделі
+    AO = np.empty(len(bme.loops) * 4, dtype=np.float32); ca_ = bme.color_attributes[0]; assert ca_.domain == 'CORNER'; ca_.data.foreach_get('color', AO)
 ext = P.max(0) - P.min(0); assert ext[0] > ext[2] > ext[1], ('осі тіла не ті', ext)
 P[:, 2] -= P[:, 2].min(); P *= H / P[:, 2].max(); P[:, 0] -= (P[:, 0].min() + P[:, 0].max()) / 2
-if P[P[:, 2] < 0.06][:, 1].mean() > 0: P[:, 0] *= -1; P[:, 1] *= -1          # носки мають дивитися в −Y
+if not OWN and P[P[:, 2] < 0.06][:, 1].mean() > 0: P[:, 0] *= -1; P[:, 1] *= -1          # носки мають дивитися в −Y
 print('body verts', len(P), 'bbox', P.min(0).round(3), P.max(0).round(3))
 
 # ── кисті: пальці в Т-позі прямі — згинаємо трьома «шарнірами» вздовж Y (права — кулак на руків'ї, ліва — жменя під цівку) ──
@@ -112,7 +119,7 @@ if free is None: free = (0, 0); print('УВАГА: вільного місця �
 rs = np.random.RandomState(3); painted = 0
 for p in bme.polygons:
     c = p.center
-    if c.y > 0.11 and 1.36 < c.z < 1.48 and abs(c.x) < 0.10 and p.normal.y > 0.75:
+    if not OWN and c.y > 0.11 and 1.36 < c.z < 1.48 and abs(c.x) < 0.10 and p.normal.y > 0.75:
         q = UV[p.loop_start:p.loop_start + p.loop_total]
         bx0, by0 = max(int(q[:, 0].min() * W_) - 2, 0), max(int(q[:, 1].min() * H_) - 2, 0); bx1, by1 = int(math.ceil(q[:, 0].max() * W_)) + 2, int(math.ceil(q[:, 1].max() * H_)) + 2
         reg = px[by0:by1, bx0:bx1, :3]; mx_ = reg.max(2); m_ = (mx_ > 0.26) & (mx_ - reg.min(2) < 0.09)      # світле й сіре — літери
@@ -141,7 +148,8 @@ def color_layer(me, fill=(1, 1, 1, 1)):
     ca = me.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER')
     ca.data.foreach_set('color', np.tile(np.array(fill, dtype=np.float32), len(me.loops))); me.color_attributes.active_color = ca
     return ca
-color_layer(bme)
+ca_ = color_layer(bme)
+if AO is not None: ca_.data.foreach_set('color', AO)
 
 # ── ваги тіла: за зонами (поза до згинання пальців) ──
 GN = [b.name for b in arm.data.bones]
@@ -226,7 +234,9 @@ for i, zv in enumerate(zsv):
 parts.append(strip_obj('band.H', hr, 'Head', closed=False))
 
 # ── автомат: у правій руці (поза спокою — ствол уздовж руки, верх зброї до −Y), вага — Index1.R ──
-gun = import_mesh(GUN); gun.name = 'gun'; gme = gun.data
+gun = import_mesh(GUN.replace('own_gun', 'own_gun_lo') if OWN else GUN); gun.name = 'gun'; gme = gun.data
+GAO = None
+if OWN: GAO = np.empty(len(gme.loops) * 4, dtype=np.float32); gme.color_attributes[0].data.foreach_get('color', GAO); GAO = GAO.reshape(-1, 4)[:, :1]
 Q = get_co(gme); Q -= (Q.max(0) + Q.min(0)) / 2; e = Q.max(0) - Q.min(0)
 assert e[0] > e[2] > e[1], ('осі автомата не ті', e)
 Q *= 0.86 / e[0]
@@ -248,6 +258,7 @@ guv = np.empty(len(gme.loops) * 2, dtype=np.float64); gme.uv_layers[0].data.fore
 ci = np.clip((guv * np.array([small.shape[1], small.shape[0]])).astype(int), 0, small.shape[0] - 1)
 col = small[ci[:, 1], ci[:, 0]]
 col = np.where(col <= 0.04045, col / 12.92, ((col + 0.055) / 1.055) ** 2.4) * 1.05 + 0.004           # sRGB → лінійний, трохи світліше
+if GAO is not None: col = col * GAO
 set_co(gme, Q); gme.transform(Mg)
 gme.uv_layers[0].name = 'UVMap'; gme.uv_layers[0].data.foreach_set('uv', np.tile(np.array(WUV), len(gme.loops)))
 ca = color_layer(gme); ca.data.foreach_set('color', np.concatenate([np.clip(col, 0, 1), np.ones((len(col), 1))], 1).astype(np.float32).reshape(-1))
@@ -334,8 +345,8 @@ for an, md in (('Idle', 'ready'), ('Run', 'ready'), ('Run_Gun', 'ready'), ('Idle
 # зверху власний коліматор. Осі файлу (three): −Z — уперед (дуло), +Y — вгору, +X — праворуч; нуль — око при прицілюванні.
 # Об'єкти: FP_Gun, FP_Mag (магазин окремо — випадає на перезарядці), FP_ArmR, FP_ArmL (ліва їде за магазином), FP_Sight, FP_Lens,
 # порожні FP_Muzzle і FP_Eject. Руки без картинки: у грі їм ставиться текстура бійця (BR3.soldMap), смуга на плечі — колір гравця.
-FPOUT = os.path.join(ROOT, 'public', 'models', 'br', 'fpgun2.glb')
-GUNTEX1K = os.path.join(ROOT, 'blender', 'src', 'hk416_base_1k.jpg')
+FPOUT = os.path.join(ROOT, 'public', 'models', 'br', 'fpgun4.glb' if OWN else 'fpgun2.glb')
+GUNTEX1K = GUNTEX if OWN else os.path.join(ROOT, 'blender', 'src', 'hk416_base_1k.jpg')
 SIGHT_Z = 0.1362                                            # вісь вікна коліматора над віссю зброї
 EYE = Vector((-0.30, 0.0, SIGHT_Z))                         # око при прицілюванні (осі зброї: X — ствол, Z — вгору)
 VM = Matrix(((0, -1, 0, 0), (1, 0, 0, -EYE.x), (0, 0, 1, -EYE.z), (0, 0, 0, 1)))    # осі зброї → осі файлу (Blender: +Y уперед, +Z вгору)
@@ -404,7 +415,7 @@ def fp_build():
     gm = bpy.data.materials.new('BR_FP_Gun'); gm.use_nodes = True
     gb = next(n for n in gm.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); gb.inputs['Roughness'].default_value = 0.55
     gt = gm.node_tree.nodes.new('ShaderNodeTexImage'); gt.image = bpy.data.images.load(GUNTEX1K); gm.node_tree.links.new(gt.outputs['Color'], gb.inputs['Base Color'])
-    for a_ in list(m2.color_attributes): m2.color_attributes.remove(a_)
+    for a_ in ([] if OWN else list(m2.color_attributes)): m2.color_attributes.remove(a_)
     # магазин: окремі «острівці» під ствольною коробкою перед руків'ям
     bm_ = bmesh.new(); bm_.from_mesh(m2); bm_.verts.ensure_lookup_table(); seen = np.zeros(len(bm_.verts), dtype=bool); mag = np.zeros(len(bm_.verts), dtype=bool)
     for v in bm_.verts:
@@ -515,4 +526,4 @@ if SHOTS:
                          ('fp_side', (0.9, 0.22, 0.0), (0, 0.22, -0.06)), ('fp_left', (-0.9, 0.22, 0.0), (0, 0.22, -0.06)), ('fp_top', (0.0, 0.2, 1.0), (0, 0.21, 0))):
         cam.location = loc; cam.rotation_euler = (Vector(tgt) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
         sc.render.filepath = os.path.join(SHOTS, nm + '.png'); bpy.ops.render.render(write_still=True)
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, 'blender', 'br_soldier3.blend'))
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, 'blender', 'br_soldier4.blend' if OWN else 'br_soldier3.blend'))

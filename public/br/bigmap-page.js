@@ -8,8 +8,8 @@ const L = BR3.lights(scene, 700, 4096);
 function size() { R.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
 addEventListener('resize', size); size();
 
-Promise.all([BR3.loadGLB('bigmap.glb'), BR3.loadJSON('bigmap.json'), BR3.loadGLB('bigmap_kit.glb'), BR3.loadGLB('bigmap_ext.glb'), BR3.loadGLB('island_kit.glb'), BR3.loadGLB('island_kitph.glb'), BR3.loadGLB('soldier3.glb')])
-  .then(([glb, js, k1, k2, k3, k4, sold]) => BR3.loadTex().then(() => ({ glb, js, kits: [k1, k2, k3, k4], sold })))
+Promise.all([BR3.loadGLB('bigmap.glb'), BR3.loadJSON('bigmap.json'), BR3.loadGLB('bigmap_kit.glb'), BR3.loadGLB(BR3.EXT_GLB), BR3.loadGLB(BR3.SOLD_GLB), BR3.loadGLB('bigmap_roads.glb'), ...BR3.NATURE_GLB.map(BR3.loadGLB)])
+  .then(([glb, js, k1, k2, sold, ...nat]) => BR3.loadTex().then(() => ({ glb, js, kits: [k1, k2, ...nat], sold })))
   .then(start).catch(e => { document.getElementById('load').textContent = 'Помилка: ' + e; console.error(e); });
 
 function start(D) {

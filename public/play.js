@@ -41,7 +41,7 @@ function wsUrl() { const k = FOLLOW ? 'cur' : FKEY; return (location.protocol ==
 function send(o) { if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(o)); } catch (e) { /* ок */ } } }
 function connect() {
   try { ws = new WebSocket(wsUrl()); } catch (e) { schedule(); return; }
-  ws.onopen = () => { retry = 0; $('p-reconnect').classList.add('hidden'); let tok = null; try { tok = localStorage.getItem(TOKEN_KEY); } catch (e) {} send({ t: 'hello', role: 'player', token: tok }); };
+  ws.onopen = () => { retry = 0; $('p-reconnect').classList.add('hidden'); let tok = null; try { tok = localStorage.getItem(TOKEN_KEY); } catch (e) {} send({ t: 'hello', role: 'player', token: tok, tch: TOUCH ? 1 : 0 }); };
   ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
   ws.onclose = e => { ws = null; if (FOLLOW && e && e.code === 4004) { schedule(); return; }   // новий фінал — просто перепідключаємось
     if (staleLink || (e && e.code === 4004)) return;   // посилання від минулого фіналу — не перепідключаємось
@@ -111,8 +111,8 @@ function init3d() {
   const big = BIG, loadMap = big ? BR3.loadBig : BR3.loadIsland;
   let done = 0; const parts = 3 + loadMap.parts, tick = () => setLoad(++done / parts);
   setLoad(0.05, 'загружаем карту…');
-  loadP = Promise.all([BR3.loadKit().then(x => (tick(), x)), loadMap(tick), BR3.loadGLB('soldier3.glb').then(x => (tick(), x)),
-    BR3.loadGLB('fpgun2.glb').then(x => (tick(), x), () => (tick(), null))]).then(([kit, isl, sold, gun]) => {
+  loadP = Promise.all([BR3.loadKit().then(x => (tick(), x)), loadMap(tick), BR3.loadGLB(BR3.SOLD_GLB).then(x => (tick(), x)),
+    BR3.loadGLB(BR3.GUN_GLB).then(x => (tick(), x), () => (tick(), null))]).then(([kit, isl, sold, gun]) => {
     const cv = $('p-cv');
     const R = BR3.makeRenderer(cv, { dpr: TOUCH ? 1.25 : 1.5 });
     R.toneMappingExposure = 0.95;
@@ -134,7 +134,8 @@ function init3d() {
     // кільце під ногами (свій — яскравіше)
     const ringGeo = new THREE.RingGeometry(0.7, 0.95, 32).rotateX(-Math.PI / 2);
     const nm = BR3.nadeModel(), nadeGeo = nm.geo.clone().scale(1.15, 1.15, 1.15), nadeMat = nm.mat;   // власна «лимонка» (brcore.js)
-    W = { big, sunX: 1e9, sunZ: 1e9, walk: new BR3.Walk(I, big ? { solid: true, slope: 1.1 } : undefined), shots: new BR3.Shots(I), R, scene, camera, L, isl: I, protos, clips, sold, fx, labels, wall, ringGeo, nadeGeo, nadeMat, nades: [], fighters: [], crates: [], camPos: V3(), camLook: V3(), camInit: false };
+    const loot = new BR3.LootView(scene, ground, I.cropTop);
+    W = { loot, big, sunX: 1e9, sunZ: 1e9, walk: new BR3.Walk(I, big ? { solid: true, slope: 1.1 } : undefined), shots: new BR3.Shots(I), R, scene, camera, L, isl: I, protos, clips, sold, fx, labels, wall, ringGeo, nadeGeo, nadeMat, nades: [], fighters: [], crates: [], camPos: V3(), camLook: V3(), camInit: false };
     // зброя в кадрі — спільна зі стрімом (BR3.ViewModel): HK416 з руками бійця й коліматором
     try { W.vm = gun ? new BR3.ViewModel(gun, sold) : null; } catch (e) { console.warn('[play] зброя в кадрі', e); W.vm = null; }
     document.body.classList.toggle('vm', !!W.vm);
@@ -208,9 +209,9 @@ function onMap(m) {
   // старих прибрати
   W.fighters.forEach(f => { W.scene.remove(f.obj); W.scene.remove(f.ring); });
   W.crates.forEach(o => W.scene.remove(o));
-  W.fighters = []; W.crates = [];
+  W.fighters = []; W.crates = []; W.loot.set([]);
   endShown = false; $('p-end').classList.add('hidden'); states.length = 0; lastState = null; lastCount = 0;
-  view.init = false; view.pitch = 0; gun.reset(); shots.length = 0; hist.length = 0; ammo.n = MAG; ammo.reload = 0; adsToggle = false; { const b = $('p-ads'); if (b) b.classList.remove('on'); } specIdx = -1; killer = ''; myPlace = 0; blips.length = 0; zoneNow = null; deadCrates = new Set();
+  view.init = false; view.pitch = 0; gun.reset(); shots.length = 0; hist.length = 0; WP.reset(ammo); ammo.wantS = 0; gun.w = 0; adsToggle = false; { const b = $('p-ads'); if (b) b.classList.remove('on'); } specIdx = -1; killer = ''; myPlace = 0; blips.length = 0; zoneNow = null; deadCrates = new Set();
   rosterEls = null; $('pl-roster-l').innerHTML = ''; $('pl-roster-r').innerHTML = ''; feed.length = 0; $('pl-feed').innerHTML = '';
   document.body.classList.remove('lowhp');
   myIdx = m.finalists.findIndex(f => f.nick.toLowerCase() === nick.toLowerCase());
@@ -251,7 +252,7 @@ function play(f, name, once) {
 
 // ── стан бою ──
 const states = [];
-let lastState = null, endShown = false, lastCount = 0;
+let myKit = null, lastState = null, endShown = false, lastCount = 0;
 function onState(m) {
   m.at = performance.now();
   states.push(m); while (states.length > 30) states.shift();
@@ -273,7 +274,9 @@ function onState(m) {
     const from = V3(f.x + Math.sin(f.yaw) * 0.95, f.y + 1.3, f.z + Math.cos(f.yaw) * 0.95), to = V3(sh[1], sh[2], sh[3]);
     W.fx.tracer(from, to); if (sh[4]) W.fx.star(to); else W.fx.hit(to, null);
     const fp = fpsOn(), d = fp ? Math.hypot(view.px - from.x, view.pz - from.z) : myF() ? Math.hypot(myF().x - from.x, myF().z - from.z) : 20;
-    if (d < 45) BR3.snd(f.me ? 'br-shot' : 'br-shot2', f.me ? 0.4 : Math.max(0.06, 0.42 * Math.pow(1 - d / 48, 1.6)), 0.92 + Math.random() * 0.16, 35, fp ? panOf(from.x, from.z) : 0);
+    const sw = sh[6] | 0, er = sw === 1 ? 170 : sw ? 75 : 45;   // снайперку чути здалеку
+    if (d < er) BR3.shotSnd(sw, f.me ? 0.4 : Math.max(0.06, 0.42 * Math.pow(1 - d / (er + 3), 1.6)), f.me, fp ? panOf(from.x, from.z) : 0);
+    if (sw === 2) for (let q = 0; q < 5; q++) { const kk = 0.045 * Math.max(3, from.distanceTo(to)); W.fx.tracer(from, V3(to.x + (Math.random() - 0.5) * 2 * kk, to.y + (Math.random() - 0.5) * 2 * kk, to.z + (Math.random() - 0.5) * 2 * kk)); }
     // куля пролетіла повз голову — свист із того боку, де вона пройшла
     if (fp && !f.me && !sh[4]) {
       const hx = view.px, hy = view.py + 1.5, hz = view.pz, ax = to.x - from.x, ay = to.y - from.y, az = to.z - from.z, L2 = ax * ax + ay * ay + az * az || 1;
@@ -285,7 +288,12 @@ function onState(m) {
     if (e[0] === 'x') { W.fx.boom(V3(e[1], e[2], e[3]), e[4] || 1); BR3.snd('br-boom', fpsOn() ? Math.max(0.15, 0.85 - Math.hypot(e[1] - view.px, e[3] - view.pz) / 70) : 0.7, 0.9 + Math.random() * 0.2, 60, fpsOn() ? panOf(e[1], e[3]) : 0); if (fpsOn() && Math.hypot(e[1] - view.px, e[3] - view.pz) < 7) hurtFrom(e[1], e[3]); }
     else if (e[0] === 'k') addFeed(e[1], e[2], e[3]);
     else if (e[0] === 'a') announce(e[1], e[2], e[3]);
+    else if (e[0] === 'l') { const f = W.fighters[e[1]], t = BR3.LOOT.types[e[2]]; if (f && f.me && t) { lootToast(t); BR3.snd('br-magin', 0.5, t === 'ammo' ? 1.1 : t === 'med' ? 1.3 : 0.75); buzz(20); } }
   }
+  if (m.l) W.loot.set(m.l);
+  { const vs = new Set(m.v || []); W.fighters.forEach((f, i) => W.loot.wear(f, vs.has(i))); }
+  { const k = (m.k || []).find(r => r[0] === myIdx); myKit = k ? k.slice(1) : null; BR3.lootKit($('p-kit'), k ? k.slice(1, 6) : [0, 0, 0, 0, 0]); }
+  { const g = new Map(m.g || []); W.fighters.forEach((f, i) => { f.wpn = g.get(i) || 0; }); }
   view.sp = m.sp > 0 ? m.sp : 1;
   reconcile(m);
   if (m.zt) zoneHud(m.zt);
@@ -321,20 +329,20 @@ function zoneHud(z) {
   $('pl-zone-t').textContent = z[0]; $('pl-zone-l').textContent = z[1];
   const ring = $('pl-zone-ring'); ring.style.transform = 'scaleX(' + Math.max(0, Math.min(1, z[2])).toFixed(3) + ')'; ring.classList.toggle('hot', !!z[3]);
 }
-const KF_ICO = { boom: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="6"/><path d="M15 7l3-3M17 4h3v3"/></svg>', zone: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+const KF_ICO = { sniper: BR3.W_ICO[1], shotgun: BR3.W_ICO[2], boom: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="6"/><path d="M15 7l3-3M17 4h3v3"/></svg>', zone: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
   head: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>', gun: '<svg viewBox="0 0 24 24"><path d="M3 10h13l3-2h2v4h-3l-2 2H9l-1 4H5l1-4H3z"/></svg>' };
 const feed = [];
 function addFeed(ai, bi, kind) {
   if (!W) return;
   const A = W.fighters[ai], B = W.fighters[bi]; if (!B) return;
-  feed.unshift({ a: A ? A.nick : null, b: B.nick, kind, t: performance.now(), meA: A && A.me, meB: B.me }); feed.length = Math.min(feed.length, 6);
+  feed.unshift({ a: A ? A.nick : null, b: B.nick, ca: A ? A.ctl : 1, cb: B.ctl, kind, t: performance.now(), meA: A && A.me, meB: B.me }); feed.length = Math.min(feed.length, 6);
   if (A && A.me && !B.me) killBanner(B.nick, kind === 'head');
   if (B.me) killer = A && !A.me ? '@' + A.nick : kind === 'zone' ? 'зона' : 'взрыв';
   const el = $('pl-feed');
   el.innerHTML = feed.map((x, k) => '<div class="sf-kf' + (k === 0 ? ' new' : '') + '" style="opacity:' + (1 - k * 0.12).toFixed(2) + '">' +
-    (x.a ? '<b style="color:' + BR3.cssOf(x.a) + '">' + esc(x.meA ? 'ТЫ' : x.a) + '</b>' : '<b class="sf-kf-env">' + (x.kind === 'zone' ? 'ЗОНА' : 'ВЗРЫВ') + '</b>') +
+    (x.a ? '<b style="color:' + BR3.cssOf(x.a) + '">' + BR3.ctlSvg(x.ca) + esc(x.meA ? 'ТЫ' : x.a) + '</b>' : '<b class="sf-kf-env">' + (x.kind === 'zone' ? 'ЗОНА' : 'ВЗРЫВ') + '</b>') +
     '<i class="sf-kf-' + esc(x.kind) + '">' + (KF_ICO[x.kind] || KF_ICO.gun) + '</i>' +
-    '<span style="color:' + BR3.cssOf(x.b) + '">' + esc(x.meB ? 'ТЫ' : x.b) + '</span></div>').join('');
+    '<span style="color:' + BR3.cssOf(x.b) + '">' + BR3.ctlSvg(x.cb) + esc(x.meB ? 'ТЫ' : x.b) + '</span></div>').join('');
 }
 function announce(k, n, tone) {
   const a = $('pl-ann'); $('pl-ann-k').textContent = k; $('pl-ann-n').textContent = n || '';
@@ -346,7 +354,7 @@ function myF() { return W && W.fighters[myIdx]; }
 function onEnd(m) {
   if (endShown) return; endShown = true;
   const el = $('p-end'), win = m.w === myIdx && myIdx >= 0;
-  const mf = myF(), st = mf ? '<div class="p-end-s"><span>место <b>#' + (win ? 1 : (myPlace || 2)) + '</b></span><span>выбито <b>' + (mf.kills || 0) + '</b></span></div>' : '';
+  const mf = myF(), st = mf ? '<div class="p-end-s"><span>место <b>#' + (win ? 1 : (myPlace || 2)) + '</b></span><span>выбито <b>' + (lastState && lastState.f[myIdx] && lastState.f[myIdx][8] || mf.kills || 0) + '</b></span></div>' : '';
   el.innerHTML = (win ? '<div class="p-end-k">ТЫ ПОБЕДИЛ!</div><div class="p-end-n">@' + esc(nick) + '</div>'
     : '<div class="p-end-k">ФИНАЛ ОКОНЧЕН</div><div class="p-end-n">' + (m.nick ? 'Победил @' + esc(m.nick) : 'Ничья') + '</div>') + st;
   document.body.classList.remove('lowhp');
@@ -383,6 +391,8 @@ const view = { gy: null, yaw: Math.PI, pitch: 0, init: false, px: 0, py: 0, pz: 
   adsK: 0, sprK: 0, jy: 0, jvy: 0, jn: 0, land: 0, stepD: 0, ads: false, sprint: false, afT: 0, onTg: false };
 // звідки звук: -1 ліворуч … 1 праворуч відносно погляду гравця
 function panOf(wx, wz) { const dx = wx - view.px, dz = wz - view.pz, d = Math.hypot(dx, dz) || 1; return Math.max(-1, Math.min(1, (-dx * Math.cos(view.yaw) + dz * Math.sin(view.yaw)) / d)) * 0.85; }
+let lootTo = 0;
+function lootToast(t) { const el = $('p-loot'); el.textContent = BR3.LOOT.name[t]; el.style.color = '#' + BR3.LOOT.col[t].toString(16).padStart(6, '0'); el.classList.add('on'); clearTimeout(lootTo); lootTo = setTimeout(() => el.classList.remove('on'), 1500); }
 const STEPS = ['br-step1', 'br-step2', 'br-step3', 'br-step4'];
 function stepSnd(vol, pan) { BR3.snd(STEPS[(Math.random() * 4) | 0], vol, 0.88 + Math.random() * 0.24, 0, pan || 0); }
 function loop() {
@@ -400,6 +410,7 @@ function loop() {
     const A = a.f[i], B = b.f[i]; if (!A || !B) return;
     f.x = A[0] + (B[0] - A[0]) * k; f.y = A[1] + (B[1] - A[1]) * k; f.z = A[2] + (B[2] - A[2]) * k; f.yaw = lerpAng(A[3], B[3], k);
     f.hp = B[4]; f.alive = !!B[5]; f.kills = B[8] || 0; if (f.alive) aliveN++;
+    f.ctl = latest.f[i] ? latest.f[i][7] : 1;   // 0 — бот, 1 — ПК, 2 — телефон
     if (f.me) { const L = latest.f[i]; if (L) { f.sx = L[0]; f.sy = L[1]; f.sz = L[2]; f.hp = L[4]; f.alive = !!L[5]; f.srvAmmo = L[10]; f.srvReload = !!L[11]; } }
     f.crouch = !!B[9]; f.cs = (f.cs || 1) + ((B[9] ? 0.7 : 1) - (f.cs || 1)) * Math.min(1, dt * 12);
     if (f.lx != null && f.alive && !f.me) {
@@ -407,11 +418,15 @@ function loop() {
       if (f.stepD > 2.3) { f.stepD = 0; const d = Math.hypot(f.x - view.px, f.z - view.pz); if (!B[9] && d < 17 && fpsOn() && f.y - ground(f.x, f.z) < 0.2) stepSnd(0.5 * Math.pow(1 - d / 17, 1.5), panOf(f.x, f.z)); }
     }
     f.lx = f.x; f.lz = f.z;
+    // вибитий полежав — і зник; хто вже був вибитий до нашого входу, того не показуємо взагалі
+    if (f.alive || B[6] === 5) { f.deadT = 0; f.seen = true; } else f.deadT = f.seen ? (f.deadT || 0) + dt : 99;
+    const gk = BR3.goneK(f.deadT); if (gk >= 1) { f.vis = false; f.ring.visible = false; return; }
     const an = ANIMS[B[6]] || 'Idle'; play(f, an, an === 'Death' || an === 'HitReact');
     const cd = many ? Math.hypot(f.x - W.camera.position.x, f.z - W.camera.position.z) : 0;
     if (cd < 140 && (f.obj.visible || !f.alive || f.me)) f.mixer.update(dt);   // живих за кадром не анімуємо
-    f.obj.position.set(f.x, f.y, f.z); f.obj.rotation.set(0, f.yaw, 0); f.obj.scale.set(1, f.cs, 1);
-    f.ring.visible = f.alive && !f.me && cd < 200; f.ring.position.set(f.x, ground(f.x, f.z) + 0.08, f.z);
+    BR3.holdGun(f, f.alive ? f.wpn || 0 : 0);
+    f.obj.position.set(f.x, f.y - gk * BR3.GONE_SINK, f.z); f.obj.rotation.set(0, f.yaw, 0); f.obj.scale.set(1, f.cs, 1);
+    f.ring.visible = f.alive && !f.me && cd < 200; f.ring.position.set(f.x, ground(f.x, f.z) + 0.08 + W.isl.cropTop(f.x, f.z), f.z);
     f.vis = !(f.me && f.alive && fpsOn()) && cd < (Q >= 3 ? 160 : 330);   // від першої особи себе не бачимо; дуже далеких не малюємо. Остаточно видимість ставить cullFighters()
   });
   const dead = new Set(b.cr || []); W.crates.forEach((g, i) => { g.visible = !dead.has(i); });
@@ -465,24 +480,38 @@ function render() {
   if (Q === 1 && !TOUCH && (++qFrame & 3) === 0) W.R.shadowMap.needsUpdate = true;
   W.R.autoClear = true; W.R.render(W.scene, W.camera);
   if (fpsOn() && W.vm) W.vm.draw(W.R, W.camera.aspect);
+  BR3.scopeView($('scr-game'), !!(fpsOn() && W.vm && W.vm.scoped()));
 }
-const MAG = BR3.FP.MAG, RELOAD_T = BR3.FP.RELOAD_T;
+const MAG = BR3.FP.MAG, WP = BR3.wpn, WPN = BR3.WPN;
 let hbT = 0;
-const ammo = { n: MAG, reload: 0, syncT: 0, rp: 0 };
-function startReload() { if (ammo.reload > 0 || ammo.n >= MAG || !fpsOn()) return; ammo.reload = RELOAD_T; ammo.rp = 0; reloadReq = performance.now() + 300; BR3.snd('br-ads', 0.4, 1.15); }
+// набої й дві зброї — ті самі правила, що в стрімера (BR3.wpn); він головний, тут — передбачення
+const ammo = { syncT: 0, rp: 0, spT: -1e9 }; BR3.wpn.reset(ammo);
+// перемкнути зброю: 0 — автомат, 1 — знайдена
+function swapTo(s) { if (!fpsOn()) return; const w0 = WP.cur(ammo); if (WP.slot(ammo, s)) { ammo.rp = 0; adsToggle = false; { const b = $('p-ads'); if (b) b.classList.remove('on'); } BR3.snd('br-ads', 0.4, 0.9); } if (w0 !== WP.cur(ammo)) { gun.reset(); gun.w = WP.cur(ammo); } }
+// F: обміняти знайдену зброю на ту, що лежить поруч, — робить стрімер, сюди вона приходить у myKit
+let takeN = 0;
+function takeGun() { if (fpsOn() && takeL) takeN++; }
+let takeL = null;
+function startReload() { if (!fpsOn() || !WP.reload(ammo)) return; ammo.rp = 0; reloadReq = performance.now() + 300; BR3.snd('br-ads', 0.4, 1.15); }
 let reloadReq = 0;
 function ammoHud(me, dt) {
-  if (ammo.reload > 0) {   // перезарядка: магазин геть → новий магазин → затвор (звуки — у такт анімації зброї)
-    ammo.reload -= dt * (view.sp || 1); const p = 1 - Math.max(0, ammo.reload) / RELOAD_T;
-    if (ammo.rp < 0.2 && p >= 0.2) BR3.snd('br-magout', 0.5); if (ammo.rp < 0.58 && p >= 0.58) BR3.snd('br-magin', 0.55); if (ammo.rp < 0.82 && p >= 0.82) BR3.snd('br-bolt', 0.5);
-    ammo.rp = p;
-    if (ammo.reload <= 0) { ammo.reload = 0; ammo.n = MAG; }
-  }
-  // звірка з сервером (раз на секунду, якщо розійшлись — довіряємо серверу)
+  const sdt = dt * (view.sp || 1), w = WP.cur(ammo), now = performance.now();
+  if (ammo.reload > 0) {   // перезарядка: звуки — у такт анімації зброї
+    const p = 1 - Math.max(0, ammo.reload - sdt) / ammo.rlT; BR3.rlSnd(w, ammo.rp, p); ammo.rp = p;
+  } else ammo.rp = 0;
+  WP.step(ammo, sdt);
+  // що в другому слоті — знає стрімер: підібрав нову зброю — вона одразу в руках
+  const k = myKit;
+  if (k && k[5] !== ammo.sp && now - ammo.spT > 700) { const nw = k[5] || 0; ammo.sp = nw; ammo.sa = k[6] || 0; ammo.sr = k[7] || 0; ammo.spT = now; if (nw) { ammo.slot = 0; swapTo(1); } else { ammo.slot = 0; ammo.reload = 0; gun.reset(); gun.w = 0; } }
+  // звірка набоїв (раз на секунду, якщо розійшлись — довіряємо стрімеру)
   ammo.syncT -= dt;
-  if (ammo.syncT <= 0 && me.srvAmmo != null && me.srvAmmo >= 0) { ammo.syncT = 1; if (!me.srvReload && ammo.reload <= 0 && Math.abs(me.srvAmmo - ammo.n) > 1) ammo.n = me.srvAmmo; }
-  $('p-ammo-n').textContent = ammo.n;
-  const el = $('p-ammo'); el.classList.toggle('rl', ammo.reload > 0); el.classList.toggle('low', ammo.n <= 6);
+  if (ammo.syncT <= 0 && me.srvAmmo != null && me.srvAmmo >= 0) { ammo.syncT = 1;
+    if (!me.srvReload && !(ammo.reload > 0) && now - firedAt > 600) { if (Math.abs(me.srvAmmo - ammo.ammo) > 1) ammo.ammo = me.srvAmmo; if (k && k[5] && k[5] === ammo.sp) { ammo.sa = k[6]; ammo.sr = k[7]; } }
+    else if (k && k[5] && k[5] === ammo.sp) ammo.sr = Math.max(ammo.sr, ammo.reload > 0 ? 0 : k[7]); }
+  const n = WP.left(ammo, WP.cur(ammo)), wc = WP.cur(ammo);
+  $('p-ammo-n').textContent = n; $('p-ammo-r').textContent = '/ ' + (wc ? ammo.sr : MAG); BR3.wpnHud($('p-wp'), ammo); document.body.classList.toggle('two', !!ammo.sp);
+  takeL = fpsOn() ? WP.near(ammo, W.loot.list, view.px, view.pz) : null; BR3.takeHint($('p-take'), takeL);
+  const el = $('p-ammo'); el.classList.toggle('rl', ammo.reload > 0); el.classList.toggle('low', n <= (wc ? 1 : 6));
 }
 // передбачення: свій боєць рухається одразу від клавіш, сервер лише поправляє (без відчуття затримки)
 function fpsStep(dt, me) {
@@ -499,11 +528,11 @@ function fpsStep(dt, me) {
   const mv = act ? moveVec() : { x: 0, z: 0, len: 0, fwd: 0 };
   const cr = crouching(), fire = wantFire();
   // приціл (ПКМ) і спринт (Shift, лише вперед): приціл важливіший; стрільба й присідання спринт скасовують
-  view.ads = act && adsWanted() && ammo.reload <= 0;
+  view.ads = act && adsWanted() && ammo.reload <= 0 && !(ammo.draw > 0);
   view.sprint = act && sprintWanted() && mv.fwd > 0.5 && !cr && !view.ads && !fire;
   view.adsK += ((view.ads ? 1 : 0) - view.adsK) * Math.min(1, dt * 15); view.sprK += ((view.sprint ? 1 : 0) - view.sprK) * Math.min(1, dt * 9);
   if (view.ads !== view.wasAds) { view.wasAds = view.ads; BR3.snd('br-ads', 0.3, view.ads ? 1.25 : 1.0, 120); }
-  document.body.classList.toggle('ads', view.adsK > 0.5);
+  document.body.classList.toggle('ads', view.adsK > 0.5 && gun.w !== 2);   // у дробовика перехрестя лишається: воно показує конус шроту
   // рух — BR3.fpMove: розгін і гальмування, керування в повітрі, стрибок із «запасом» біля краю й перед приземленням,
   // будинки й стовбури не пускають, по мостах і каменях ходимо, у воду — вбрід. Стрімер рахує те саме; розбіжність знімає reconcile()
   const M = mapMsg, c = CMD;
@@ -528,7 +557,7 @@ function fpsStep(dt, me) {
   const ay = view.yaw + gun.ry, ap = Math.max(-1.4, Math.min(1.4, view.pitch + gun.rp));
   view.eye = (view.eye || 1.62) + ((cr ? 1.05 : 1.62) - (view.eye || 1.62)) * Math.min(1, dt * 12);
   const cam = W.camera, vm = W.vm, A = view.adsK * view.adsK * (3 - 2 * view.adsK);
-  const fov = 74 - 30 * A + 5 * view.sprK * Math.min(1, spd / 6);
+  const fov = 74 - (74 - (WPN[gun.w].FOV || 44)) * A + 5 * view.sprK * Math.min(1, spd / 6);
   if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.08) { cam.fov = fov; cam.near = 0.08; cam.updateProjectionMatrix(); }
   cam.position.set(view.px, view.py + view.eye + view.jy + (vm ? vm.camBob || 0 : 0) - Math.sin(view.land * Math.PI) * 0.07, view.pz);
   const dx = Math.sin(ay) * Math.cos(ap), dz = Math.cos(ay) * Math.cos(ap), dy = Math.sin(ap);
@@ -542,32 +571,42 @@ function fpsStep(dt, me) {
   { const el = $('p-nadehud'); if (el) { const k = nadeLeft > 0 ? nadeCd / NADE_CD : 1; /* гранат не лишилось — значок погашений */ if (el._k !== k) { el._k = k; el.style.setProperty('--k', (k * 360).toFixed(0) + 'deg'); el.classList.toggle('cd', k > 0); $('p-nade').classList.toggle('cd', k > 0); } } }
   // телефон: приціл на ворогові (і між вами немає перешкоди) — стріляє сам
   view.onTg = false;
-  if (TOUCH && act && autoFire) { const tg = pickTarget(); view.onTg = !!(tg && tg.t < 48 && clearTo(tg.p)); view.afT = view.onTg ? view.afT + dt : 0; } else view.afT = 0;
+  if (TOUCH && act && autoFire) { const tg = pickTarget(); const far = gun.w === 1 ? (view.adsK > 0.9 ? 160 : 0) : gun.w === 2 ? 15 : 48; view.onTg = !!(tg && tg.t < far && clearTo(tg.p)); view.afT = view.onTg ? view.afT + dt : 0; } else view.afT = 0;
   // стрільба: куди влучила куля, рахуємо тут же (те, що на екрані, — те й рахується) і шлемо стрімеру; він перевіряє й знімає здоров'я
   const want = act && (fire || view.afT > 0.16) && phase === 'fight' && !view.sprint;
   if (want && ammo.reload > 0) BR3.snd('br-empty', 0.3, 1, 320);
-  if (want && ammo.reload <= 0 && ammo.n <= 0) { BR3.snd('br-empty', 0.45, 1, 200); startReload(); }
-  if (gun.trigger(want && ammo.reload <= 0 && ammo.n > 0)) {
-    const sp = gun.spread(gs), ra = Math.random() * Math.PI * 2, rr = sp * Math.sqrt(Math.random());
-    const pt = Math.max(-1.5, Math.min(1.5, ap + rr * Math.sin(ra))), yw = ay + rr * Math.cos(ra) / Math.max(0.3, Math.cos(ap));
-    const cp = Math.cos(pt), sx = Math.sin(yw) * cp, sy = Math.sin(pt), sz = Math.cos(yw) * cp, o = cam.position;
-    let hit = BR3.fpScan(W.fighters, me, o.x, o.y, o.z, sx, sy, sz, 120);
-    // куди насправді долетить куля: до цілі, до моделі на шляху (по її трикутниках, а не «коробці») або до землі
-    const R = hit ? hit.t : 110; let u = W.shots.cast(o.x, o.y, o.z, o.x + sx * R, o.y + sy * R, o.z + sz * R), solid = u < 1;
-    for (let k = 1, n = Math.max(8, Math.ceil(R / 0.8)); k <= n; k++) { const q = k / n; if (q >= u) break; if (o.y + sy * R * q < W.walk.raw(o.x + sx * R * q, o.z + sz * R * q)) { u = q; solid = true; break; } }
-    if (hit && u < 1) hit = null;   // між прицілом і ворогом — перешкода
-    const to = V3(o.x + sx * R * u, o.y + sy * R * u, o.z + sz * R * u), from = V3();
-    if (vm) vm.muzzleWorld(cam, from); else from.set(o.x + sx * 0.8, o.y + sy * 0.8 - 0.15, o.z + sz * 0.8);
-    W.fx.tracer(from, to); if (!hit && solid && R * u > 2.2) W.fx.hit(to, V3(-sx, -sy, -sz));
-    shots.push([++shotN, hit ? hit.i : -1, hit ? PART[hit.part] : 0, +yw.toFixed(4), +pt.toFixed(4)]); if (shots.length > 8) shots.shift();
-    gun.fire(gs); ammo.n--; if (ammo.n <= 0) startReload();
-    if (vm) vm.shot();
-    BR3.snd('br-shot', 0.45, 0.95 + Math.random() * 0.1);
+  const gw = gun.w, P = WPN[gw], left = WP.left(ammo, gw);
+  if (want && ammo.reload <= 0 && left <= 0) { BR3.snd('br-empty', 0.45, 1, 200); startReload(); }
+  if (gun.trigger(want && ammo.reload <= 0 && left > 0 && !(ammo.draw > 0))) {
+    const sp = gun.spread(gs), o = cam.position, from = V3(), got = new Map();
+    if (vm) vm.muzzleWorld(cam, from); else from.set(o.x + dx * 0.8, o.y + dy * 0.8 - 0.15, o.z + dz * 0.8);
+    for (let i = 0; i < P.N; i++) {   // дробовик — вісім шротин, кожна своїм променем
+      const ra = Math.random() * Math.PI * 2, rr = sp * Math.sqrt(Math.random());
+      const pt = Math.max(-1.5, Math.min(1.5, ap + rr * Math.sin(ra))), yw = ay + rr * Math.cos(ra) / Math.max(0.3, Math.cos(ap));
+      const cp = Math.cos(pt), sx = Math.sin(yw) * cp, sy = Math.sin(pt), sz = Math.cos(yw) * cp;
+      let hit = BR3.fpScan(W.fighters, me, o.x, o.y, o.z, sx, sy, sz, P.FAR);
+      // куди насправді долетить куля: до цілі, до моделі на шляху (по її трикутниках, а не «коробці») або до землі
+      const R = hit ? hit.t : P.FAR; let u = W.shots.cast(o.x, o.y, o.z, o.x + sx * R, o.y + sy * R, o.z + sz * R), solid = u < 1;
+      for (let k = 1, n = Math.max(8, Math.ceil(R / 0.8)); k <= n; k++) { const q = k / n; if (q >= u) break; if (o.y + sy * R * q < W.walk.raw(o.x + sx * R * q, o.z + sz * R * q)) { u = q; solid = true; break; } }
+      if (hit && u < 1) hit = null;   // між прицілом і ворогом — перешкода
+      const to = V3(o.x + sx * R * u, o.y + sy * R * u, o.z + sz * R * u);
+      W.fx.tracer(from, to); if (!hit && solid && R * u > 2.2) W.fx.hit(to, V3(-sx, -sy, -sz));
+      const id = hit ? hit.i : -1, q = got.get(id) || { n: 0, p: {}, yw, pt }; q.n++; if (hit) q.p[hit.part] = (q.p[hit.part] || 0) + 1; got.set(id, q);
+    }
+    // стрімеру — один рядок на постріл: у кого влучило найбільше, куди переважно і скільки шротин
+    let bi = -1, bq = got.get(-1); for (const [i, q] of got) if (i >= 0 && (bi < 0 || q.n > bq.n)) { bi = i; bq = q; }
+    const part = bi >= 0 ? Object.keys(bq.p).sort((x, y) => bq.p[y] - bq.p[x])[0] : '';
+    shots.push([++shotN, bi, bi >= 0 ? PART[part] : 0, +(gw === 2 ? ay : bq.yw).toFixed(4), +(gw === 2 ? ap : bq.pt).toFixed(4), bi >= 0 ? bq.n : 1, gw]); if (shots.length > 8) shots.shift();
+    gun.fire(gs); if (vm) vm.shot();
+    WP.spend(ammo, gw); ammo.rp = 0; if (ammo.reload > 0) reloadReq = now + 300;
+    if (gw && !ammo.sp) { ammo.spT = now; gun.reset(); gun.w = 0; }   // набоїв немає зовсім — знову автомат
+    BR3.shotSnd(gw, 0.45, true);
     firedAt = now;
   }
   // зброя в кадрі
+  if (vm) vm.setW(gun.w);
   if (vm) vm.update(dt, { ads: view.ads, sprint: view.sprint && spd > 5.4, speed: spd, air, vy: air ? view.jvy : 0, yaw: ay, pitch: ap,
-    reload: ammo.reload > 0 ? 1 - ammo.reload / RELOAD_T : -1, land: PST.landed ? view.land : 0 });
+    reload: ammo.reload > 0 ? 1 - ammo.reload / ammo.rlT : -1, land: PST.landed ? view.land : 0 });
 }
 function sstep(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 // чи вільна лінія від гравця до точки (у плані): ті самі коробки перешкод, що й для зіткнень
@@ -597,7 +636,7 @@ function pickTarget() {
     // відстань від променя до осі бійця (вертикальний відрізок y..y+1.9), радіус ~0.45
     for (let s = 0; s <= 4; s++) {
       const py = f.y + 0.2 + s * 0.42; _tmp.set(f.x, py, f.z);
-      const t = _tmp.clone().sub(o).dot(d); if (t < 0.5 || t > 70) continue;
+      const t = _tmp.clone().sub(o).dot(d); if (t < 0.5 || t > 160) continue;
       const cp = o.clone().add(d.clone().multiplyScalar(t)), dist = cp.distanceTo(_tmp);
       if (dist < (s === 4 ? 0.32 : 0.48) && (!best || t < best.t)) best = { i, t, p: cp, head: s === 4 };
     }
@@ -703,8 +742,8 @@ function labels(me) {
   for (const f of W.fighters) {
     if (!f.alive || (fps && f.me)) continue;
     if (!L.project(W.camera, V3(f.x, f.y + 2.3, f.z), _P)) continue;
-    if (fps) { const d = Math.hypot(f.x - view.px, f.z - view.pz); if (seenInSight(f)) f.seenT = now; if (now - (f.seenT || -1e9) > 500) continue; L.pill(_P.x, _P.y, f.nick, { fs: 11, dot: f.col, hp: f.hp / 100, a: Math.max(0.35, 1 - d / 50) }); }
-    else if (W.fighters.length <= 24 || f.me || Math.hypot(f.x - W.camLook.x, f.z - W.camLook.z) < 45) L.pill(_P.x, _P.y, f.me ? 'ТЫ' : f.nick, { fs: f.me ? 13 : 11, dot: f.col, hp: f.hp / 100, border: f.me ? '#53fc18' : null });
+    if (fps) { const d = Math.hypot(f.x - view.px, f.z - view.pz); if (seenInSight(f)) f.seenT = now; if (now - (f.seenT || -1e9) > 500) continue; L.pill(_P.x, _P.y, f.nick, { fs: 11, ctl: f.ctl, dot: f.col, hp: f.hp / 100, a: Math.max(0.35, 1 - d / 50) }); }
+    else if (W.fighters.length <= 24 || f.me || Math.hypot(f.x - W.camLook.x, f.z - W.camLook.z) < 45) L.pill(_P.x, _P.y, f.me ? 'ТЫ' : f.nick, { fs: f.me ? 13 : 11, ctl: f.ctl, dot: f.col, hp: f.hp / 100, border: f.me ? '#53fc18' : null });
   }
 }
 // хіт-маркер: сервер підтвердив влучання гравця
@@ -717,6 +756,7 @@ let mouseDown = false, fireTouch = false;
 addEventListener('keydown', e => {
   keys[e.code] = true; if ((e.code === 'KeyG' || e.code === 'KeyQ') && !e.repeat) throwNade();
   if (e.code === 'KeyR') startReload();
+  if (!e.repeat) { if (e.code === 'Digit1') swapTo(0); else if (e.code === 'Digit2') swapTo(1); else if (e.code === 'KeyE') swapTo(ammo.slot ? 0 : 1); else if (e.code === 'KeyF') takeGun(); }
   if (e.code === 'Space' && !e.repeat && fpsOn()) jumpReq = true;
   if (e.code === 'Space' || e.code === 'ShiftLeft') e.preventDefault();
   if (W && phase === 'fight' && !fpsOn() && !e.repeat) { if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'Space') specNext(1); else if (e.code === 'ArrowLeft' || e.code === 'KeyA') specNext(-1); }
@@ -746,7 +786,7 @@ try { sens = parseFloat(localStorage.getItem('kp_play_sens')) || sens; } catch (
 addEventListener('mousemove', e => {
   if (document.pointerLockElement !== cv) return;
   const mx = Math.max(-150, Math.min(150, e.movementX || 0)), my = Math.max(-150, Math.min(150, e.movementY || 0));
-  const sn = sens * (1 - 0.45 * view.adsK);   // через приціл — повільніше й точніше
+  const sn = sens * (1 - (1 - WPN[gun.w].SENS) * view.adsK);   // через приціл — повільніше й точніше
   view.yaw -= mx * sn; view.pitch = Math.max(-1.35, Math.min(1.35, view.pitch - my * sn));
 });
 addEventListener('wheel', e => {   // колесо — чутливість миші
@@ -786,7 +826,7 @@ touchLayer.addEventListener('touchmove', e => {
       let dx = t.clientX - S.x, dy = t.clientY - S.y; const L = Math.hypot(dx, dy), R = 55; if (L > R) { dx *= R / L; dy *= R / L; }
       S.dx = dx / R; S.dy = dy / R; const el = $('p-stick-l'); el.firstChild.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; el.classList.toggle('run', S.dy < -0.92);
     } else if (lookTouch && lookTouch.id === t.identifier) {
-      const ls = (1 - 0.45 * view.adsK) * (view.onTg ? 0.6 : 1) * tSens;   // приціл на ворогові — обзор «липне» (легше втримати)
+      const ls = (1 - (1 - WPN[gun.w].SENS) * view.adsK) * (view.onTg ? 0.6 : 1) * tSens;   // приціл на ворогові — обзор «липне» (легше втримати)
       view.yaw -= (t.clientX - lookTouch.x) * 0.006 * ls; view.pitch = Math.max(-1.35, Math.min(1.35, view.pitch - (t.clientY - lookTouch.y) * 0.005 * ls));
       lookTouch.x = t.clientX; lookTouch.y = t.clientY;
     }
@@ -813,6 +853,8 @@ function tbtn(id, down, up, click) {
 }
 tbtn('p-fire', e => { fireTouch = true; const t = e.changedTouches[0]; if (t && !lookTouch) lookTouch = { id: t.identifier, x: t.clientX, y: t.clientY }; }, () => { fireTouch = false; });   // тим самим пальцем можна вести приціл
 tbtn('p-nade', () => throwNade(), null, true);
+tbtn('p-swap', () => swapTo(ammo.slot ? 0 : 1), null, true);
+tbtn('p-take', () => takeGun(), null, true);
 tbtn('p-ads', () => { adsToggle = !adsToggle; $('p-ads').classList.toggle('on', adsToggle); });
 tbtn('p-jump', () => { if (fpsOn()) jumpReq = true; });
 tbtn('p-crouch', () => { crouchToggle = !crouchToggle; $('p-crouch').classList.toggle('on', crouchToggle); });
@@ -866,7 +908,7 @@ setInterval(() => {
   inp.fire = (wantFire() || performance.now() - firedAt < 120) && me.alive && fpsOn() && !view.sprint;
   qT[++inq & 63] = performance.now();
   send({ t: 'input', q: inq, mx: +inp.mx.toFixed(3), mz: +inp.mz.toFixed(3), aim: +(view.yaw + gun.ry).toFixed(4), pitch: +(view.pitch + gun.rp).toFixed(4), fire: inp.fire && ammo.reload <= 0, nade: inp.nade, sh: shots,
-    cr: crouching() && fpsOn(), rl: performance.now() < reloadReq, sp: view.sprint && fpsOn(), ads: view.ads && fpsOn(), jn: view.jn });
+    cr: crouching() && fpsOn(), rl: performance.now() < reloadReq, sp: view.sprint && fpsOn(), ads: view.ads && fpsOn(), w: ammo.slot, jn: view.jn, tk: takeN });
   inp.nade = false;
 }, 50);
 

@@ -226,3 +226,17 @@ body.touch .p-keys-t { display: grid; }
 }
 /* підказка про чутливість колесом — помітною плашкою */
 .p-keys .p-wheel { display: inline-block; margin-left: 4px; padding: 3px 9px; border-radius: 8px; background: rgba(83, 252, 24, .14); box-shadow: inset 0 0 0 1px rgba(83, 252, 24, .45); color: #53fc18; font-weight: 700; white-space: nowrap; }
+
+/* лут: рядок спорядження над смугою здоров'я й підпис підібраного */
+.p-hud .sf-kit { position: absolute; left: 16px; bottom: 100%; margin: 0 0 7px; }
+.p-hud .sf-kit span { min-width: 0; font-size: 13px; }
+body.touch .p-hud .sf-kit { top: 100%; bottom: auto; left: calc(10px + var(--sal)); margin: 6px 0 0; }
+body.touch .p-hud .sf-kit span { min-width: 0; font-size: 12px; }
+.p-loot { position: absolute; left: 50%; top: 62%; z-index: 6; transform: translate(-50%, 6px); font: 600 18px/1 var(--sf-f); letter-spacing: .04em; text-shadow: 0 1px 5px rgba(0, 0, 0, .9); opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; }
+.p-loot.on { opacity: 1; transform: translate(-50%, 0); }
+
+.p-game .br-scope { z-index: 4; }
+.p-swap { right: calc(212px + var(--sar)); bottom: calc(34px + var(--sab)); width: 50px; height: 50px; }
+.p-ammo .sf-wp { margin-bottom: 56px; }   /* над значком гранати */
+.p-ammo .sf-wp.two ~ em { margin-bottom: 124px !important; }
+body.touch .p-ammo .sf-wp.two ~ em { margin-bottom: 6px !important; }

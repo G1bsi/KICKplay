@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Unbounded:wght@600;800;900&family=Oswald:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/assets/tokens.css">
-<link rel="stylesheet" href="/assets/br/br-final.css?v=20261216d">
-<link rel="stylesheet" href="/assets/play.css?v=20261216d">
+<link rel="stylesheet" href="/assets/br/br-final.css?v=20261217d">
+<link rel="stylesheet" href="/assets/play.css?v=20261217d">
 </head>
 <body>
 
@@ -50,7 +50,7 @@
     <div id="p-load" class="p-load"><i id="p-load-bar"></i><span id="p-load-t">загружаем карту…</span></div>
     <div class="p-keys p-keys-d">
       <div><b>WASD</b> — бег</div><div><b>Shift</b> — спринт</div><div><b>Пробел</b> — прыжок</div><div><b>C</b> — присесть</div>
-      <div><b>ЛКМ</b> — огонь</div><div><b>ПКМ</b> — прицел</div><div><b>R</b> — перезарядка</div><div><b>G / Q</b> — граната</div>
+      <div><b>ЛКМ</b> — огонь</div><div><b>ПКМ</b> — прицел</div><div><b>R</b> — перезарядка</div><div><b>1 / 2 / E</b> — оружие</div><div><b>F</b> — обменять оружие</div><div><b>G / Q</b> — граната</div>
       <div class="p-keys-m">Вид от первого лица. <b class="p-wheel">🖱 Колесо мыши — чувствительность</b></div>
     </div>
     <div class="p-keys p-keys-t">
@@ -75,12 +75,14 @@
   </div>
   <div class="sf-feed p-feed" id="pl-feed"></div>
   <div class="sf-announce" id="pl-ann"><div class="sf-ann-k" id="pl-ann-k"></div><div class="sf-ann-n" id="pl-ann-n"></div></div>
-  <div class="p-ammo" id="p-ammo"><b id="p-ammo-n">30</b><span>/ 30</span><em id="p-reload">ПЕРЕЗАРЯДКА</em></div>
+  <div class="p-ammo" id="p-ammo"><div class="sf-wp" id="p-wp"></div><b id="p-ammo-n">30</b><span id="p-ammo-r">/ 30</span><em id="p-reload">ПЕРЕЗАРЯДКА</em></div>
   <div class="p-nadehud" id="p-nadehud"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V4h6v3M10 4V2h4M12 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/></svg><span>G</span></div>
   <div class="p-adsv"></div>
   <div class="p-kills hidden"><b id="p-kills">0</b></div>
   <div id="p-count" class="p-count"></div>
-  <div id="p-hud" class="p-hud"><div class="p-hpbar"><i id="p-hpfill"></i></div><span id="p-hptext">100</span></div>
+  <div id="p-hud" class="p-hud"><div class="p-hpbar"><i id="p-hpfill"></i></div><span id="p-hptext">100</span><div class="sf-kit" id="p-kit"></div></div>
+  <div class="p-loot" id="p-loot"></div>
+  <button type="button" class="br-take" id="p-take"></button>
   <div id="p-spec" class="p-spec hidden">Тебя выбили — смотришь бой</div>
   <div class="p-cross" id="p-cross"><i></i><i></i><i></i><i></i><u></u></div>
   <div class="p-hitm" id="p-hitm"><i></i><i></i><i></i><i></i></div>
@@ -100,6 +102,7 @@
     <button type="button" class="p-tb p-adsb" id="p-ads" aria-label="Прицел"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     <button type="button" class="p-tb p-jump" id="p-jump" aria-label="Прыжок"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12l6-6 6 6M6 19l6-6 6 6"/></svg></button>
     <button type="button" class="p-tb p-crouch" id="p-crouch" aria-label="Присесть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l6 6 6-6M6 12l6 6 6-6"/></svg></button>
+    <button type="button" class="p-tb p-swap" id="p-swap" aria-label="Другое оружие"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h14M14 5l4 4-4 4M20 15H6M10 11l-4 4 4 4"/></svg></button>
     <button type="button" class="p-tb p-nade" id="p-nade" aria-label="Граната"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V4h6v3M10 4V2h4M12 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/></svg></button>
     <button type="button" class="p-tb p-tu p-tset" id="p-tset" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h10M18 17h2"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg></button>
     <button type="button" class="p-tb p-tu p-tfs" id="p-tfs" aria-label="Полный экран"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
@@ -119,7 +122,7 @@
 
 <script src="/assets/vendor/three-load.js?v=20261216a"></script>
 <script src="/assets/kpsfx.js"></script>
-<script src="/assets/br/brcore.js?v=20261216e"></script>
-<script src="/assets/play.js?v=20261216e"></script>
+<script src="/assets/br/brcore.js?v=20261217zt"></script>
+<script src="/assets/play.js?v=20261217zt"></script>
 </body>
 </html>

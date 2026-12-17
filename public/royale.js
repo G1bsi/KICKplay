@@ -169,7 +169,7 @@ function rl3dInit() {
   if (RV.ready) return Promise.resolve(true);
   if (RV.loading) return RV.loading;
   if (typeof THREE === 'undefined' || !window.BR3 || !THREE.SkeletonUtils) return Promise.resolve(false);
-  RV.loading = Promise.all([BR3.loadKit(), (RL_BIG ? BR3.loadBig() : BR3.loadIsland()), BR3.loadGLB('soldier3.glb')]).then(([kit, isl, sold]) => {
+  RV.loading = Promise.all([BR3.loadKit(), (RL_BIG ? BR3.loadBig() : BR3.loadIsland()), BR3.loadGLB(BR3.SOLD_GLB)]).then(([kit, isl, sold]) => {
     const host = rlDom.stage;
     const cv = document.createElement('canvas'); cv.className = 'rl-cv'; host.insertBefore(cv, host.firstChild);
     const R = BR3.makeRenderer(cv, { dpr: 1.5 });
@@ -357,6 +357,8 @@ function rlVisRemove(v) {
   RV.vis.delete(v.nick);
   const i = RV.list.indexOf(v); if (i >= 0) RV.list.splice(i, 1);
 }
+// тіло вибитого прибираємо зі сцени (сам запис лишається — за ним список і повернення в гру)
+function rlVisGone(v) { v.gone = true; v.air = false; v.obj.visible = false; RV.scene.remove(v.obj); v.mixer.stopAllAction(); }
 function rlSync3d(initial) {
   if (!RV.ready) return;
   const seen = new Set();
@@ -387,7 +389,7 @@ function rlVisDie(v, cause, quiet) {
   if (v.chute) { v.obj.remove(v.chute); v.chute = null; }
   if (v.drop) { v.y = rlStand(v.x, v.z); v.drop = 0; }
   rlPlay(v, 'Death', true);
-  if (quiet) { v.act.time = v.act.getClip().duration; v.mixer.update(0); v.pose = true; return; }
+  if (quiet) { v.diedT = RV.t - 99; rlVisGone(v); return; }   // вибитий давно (сторінку оновили) — тіла вже нема
   let dx = (Math.random() - 0.5), dz = (Math.random() - 0.5), k = 4, up = 7; const sk = v.gk = RV.sk || 1;
   if (cause && cause.from) {
     dx = v.x - cause.from.x; dz = v.z - cause.from.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
@@ -446,6 +448,8 @@ function rlStep3d(dt) {
   let ri = 0, fresh = 0;
   const crowd = RV.list.length > 150; RV.fr = (RV.fr || 0) + 1;
   for (const v of RV.list) {
+    if (v.gone) continue;
+    const gk = v.dead ? BR3.goneK(RV.t - v.diedT) : 0; if (gk >= 1) { rlVisGone(v); continue; }
     if (v.dead) {
       if (v.air) {
         v.vy -= 30 * (v.gk || 1) * dt; v.x += v.vx * dt; v.z += v.vz * dt; v.y += v.vy * dt;
@@ -479,7 +483,7 @@ function rlStep3d(dt) {
     v.mdt = (v.mdt || 0) + dt;
     if (!crowd || (v.dead ? RV.t - v.diedT < 2.5 : v.mode !== 'stand' || (RV.fr + v.num) % 3 === 0)) { v.mixer.update(v.mdt); v.mdt = 0; v.pose = true; }
     if (v.px !== v.x || v.py !== v.y || v.pz !== v.z || v.pyaw !== v.yaw) { v.px = v.x; v.py = v.y; v.pz = v.z; v.pyaw = v.yaw; v.pose = true; }
-    v.obj.position.set(v.x, v.y, v.z); v.obj.rotation.set(0, v.yaw, 0);
+    v.obj.position.set(v.x, v.y - gk * BR3.GONE_SINK * sk, v.z); v.obj.rotation.set(0, v.yaw, 0); if (gk > 0) v.pose = true;
     if (skCh) { v.obj.scale.setScalar(RL_SOLDIER_S * sk); v.pose = true; }
     // кільце
     if (!v.dead || RV.t - v.diedT < 1.2) {
@@ -497,9 +501,8 @@ function rlStep3d(dt) {
   } else RV.spot.intensity *= 0.9;
   rlCamera(dt);
   { const c = RV.camera; c.updateMatrixWorld(); _rlFrM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); _rlFr.setFromProjectionMatrix(_rlFrM);
-    const bodies = RV.list.length > 150;   // натовп: тіла вибитих зникають через 10 с (інакше після кожної зони малюються сотні лежачих солдатів)
     for (const v of RV.list) {
-      if (bodies && v.dead && RV.t - v.diedT > 10) { v.obj.visible = false; continue; }
+      if (v.gone) continue;
       _rlSph.center.set(v.x, v.y + (v.mode === 'chute' ? 2.5 : 1) * sk, v.z); _rlSph.radius = (v.mode === 'chute' ? 6 : 4) * sk; v.obj.visible = _rlFr.intersectsSphere(_rlSph);
     } }
 }

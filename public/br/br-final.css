@@ -329,3 +329,44 @@
 #royale-shootout .sf-feed { top: 216px; }
 #royale-shootout.sf-touch .sf-mm { top: 6px; right: calc(6px + env(safe-area-inset-right, 0px)); width: 104px; height: 104px; border-width: 1.5px; }
 #royale-shootout.sf-touch .sf-feed { top: 118px; }
+
+/* ── спорядження бійця (лут): броня, шолом, аптечки, бронебійні; спільне з /play ── */
+.sf-kit { display: flex; gap: 12px; margin-top: 8px; }
+.sf-kit .lk { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font: 600 12px/1 var(--sf-f); color: #fff; opacity: 0.28; }
+.sf-kit .lk.on { opacity: 1; }
+.sf-kit .lk b { min-width: 0; font: 600 12px/1 var(--sf-f); font-variant-numeric: tabular-nums; }
+.sf-kit svg { width: 15px; height: 15px; fill: #f2f4f5; }
+.sf-kit .lk-vest.on svg { fill: #5aa9ff; } .sf-kit .lk-helm.on svg { fill: #b9c4d0; } .sf-kit .lk-med.on svg { fill: #46d47c; } .sf-kit .lk-ammo.on svg { fill: #ffb62e; }
+
+/* ── друга зброя: плашки над набоями й окуляр снайперки ── */
+.sf-wp { position: absolute; right: 12px; bottom: 100%; margin-bottom: 8px; display: none; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sf-wp.two { display: flex; }
+.sf-wp .wp { display: flex; align-items: center; gap: 7px; padding: 4px 8px; background: var(--sf-bg, rgba(9, 11, 13, .7)); border-right: 3px solid transparent; opacity: .5; white-space: nowrap; }
+.sf-wp .wp.on { opacity: 1; border-right-color: var(--sf-acc, #53fc18); }
+.sf-wp .wp b { font: 600 11px/1 var(--sf-f); color: rgba(255, 255, 255, .6); }
+.sf-wp .wp svg { width: 46px; height: 18px; fill: #f2f4f5; }
+.sf-wp .wp i { font: 500 11px/1 var(--sf-f); font-style: normal; letter-spacing: .08em; text-transform: uppercase; color: #fff; }
+.sf-wp.two ~ em { margin-bottom: 74px !important; }
+.sf-tb-swap { right: calc(212px + env(safe-area-inset-right, 0px)); bottom: 34px; width: 50px; height: 50px; }
+#royale-shootout:not(.sf-two) .sf-tb-swap, body:not(.two) .p-swap { display: none; }
+.sf-touch .sf-wp, body.touch .sf-wp { display: none; }
+.br-scope { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: none; background: radial-gradient(circle at 50% 50%, transparent calc(44vmin - 2px), rgba(0, 0, 0, .55) 44vmin, #000 46vmin); }
+.br-scope.on { display: block; }
+.br-scope::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 32vmin, rgba(0, 0, 0, .35) 44vmin); }
+.br-scope svg { position: absolute; left: 50%; top: 50%; width: 92vmin; height: 92vmin; transform: translate(-50%, -50%); }
+.br-scope path { fill: none; stroke: #0a0c0e; } .br-scope .t { stroke-width: .16; } .br-scope .b { stroke-width: .9; } .br-scope circle { fill: #ff3b30; }
+.sf-kf i.sf-kf-sniper, .sf-kf i.sf-kf-shotgun { width: 40px; }
+.sf-kf i.sf-kf-sniper svg, .sf-kf i.sf-kf-shotgun svg { width: 40px; fill: #f2f4f5; stroke: none; }
+.sf-touch .sf-wp.two ~ em { margin-bottom: 6px !important; }
+
+/* ── «F — взять …»: обмін знайденої зброї; на телефоні — кнопка ── */
+.br-take { position: absolute; left: 50%; top: 67%; z-index: 7; transform: translateX(-50%); display: none; align-items: center; gap: 9px; padding: 8px 14px 8px 8px; border: 0; border-radius: 0; background: var(--sf-bg, rgba(9, 11, 13, .7)); color: #fff; pointer-events: none; white-space: nowrap; }
+.br-take b { min-width: 22px; padding: 5px 0; background: #f2f4f5; color: #090b0d; font: 600 13px/1 var(--sf-f); text-align: center; }
+.br-take svg { width: 46px; height: 18px; fill: #f2f4f5; }
+.br-take span { font: 500 14px/1 var(--sf-f); letter-spacing: .04em; }
+#royale-shootout.sf-me .br-take.on, #royale-shootout.sf-sbx-on .br-take.on, body.in-game .br-take.on { display: flex; }
+.sf-touch .br-take, body.touch .br-take { pointer-events: auto; padding: 12px 16px; }
+.sf-touch .br-take b, body.touch .br-take b { display: none; }
+
+/* значок перед ніком: робот — грає бот, телефон — людина з телефону */
+.br-ctl { width: .95em; height: .95em; margin-right: .4em; vertical-align: -.1em; fill: currentColor; stroke: none; }

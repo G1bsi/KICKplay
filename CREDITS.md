@@ -39,6 +39,9 @@
 
 ### Батл Рояль — текстури й скани Poly Haven (`public/models/br/tex/*`, `public/models/br/island_kitph.glb`)
 
+На великій карті (єдина на сайті) ці файли **більше не використовуються**: каміння, скеля, пеньок і цистерна — власні (`bigmap_nature.glb`, `blender/br_nature.py`),
+текстури рельєфу й атлас листя — намальовані кодом (`tex/o_t_*.jpg`, `o_rock.jpg`, `o_leaves.webp`, `o_tuft.webp`, `tools/br_textures_nature.py`), дороги — `bigmap_roads.glb` (`blender/br_roads.py`). Старі лишились для порівняння (`?ext=old`).
+
 Усе з [Poly Haven](https://polyhaven.com), ліцензія [CC0](https://creativecommons.org/publicdomain/zero/1.0/) (вказувати авторів не обовʼязково —
 записано для порядку). Текстури зведені до «множника деталей» поверх власної палітри (`tools/br_textures.py`), моделі спрощені й
 перефарбовані в сірий камінь (`blender/br_phkit.py`).
@@ -55,6 +58,10 @@
 
 Рельєф, дороги, поля, ліс, більшість будинків (`L_B*`), міст, причал, огорожі — власні, генерує `blender/br_bigmap.py`;
 процедурні текстури цегли, асфальту, профнастилу й бетону — `tools/br_textures_extra.py`.
+Будинки й авто `K_S_*` у грі — власні моделі (`bigmap_own.glb`, скрипт `blender/br_bigmap_own.py`), зроблені з нуля **за зразком** моделей зі списку нижче;
+власні процедурні поверхні `tex/o_*.jpg` — `tools/br_textures_own.py` (замінили поверхні Poly Haven `p_*` у Батл Роялі).
+Самі старі моделі лишились лише для порівняння (`?ext=old`).
+
 Окремий набір `bigmap_ext.glb` (`K_S_*`) — моделі зі [Sketchfab](https://sketchfab.com), ліцензія
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Змінено: зменшено текстури, прибрано землю/траву зі сцен, змінено масштаб,
 обʼєднано в одну модель;
@@ -70,7 +77,7 @@
 - **Warehouses** — автор 99.Miles (`S_brickstore`). https://sketchfab.com/3d-models/e6e105d35b3f486292c42ffa52f363c0
 - **Crashed Abandoned Car - Game Ready** — автор rashad-brahimli (`S_car1`). https://sketchfab.com/3d-models/66ef51a84c9843dda53bf0b4b9020011
 
-### Батл Рояль — боєць і зброя від першої особи (`public/models/br/soldier3.glb`, `fpgun2.glb`, `blender/br_soldier3.py`, джерела в `blender/src/`)
+### Батл Рояль — попередній боєць (вмикається лише `?sold=old`; звичайний — власний `soldier4.glb`/`fpgun4.glb`, зброя `guns.glb` теж власна) (`public/models/br/soldier3.glb`, `fpgun2.glb`, `blender/br_soldier3.py`, джерела в `blender/src/`)
 
 Обидві моделі — [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/), Sketchfab. Змінено: тіло посаджено на наш
 скелет з анімаціями (нові ваги, зігнуті пальці), з текстури прибрано напис на спині, додано кольорові пов'язки гравця;
