@@ -21,7 +21,10 @@
     let a = AV.get(k);
     if (!a) {
       a = { img: new Image(), ok: false }; a.img.decoding = 'async';
-      a.img.onload = () => { a.ok = a.img.naturalWidth > 0; };
+      a.img.onload = () => {   // розкодовуємо заздалегідь: інакше перший показ аватарки гальмує кадр
+        if (!(a.img.naturalWidth > 0)) return;
+        (a.img.decode ? a.img.decode().catch(() => {}) : Promise.resolve()).then(() => { a.ok = true; });
+      };
       a.img.src = '/api/avatar/' + encodeURIComponent(name);
       AV.set(k, a);
     }
@@ -68,12 +71,15 @@
     return fs;
   }
 
-  function drawCard(c, name, cx, cy, sc, alpha, win, glowK) {
-    const w = CW * sc, h = CH * sc, x = cx - w / 2, y = cy - h / 2, hue = hueOf(name);
-    c.save(); c.globalAlpha = alpha;
+  // картка малюється один раз у власну картинку, а в кадрі лише їде й масштабується цілою: якщо писати нік у кожному кадрі,
+  // розмір літер стрибає по цілому пікселю, а самі літери липнуть до піксельної сітки — ніки «дьоргаються»
+  const PAD = 34, SPR = new Map();
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => SPR.clear());   // шрифт довантажився — перемалювати
+  function paintCard(c, name, cx, cy, win, av, bk) {   // bk — тінь canvas не масштабує сама
+    const sc = 1, w = CW, h = CH, x = cx - w / 2, y = cy - h / 2, hue = hueOf(name);
+    c.save();
     // тінь і тіло
-    if (win) { c.shadowColor = 'rgba(255,201,61,' + (0.55 + 0.35 * glowK) + ')'; c.shadowBlur = 40 * sc; }
-    else { c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 18 * sc; c.shadowOffsetY = 8 * sc; }
+    if (!win) { c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 18 * bk; c.shadowOffsetY = 8 * bk; }
     rr(c, x, y, w, h, 18 * sc);
     const g = c.createLinearGradient(x, y, x, y + h);
     if (win) { g.addColorStop(0, '#ffe48a'); g.addColorStop(0.5, '#ffc93d'); g.addColorStop(1, '#ff9f1c'); }
@@ -87,7 +93,6 @@
     // аватарка
     const r = 46 * sc, ay = y + h * 0.40;
     c.save(); c.beginPath(); c.arc(cx, ay, r, 0, Math.PI * 2); c.closePath();
-    const av = avatar(name);
     if (av.ok) { c.clip(); c.drawImage(av.img, cx - r, ay - r, r * 2, r * 2); }
     else {
       const ag = c.createLinearGradient(cx - r, ay - r, cx + r, ay + r); ag.addColorStop(0, 'hsl(' + hue + ',75%,58%)'); ag.addColorStop(1, 'hsl(' + ((hue + 40) % 360) + ',70%,42%)');
@@ -103,9 +108,33 @@
     c.fillText(String(name), cx, y + h * 0.80);
     c.restore();
   }
+  function sprite(name, win) {
+    const av = avatar(name), res = Math.min(2, S.dpr * 1.5), key = (win ? '*' : '') + name;
+    let s = SPR.get(key);
+    if (s && s.ok === av.ok && s.res === res) { SPR.delete(key); SPR.set(key, s); return s.cv; }   // найсвіжіші — в кінці
+    const cv = (s && s.cv) || document.createElement('canvas'), c = cv.getContext('2d');
+    cv.width = Math.round((CW + PAD * 2) * res); cv.height = Math.round((CH + PAD * 2) * res);
+    c.setTransform(res, 0, 0, res, 0, 0);
+    paintCard(c, name, PAD + CW / 2, PAD + CH / 2, win, av, res / S.dpr);
+    SPR.delete(key); SPR.set(key, { cv, ok: av.ok, res });
+    if (SPR.size > 70) SPR.delete(SPR.keys().next().value);
+    return cv;
+  }
+  function drawCard(c, name, cx, cy, sc, alpha, win, glowK) {
+    c.globalAlpha = alpha;
+    if (win) {   // сяйво переможця пульсує — його малюємо щокадру, під карткою
+      const w = CW * sc, h = CH * sc;
+      c.save(); c.shadowColor = 'rgba(255,201,61,' + (0.55 + 0.35 * glowK) + ')'; c.shadowBlur = 40 * sc; c.fillStyle = '#ffc93d';
+      rr(c, cx - w / 2 + 1, cy - h / 2 + 1, w - 2, h - 2, 18 * sc); c.fill(); c.restore();
+    }
+    const W = (CW + PAD * 2) * sc, H = (CH + PAD * 2) * sc;
+    c.drawImage(sprite(name, win), cx - W / 2, cy - H / 2, W, H);
+    c.globalAlpha = 1;
+  }
 
   // ── кадр ──
-  function frame(now) {
+  function frame(now, even) {
+    if (even != null) now = even;   // рівний час кадру (kpspeed.js)
     if (!S || !S.ov.classList.contains('visible') || !S.ov.classList.contains('rl2')) { if (S) S.raf = 0; return; }
     S.raf = requestAnimationFrame(frame);
     const c = S.ctx, W = S.w, H = S.h, mid = W / 2, cy = H / 2 + 6;
@@ -114,16 +143,17 @@
     // рух: позиція стрічки x (у пікселях від початку) за кривою
     let x = S.x, speed = 0;
     if (S.free) {                                            // розгін, поки чекаємо результат random.org
-      const f = S.free, dt = Math.min(0.05, (now - (S.lastT || now)) / 1000);
+      const f = S.free, dt = Math.max(0, Math.min(0.05, (now - (S.lastT || now)) / 1000));
       f.v = Math.min(f.vmax, f.v + f.acc * dt); x += f.v * dt; speed = f.v;
-      ensureItems(Math.ceil((x + W) / STEP) + 4);
+      ensureItems(Math.ceil((x + W) / STEP) + 12);
     } else if (S.anim) {
-      const a = S.anim, k = Math.min(1, (now - a.t0) / a.ms);
+      const a = S.anim, k = Math.max(0, Math.min(1, (now - a.t0) / a.ms));
       const e = a.p === 'io' ? k * k * (3 - 2 * k) : 1 - Math.pow(1 - k, a.p || 4.2);   // плавне гальмування ('io' — м'яка доводка в центр)
       x = a.from + (a.to - a.from) * e;
       speed = Math.abs(x - S.x) / Math.max(1, now - (S.lastT || now)) * 1000;
       if (k >= 1) { S.anim = null; a.done(); }
     }
+    const dtF = Math.max(0, Math.min(0.05, (now - (S.lastT || now)) / 1000));
     S.lastT = now; S.x = x; S.speed = speed;
 
     // клацання: індекс картки під стрілкою змінився
@@ -151,6 +181,8 @@
     const first = Math.max(0, Math.floor((x - mid) / STEP) - 1), last = Math.min(S.items.length - 1, Math.ceil((x + mid) / STEP) + 1);
     const order = [];
     for (let i = first; i <= last; i++) order.push(i);
+    // картки, що от-от виїдуть праворуч, готуємо заздалегідь (аватарка — ще раніше), щоб показ не гальмував кадр
+    for (let i = last + 1; i <= Math.min(S.items.length - 1, last + 10); i++) { avatar(S.items[i]); if (i === last + 1 + (S.pre = ((S.pre || 0) + 1) % 3)) sprite(S.items[i], false); }
     order.sort((a, b) => Math.abs(b * STEP - x) - Math.abs(a * STEP - x));     // центральні — зверху
     for (const i of order) {
       const dx = i * STEP - x, n = Math.min(1, Math.abs(dx) / (mid + STEP));
@@ -163,7 +195,7 @@
     }
 
     // стрілка: тонкий промінь + два трикутники, «підстрибує» на клацанні
-    S.ptrKick = Math.max(0, (S.ptrKick || 0) - 0.12);
+    S.ptrKick = Math.max(0, (S.ptrKick || 0) - 7.2 * dtF);
     const col = S.won ? '#ffc93d' : '#53fc18', kick = S.ptrKick * 5;
     c.save(); c.shadowColor = col; c.shadowBlur = 16;
     const lg = c.createLinearGradient(0, 12, 0, H - 12); lg.addColorStop(0, col); lg.addColorStop(0.5, S.won ? 'rgba(255,201,61,.15)' : 'rgba(83,252,24,.25)'); lg.addColorStop(1, col);
@@ -180,8 +212,8 @@
 
     // конфеті
     for (let i = S.parts.length - 1; i >= 0; i--) {
-      const p = S.parts[i]; p.vy += 900 / 60; p.vx *= 0.99;
-      p.x += p.vx / 60; p.y += p.vy / 60; p.r += p.vr / 60; p.life -= 1 / 60;
+      const p = S.parts[i]; p.vy += 900 * dtF; p.vx *= Math.pow(0.55, dtF);
+      p.x += p.vx * dtF; p.y += p.vy * dtF; p.r += p.vr * dtF; p.life -= dtF;
       if (p.life <= 0 || p.y > H + 30) { S.parts.splice(i, 1); continue; }
       c.save(); c.translate(p.x, p.y); c.rotate(p.r); c.globalAlpha = Math.min(1, p.life * 1.5);
       c.fillStyle = p.c; c.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2 * (0.4 + 0.6 * Math.abs(Math.sin(p.r * 2)))); c.restore();
@@ -194,7 +226,8 @@
       S.parts.push({ x: S.w / 2 + (Math.random() - 0.5) * 80, y: S.h / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6, vr: (Math.random() - 0.5) * 16, s: 7 + Math.random() * 7, c: COLS[i % COLS.length], life: 1.6 + Math.random() * 1.2 });
     }
   }
-  const move = (to, ms, p) => new Promise(done => { S.anim = { from: S.x, to, ms, p, t0: performance.now(), done }; });
+  // відлік — від останнього показаного кадру: інакше на стику розгону й гальмування стрічка на мить завмирала
+  const move = (to, ms, p) => new Promise(done => { S.anim = { from: S.x, to, ms, p, t0: Math.max(S.lastT || 0, performance.now() - 60), done }; });
   function ensureItems(n) { while (S.items.length < n) S.items.push(S.pick()); }
 
   // ── прокрут барабана — і для «Дефолту», і для інших режимів (window.rouletteSpin) ──
@@ -264,10 +297,10 @@
     if (my !== token) return null;
     await new Promise(r => setTimeout(r, fast ? 240 : slow ? 650 : 380));
     if (my !== token) return null;
-    await move(WINi * STEP, fast ? 400 : slow ? 1000 : 520, slow ? 'io' : undefined);                     // доводка точно в центр
+    await move(WINi * STEP, fast ? 400 : slow ? 1000 : 520, 'io');                     // доводка точно в центр
     if (my !== token) return null;
 
-    S.won = performance.now(); lock(); burst(fast ? 110 : 140);
+    S.won = S.lastT; lock(); burst(fast ? 110 : 140);
     return winner;
   }
 

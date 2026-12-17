@@ -24,7 +24,8 @@
   }
 
   perf.now = vnow;
-  window.requestAnimationFrame = cb => realRAF(() => cb(vnow()));
+  // другий аргумент — рівний час самого кадру (від екрана), а не мить, коли браузер дійшов до коду: за ним рух без дрібних ривків
+  window.requestAnimationFrame = cb => realRAF(ts => cb(vnow(), vbase + (ts - base) * speed));
   window.setTimeout = function (fn, ms) {
     const args = Array.prototype.slice.call(arguments, 2);
     const d = speed > 1 && ms > 0 ? ms / speed : ms;

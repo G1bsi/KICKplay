@@ -832,7 +832,8 @@ function zoneSpeed(n) { return WIDE ? (n <= 3 ? 7 : n <= 6 ? 5.5 : 4.5) : 3.6; }
 function zoneGo(P, n) {
   const Z = G.zone, { r1, x1, z1 } = P;
   let need = 0; for (const f of alive()) need = Math.max(need, Math.hypot(f.x - x1, f.z - z1) - r1);   // найдальшому має вистачити часу добігти
-  const dur = Math.max(WIDE ? 4 : 6, (Z.r - r1 + Math.hypot(x1 - Z.x, z1 - Z.z)) / zoneSpeed(n), need / 4.5 + 1);
+  const dur = Math.max(WIDE ? 4 : 6, (Z.r - r1 + Math.hypot(x1 - Z.x, z1 - Z.z)) / zoneSpeed(n), need / 4.5 + 1), A = Z.anim;
+  if (A && dur >= A.d - A.t) return;   // коло вже йде і встигне раніше — не сповільнюємо
   Z.anim = { t: 0, d: dur, r0: Z.r, r1, x0: Z.x, z0: Z.z, x1, z1 };
   const p = zonePause(n); G.zoneNext = G.fightT + dur + p; G.zoneSpan = p;
 }
@@ -865,12 +866,10 @@ function zonePlan() {
 function zoneTick(dt) {
   if (G.zoneNext > 1e8) return;   // «прогулянка»: зони немає
   const n = alive().length;
-  if (G.zoneN != null && n < G.zoneN && n > 1) {   // когось вибили: коло, що вже йде, плавно прискорюється й цілить у менше — без зупинок і стрибків
-    const Z = G.zone, A = Z && Z.anim, big = zoneWant(n) * 1.5;
-    if (A) {
-      if (A.r1 > big && Z.r > A.r1 + 2) zoneGo(zonePlan(), n);
-      else if (zoneSpeed(n) > zoneSpeed(G.zoneN)) zoneGo(A, n);
-    } else { if (G.plan && G.plan.r1 > big) G.plan = null; const p = zonePause(n); if (Z && G.zoneNext - G.fightT > p) { G.zoneNext = G.fightT + p; G.zoneSpan = p; } }
+  if (G.zoneN != null && n < G.zoneN && n > 1) {   // когось вибили: край може прискоритись, а пауза — скоротитись;
+    const Z = G.zone, A = Z && Z.anim, p = zonePause(n);   // саме ж наступне коло, раз показане на карті, вже не міняється — люди біжать саме туди
+    if (A) { if (zoneSpeed(n) > zoneSpeed(G.zoneN)) zoneGo(A, n); }
+    else if (Z && G.zoneNext - G.fightT > p) { G.zoneNext = G.fightT + p; G.zoneSpan = p; }
   }
   G.zoneN = n;
   if (!G.plan && !(G.zone && G.zone.anim)) G.plan = zonePlan();

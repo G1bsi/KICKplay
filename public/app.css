@@ -1549,6 +1549,8 @@
 /* ── Рулетка «Дефолт» — canvas-барабан (roulette2.js) ── */
 #rl2-stage { display: none; }
 #roulette-overlay.rl2 #roulette-track-area { display: none; }
+/* без розмиття сторінки під барабаном: браузер рахував його щокадру, і прокрут ішов нерівно */
+#roulette-overlay.rl2 { backdrop-filter: none; -webkit-backdrop-filter: none; background: radial-gradient(120% 60% at 50% -10%, rgba(var(--accent-rgb), .06), transparent 60%), rgba(8,8,10,.965); }
 #roulette-overlay.rl2 #rl2-stage {
   display: block; position: relative;
   width: min(94vw, 1240px); height: clamp(260px, 38vh, 330px);
