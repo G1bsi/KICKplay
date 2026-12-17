@@ -118,6 +118,29 @@
   // стан аватарок між перемальовуваннями списку (app.js оновлює його кожні 2 с):
   // 'ok' — фото є (з кешу браузера, без мигання), 'none' — фото немає, більше не питаємо
   const AV = new Map();
+  // нові фото вантажаться по черзі: не більше 3 одночасно, лише для видимих рядків і не під час гри —
+  // десятки запитів разом займали всі з'єднання, і модель режиму чекала в черзі
+  const avUrl = n => '/api/avatar/' + encodeURIComponent(n), avBusy = new Set();
+  let avT = 0;
+  function avLater(ms) { if (!avT) avT = setTimeout(avPump, ms); }
+  function avPump() {
+    avT = 0;
+    const box = $('main-box'); if (!box) return;
+    if (typeof phase !== 'undefined' && phase !== 'idle') return avLater(1000);
+    const b = box.getBoundingClientRect();
+    for (const img of box.querySelectorAll('img.p-img[data-n]')) {
+      if (avBusy.size >= 3) return;
+      const name = img.dataset.n, key = name.toLowerCase(), st = AV.get(key);
+      if (st === 'none') { img.remove(); continue; }
+      if (st === 'ok') { delete img.dataset.n; img.src = avUrl(name); img.classList.add('ok'); continue; }
+      if (avBusy.has(key)) continue;
+      const r = img.parentNode.getBoundingClientRect();
+      if (r.bottom < b.top - 150 || r.top > b.bottom + 150) continue;
+      avBusy.add(key);
+      const t = new Image(), end = ok => { AV.set(key, ok ? 'ok' : 'none'); avBusy.delete(key); avLater(0); };
+      t.onload = () => end(true); t.onerror = () => end(false); t.src = avUrl(name);
+    }
+  }
   function decorate() {
     const rows = document.querySelectorAll('#main-box .participant-row');
     rows.forEach((r, i) => {
@@ -134,15 +157,14 @@
       if (st !== 'none') {
         const img = document.createElement('img');
         img.className = 'p-img'; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
-        img.onload = () => { AV.set(key, 'ok'); img.classList.add('ok'); };
-        img.onerror = () => { AV.set(key, 'none'); img.remove(); };
-        img.src = '/api/avatar/' + encodeURIComponent(name);
-        if (st === 'ok') img.classList.add('ok');
+        if (st === 'ok') { img.src = avUrl(name); img.classList.add('ok'); }
+        else { img.dataset.n = name; avLater(60); }
         av.appendChild(img);
       }
       r.insertBefore(av, r.firstChild);
     });
     // найсвіжіший учасник (перший рядок — список розвернутий) підсвічений, поки приходять нові
+    if (document.querySelector('#main-box .pduo')) { lastCount = rows.length; return; }   // два списки — без підсвітки найсвіжішого
     if (rows.length > lastCount && rows[0]) rows[0].classList.add('fresh');
     else if (rows[0] && rows.length === lastCount && document.body.dataset.fresh === '1') rows[0].classList.add('fresh');
     document.body.dataset.fresh = rows.length > lastCount ? '1' : (document.body.dataset.fresh || '0');
@@ -162,6 +184,7 @@
     mirror('participants-count-title', 'tstat-part');
     mirror('winners-count-title', 'tstat-win');
     const mb = $('main-box');
+    if (mb) mb.addEventListener('scroll', () => avLater(120), { passive: true, capture: true });   // capture: колонки Kick / YouTube гортаються окремо
     if (mb) { decorate(); new MutationObserver(decorate).observe(mb, { childList: true, subtree: true }); }
     const rb = $('btn-reg-toggle');
     if (rb) { syncReg(); new MutationObserver(syncReg).observe(rb, { attributes: true, attributeFilter: ['class'] }); }

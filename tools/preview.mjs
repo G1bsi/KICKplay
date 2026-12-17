@@ -53,6 +53,9 @@ try {
   if (names.length) MOCK_PLAYERS = names;
 } catch { /* файла немає — лишаємось на запасному списку */ }
 
+// кожен третій підставний учасник — «з YouTube», щоб перевіряти окремі списки й розіграші
+const mockYt = () => MOCK_PLAYERS.filter((_, i) => i % 3 === 2);
+let lastSide = null;
 let lastWinnersN = 1;   // скільки переможців було на минулому старті (для рерола без body)
 const mockChecks = {};  // таймери підтвердження переможців — як raffleChecks у bot.js
 
@@ -144,8 +147,8 @@ const server = http.createServer((req, res) => {
       req.on('data', d => body += d);
       req.on('end', () => {
         try {
-          const { code, nick } = JSON.parse(body);
-          const ok = playRelay.chatCode('main', String(nick || '').trim(), String(code || '')) || runRelay.chatCode('main', String(nick || '').trim(), '!' + String(code || ''));
+          const { code, nick, plat } = JSON.parse(body);
+          const ok = playRelay.chatCode('main', String(nick || '').trim(), String(code || '')) || runRelay.chatCode('main', String(nick || '').trim(), '!' + String(code || ''), plat);
           res.end(JSON.stringify({ ok }));
         } catch { res.end('{"ok":false}'); }
       });
@@ -193,7 +196,7 @@ const server = http.createServer((req, res) => {
       const parts = MOCK_PLAYERS;   // тіньовий бан: заблоковані лишаються в списку (як у bot.js)
       return res.end(JSON.stringify({
         multistream: true, youtube: MOCK_YT_ON ? { handle: '@test', state: 'sleep', live: true, msgs: 0, lastMsgAgo: null, error: null } : { handle: '@test', off: true, state: 'off', live: false, msgs: 0 }, platform: MOCK_PLAT, twitch: { channel: MOCK_TW, state: MOCK_TW ? 'live' : 'off', msgs: 0, lastMsgAgo: null }, joinCmd: '!призы', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
-        participants: parts, count: parts.length,
+        participants: parts, count: parts.length, ytPlayers: mockYt(),
         game: null, winners: [], chatgameWinners: [], blacklist: MOCK_BL, blacklistRev: MOCK_BL_REV,
       }));
     }
@@ -327,15 +330,16 @@ const server = http.createServer((req, res) => {
       req.on('data', d => body += d);
       req.on('end', () => {
         let n = lastWinnersN;
-        try { n = Math.max(1, parseInt(JSON.parse(body).winners) || n); } catch { /* без body — як минулого разу */ }
+        try { n = Math.max(1, parseInt(JSON.parse(body).winners) || n); lastSide = JSON.parse(body).side || null; } catch { /* без body — як минулого разу */ }
         lastWinnersN = n;
-        const shuffled = [...MOCK_PLAYERS].sort(() => Math.random() - 0.5);
+        const yt = new Set(mockYt());
+        const shuffled = MOCK_PLAYERS.filter(p => !lastSide || yt.has(p) === (lastSide === 'yt')).sort(() => Math.random() - 0.5);
         if (url === '/api/raffle/fastreroll') {
           res.end(JSON.stringify({ ok: true, winners: shuffled.slice(0, n) }));
         } else {
           res.end(JSON.stringify({
             ok: true,
-            game: { winnersNeeded: n, gridSize: shuffled.length, cells: shuffled },
+            game: { winnersNeeded: n, side: lastSide, gridSize: shuffled.length, cells: shuffled },
           }));
         }
       });

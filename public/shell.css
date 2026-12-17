@@ -736,3 +736,95 @@ body:has(#mb2-overlay.visible) #kp-speed { bottom: 62px; }
 .winner-top .plat-ico { width: 16px; height: 16px; margin: 0 2px 0 0; }
 .wa-ic.plat { align-items: center !important; }
 .wa-ic.plat .plat-ico { width: 16px; height: 16px; margin: 0; }
+
+/* ══ Kick и YouTube отдельно (duo.js): два списки учасників, два барабани / револьвери / поля плинко, картка на двох ══ */
+.duo-kick { --dp: 83, 252, 24; } .duo-youtube { --dp: 255, 78, 69; } .duo-twitch { --dp: 169, 112, 255; }
+.duo-tag { display: inline-flex; align-items: center; gap: 9px; padding: 8px 15px 8px 10px; border-radius: 12px; background: linear-gradient(135deg, rgba(var(--dp), .26), rgba(var(--dp), .06)), rgba(12, 12, 20, .9); box-shadow: 0 8px 22px rgba(0, 0, 0, .4); color: #fff; font: 700 12px/1 var(--font-display); letter-spacing: .8px; text-transform: uppercase; white-space: nowrap; }
+.duo-tag b { font: inherit; }
+.duo-tag img, .duo-tag svg { width: 20px; height: 20px; margin: 0; flex: none; }
+/* списки */
+/* кожна колонка гортається окремо — коротший список не їде в порожнечу за довшим */
+#main-box:has(> .pduo) { overflow: hidden; }
+.pduo { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 14px; height: 100%; }
+.pduo-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.pduo-l { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; overscroll-behavior: contain; }
+.pduo-l::-webkit-scrollbar { width: 6px; } .pduo-l::-webkit-scrollbar-track { background: transparent; }
+.pduo-l::-webkit-scrollbar-thumb { background: rgba(var(--dp), .35); border-radius: 999px; } .pduo-l::-webkit-scrollbar-thumb:hover { background: rgba(var(--dp), .6); }
+.pduo-h { flex: none; display: flex; align-items: center; gap: 10px; height: 46px; margin-bottom: 10px; padding: 0 8px 0 13px; border-radius: 14px; background: linear-gradient(100deg, rgba(var(--dp), .24), rgba(var(--dp), .07) 70%), #12121c; }
+.pduo-h img { width: 22px; height: 22px; margin: 0; flex: none; }
+.pduo-h h3 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 700 13px/1.3 var(--font-display); letter-spacing: .8px; text-transform: uppercase; color: #fff; }
+.pduo-n { padding: 5px 9px; border-radius: 999px; font: 700 11px/1 var(--font-display); font-variant-numeric: tabular-nums; color: rgb(var(--dp)); background: rgba(var(--dp), .14); }
+.pduo-roll { display: none; align-items: center; gap: 5px; margin-left: auto; height: 30px; padding: 0 12px 0 8px; border: 0; border-radius: 10px; cursor: pointer; font: 700 10.5px/1 var(--font-display); letter-spacing: .5px; text-transform: uppercase; color: #fff; background: rgba(var(--dp), .3); transition: background .15s, color .15s; }
+.duo-mode .pduo-roll { display: inline-flex; }
+.pduo-roll svg { width: 15px; height: 15px; fill: currentColor; }
+.pduo-roll:hover:not(:disabled) { background: rgb(var(--dp)); color: #0b0b12; }
+.pduo-roll:disabled { opacity: .35; cursor: default; }
+.pduo .participants-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.pduo-e { padding: 18px 8px; color: var(--text-faint); font: 600 13px var(--font-ui); }
+#duo-toast { position: fixed; left: 50%; top: 22px; transform: translate(-50%, -20px); z-index: 99999; padding: 12px 20px; border-radius: 14px; background: rgba(20, 20, 30, .96); border: 1px solid rgba(255, 201, 61, .5); color: #ffe3a0; font: 700 14px var(--font-ui); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; }
+#duo-toast.on { opacity: 1; transform: translate(-50%, 0); }
+/* «Дефолт»: дві доріжки одна над одною */
+#rl2-duo { display: none; }
+#roulette-overlay.rl2duo #rl2-stage { display: none; }
+#roulette-overlay.rl2duo #rl2-duo { display: flex; flex-direction: column; gap: 16px; }
+.rl2-lane { position: relative; width: min(94vw, 1240px); height: clamp(190px, 31vh, 300px); border-radius: 26px; overflow: hidden; border: 1px solid var(--border-strong);
+  background: radial-gradient(60% 90% at 50% 50%, rgba(var(--accent-rgb), .07), transparent 70%), linear-gradient(180deg, rgba(22, 22, 36, .85), rgba(7, 7, 12, .95)); box-shadow: 0 20px 60px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .06); }
+.rl2-lane canvas { display: block; }
+.rl2-tag { position: absolute; left: 14px; top: 12px; z-index: 2; }
+#roulette-overlay-controls.duo .kp-dock-ban { display: none; }
+/* револьвери поруч */
+.rev-half { display: none; position: absolute; top: 0; bottom: 0; width: 50%; }
+.rev-half-main { left: 0; } .rev-half-yt { right: 0; border-left: 1px solid rgba(255, 255, 255, .08); }
+#revolver-overlay.revduo .rev-half { display: block; }
+#revolver-overlay.revduo #revolver-area > .rev3d-canvas, #revolver-overlay.revduo #revolver-area > .rev3d-labels { display: none; }
+.rev-tag { position: absolute; top: 4vh; left: 0; right: 0; z-index: 2; text-align: center; }
+/* плинко поруч, панель ставки — посередині між полями */
+.pl-lane { position: absolute; inset: 0; display: none; }
+#plinko-overlay:not(.plduo) .pl-lane-one, #plinko-overlay.plduo .pl-lane-main, #plinko-overlay.plduo .pl-lane-yt { display: block; }
+#plinko-overlay.plduo .pl-lane-main { right: calc(50% + 120px); } #plinko-overlay.plduo .pl-lane-yt { left: calc(50% + 120px); }
+#plinko-overlay.plduo .pl-panel { left: 50%; transform: translate(-50%, -50%); width: 224px; }
+.pl-side:not(:empty) { display: flex; justify-content: center; margin-bottom: 8px; }
+#plinko-overlay.plduo .pl-top { top: 1.5vh; }
+#plinko-overlay.plduo .pl-who { padding: 7px 18px 7px 7px; gap: 10px; } #plinko-overlay.plduo .pl-av { width: 42px; height: 42px; }
+#plinko-overlay.plduo .pl-who-n { font-size: 19px; max-width: 22vw; }
+#plinko-overlay.plduo .pl-result { padding: 18px 28px; } #plinko-overlay.plduo .pl-res-v { font-size: clamp(34px, 6.4vh, 64px); }
+/* Cash Hunt: чиє табло */
+#ch-side { position: absolute; top: 2.5vh; left: 2.5vw; z-index: 3; pointer-events: none; }
+#ch-side .duo-tag { font-size: 15px; padding: 10px 18px 10px 12px; } #ch-side .duo-tag img { width: 26px; height: 26px; }
+#cashhunt-overlay #cashhunt-controls .ch-next { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; padding: 14px 28px; border-radius: 14px; font: 800 14px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase; color: #2b1a00; background: var(--winner-fill); border: 1px solid rgba(255, 255, 255, .5); box-shadow: 0 12px 34px rgba(0, 0, 0, .5); }
+.ch-next img { width: 20px; height: 20px; }
+/* картка двох переможців */
+#winner-announce.duo { flex-direction: column; gap: 16px; }
+#winner-announce.duo > .wa-stage { display: none; }
+.duo-row { position: relative; z-index: 2; display: flex; justify-content: center; align-items: flex-start; gap: clamp(16px, 3vw, 48px); width: min(96vw, 1320px); }
+#winner-announce .duo-stage { flex: 1 1 0; min-width: 0; max-width: 620px; padding: 8px; }
+#winner-announce .duo-stage .wa-hero { width: clamp(130px, 20vh, 200px); }
+#winner-announce .duo-stage .wa-rays { inset: -60%; }
+#winner-announce .duo-stage .wa-card { width: 100%; }
+#winner-announce .duo-stage .wa-name { font-size: clamp(26px, 3.6vw, 56px); }
+#winner-announce .duo-stage .wa-info { max-width: 100%; }
+#winner-announce .duo-stage .wa-msg { max-width: 100%; font-size: clamp(17px, 1.7vw, 26px); }
+#winner-announce .duo-stage.expiring .wa-ring-fg, #winner-announce .duo-stage.timeout .wa-ring-fg { stroke: var(--danger); filter: drop-shadow(0 0 10px rgba(var(--danger-rgb), .9)); }
+#winner-announce .duo-stage.answered .wa-ring-fg { stroke: var(--accent); stroke-dashoffset: 0 !important; filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), .9)); }
+.duo-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.duo-re { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; cursor: pointer; font: 700 12.5px/1 var(--font-ui); color: rgba(255, 255, 255, .75); background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .14); }
+.duo-re:hover { color: #fff; border-color: rgba(255, 201, 61, .6); } .duo-re svg { width: 14px; height: 14px; margin: 0; }
+.duo-ban { color: #ffb3bf; } .duo-ban.on { background: var(--danger); color: #fff; }
+#winner-announce .duo-close { position: relative; z-index: 4; }
+@media (max-width: 760px) { .pduo { grid-template-columns: 1fr; grid-template-rows: none; height: auto; } .pduo-l { max-height: 45vh; } }
+#duo-only { position: fixed; left: 16px; bottom: 16px; z-index: 99990; display: none; align-items: center; gap: 8px; padding: 9px 14px 9px 10px; border-radius: 12px; pointer-events: none; color: #fff; font: 700 11px/1 var(--font-display); letter-spacing: .5px; background: linear-gradient(135deg, rgba(var(--dp), .3), rgba(var(--dp), .08)), rgba(12, 12, 20, .92); box-shadow: 0 8px 22px rgba(0, 0, 0, .45); }
+#duo-only.on { display: flex; } #duo-only.up { bottom: auto; top: 58px; } #duo-only img { width: 18px; height: 18px; margin: 0; } #duo-only b { font: inherit; }
+#winner-announce .duo-stage .wa-ic.plat { display: none; }   /* платформа вже на плашці над аватаркою */
+/* Плинко: панель ставки — усе по центру, підпис в один рядок */
+#plinko-overlay .pl-panel { padding: 16px; } #plinko-overlay .pl-panel-h { justify-content: center; }
+#plinko-overlay.plduo .pl-panel { width: 236px; }
+#plinko-overlay .pl-panel-h .pl-panel-s { font-size: 11px; white-space: nowrap; }
+#plinko-overlay .pl-who-k { white-space: nowrap; }
+#plinko-overlay .pl-range { gap: 6px; }
+#plinko-overlay .pl-range .pl-field { flex: 1 1 0; min-width: 0; text-align: center; }
+#plinko-overlay .pl-range .pl-field span { letter-spacing: 1.5px; text-indent: 1.5px; white-space: nowrap; }
+#plinko-overlay .pl-dash { flex: none; width: 12px; height: 44px; padding: 0; display: grid; place-items: center; }
+#plinko-overlay .pl-range .pl-field input { height: 44px; padding: 0 8px; }
+#plinko-overlay .pl-maxwin { margin: 0; text-align: center; white-space: nowrap; min-height: 12px; }
+#plinko-overlay .pl-shuffle { width: 100%; margin: 0; letter-spacing: 1.5px; }
+#plinko-overlay .pl-shuffle:focus, #plinko-overlay .pl-shuffle:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(var(--winner-rgb), .2); }

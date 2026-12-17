@@ -12,7 +12,6 @@
   const orig = { start: window.startRoulette, hide: window.hideRouletteOverlay };
   const CW = 168, GAP = 16, STEP = CW + GAP, CH = 212;     // картка, крок, висота (CSS-пікселі)
   const N = 72, WIN = 62;                                  // довжина стрічки й місце переможця
-  let S = null, token = 0;
 
   // ── аватарки: той самий ендпоінт, що й у списку учасників (браузер уже має їх у кеші) ──
   const AV = new Map();
@@ -33,36 +32,12 @@
   function hueOf(s) { let h = 2166136261; s = String(s).toLowerCase(); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 360; }
 
   // ── звук (ElevenLabs, sfx/rl-*.mp3 через KPS): клацання під стрілкою, «вжух» на старті, удар-дзвін на зупинці ──
-  const snd = (n, v, r) => { if (window.KPS) KPS.play(n, v, r); };
+  const sndAt = {};   // два барабани стартують і стають разом — «вжух» і дзвін граємо один раз
+  const snd = (n, v, r) => { const t = performance.now(); if (n !== 'rl-tick' && t - (sndAt[n] || -1e9) < 60) return; sndAt[n] = t; if (window.KPS) KPS.play(n, v, r); };
   function ac() { return window.KPS ? KPS.ctx() : null; }
   function tick(speed) { snd('rl-tick', 0.45, 0.9 + Math.min(1, speed / 3000) * 0.35); }
   function whoosh(dur) { snd('rl-whoosh', 0.55, Math.max(0.75, Math.min(1.35, 1.9 / dur))); }
   function lock() { snd('rl-win', 0.8); }
-
-  // ── сцена ──
-  function ensureStage() {
-    const ov = document.getElementById('roulette-overlay');
-    let host = document.getElementById('rl2-stage');
-    if (!host) {
-      host = document.createElement('div'); host.id = 'rl2-stage';
-      host.innerHTML = '<canvas></canvas>';
-      ov.insertBefore(host, document.getElementById('roulette-overlay-controls'));
-    }
-    const cv = host.querySelector('canvas'), ctx = cv.getContext('2d');
-    if (!ctx) return null;
-    S = S || {};
-    Object.assign(S, { ov, host, cv, ctx });
-    resize();
-    return S;
-  }
-  function resize() {
-    if (!S) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1), w = S.host.clientWidth || 1000, h = S.host.clientHeight || 300;
-    S.w = w; S.h = h; S.dpr = dpr;
-    S.cv.width = Math.round(w * dpr); S.cv.height = Math.round(h * dpr);
-    S.cv.style.width = w + 'px'; S.cv.style.height = h + 'px';
-  }
-  window.addEventListener('resize', () => { if (S && S.ov.classList.contains('rl2')) resize(); });
 
   function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
   function fitText(c, text, maxW, size, weight, font) {
@@ -108,19 +83,19 @@
     c.fillText(String(name), cx, y + h * 0.80);
     c.restore();
   }
-  function sprite(name, win) {
-    const av = avatar(name), res = Math.min(2, S.dpr * 1.5), key = (win ? '*' : '') + name;
+  function sprite(name, win, dpr) {
+    const av = avatar(name), res = Math.min(2, dpr * 1.5), key = (win ? '*' : '') + name;
     let s = SPR.get(key);
     if (s && s.ok === av.ok && s.res === res) { SPR.delete(key); SPR.set(key, s); return s.cv; }   // найсвіжіші — в кінці
     const cv = (s && s.cv) || document.createElement('canvas'), c = cv.getContext('2d');
     cv.width = Math.round((CW + PAD * 2) * res); cv.height = Math.round((CH + PAD * 2) * res);
     c.setTransform(res, 0, 0, res, 0, 0);
-    paintCard(c, name, PAD + CW / 2, PAD + CH / 2, win, av, res / S.dpr);
+    paintCard(c, name, PAD + CW / 2, PAD + CH / 2, win, av, res / dpr);
     SPR.delete(key); SPR.set(key, { cv, ok: av.ok, res });
-    if (SPR.size > 70) SPR.delete(SPR.keys().next().value);
+    if (SPR.size > 140) SPR.delete(SPR.keys().next().value);
     return cv;
   }
-  function drawCard(c, name, cx, cy, sc, alpha, win, glowK) {
+  function drawCard(c, name, cx, cy, sc, alpha, win, glowK, dpr) {
     c.globalAlpha = alpha;
     if (win) {   // сяйво переможця пульсує — його малюємо щокадру, під карткою
       const w = CW * sc, h = CH * sc;
@@ -128,14 +103,43 @@
       rr(c, cx - w / 2 + 1, cy - h / 2 + 1, w - 2, h - 2, 18 * sc); c.fill(); c.restore();
     }
     const W = (CW + PAD * 2) * sc, H = (CH + PAD * 2) * sc;
-    c.drawImage(sprite(name, win), cx - W / 2, cy - H / 2, W, H);
+    c.drawImage(sprite(name, win, dpr), cx - W / 2, cy - H / 2, W, H);
     c.globalAlpha = 1;
   }
 
+  // ── барабан: їх може бути два одночасно (Kick і YouTube окремо — duo.js), у кожного свій стан S ──
+  const reels = [];
+  function makeReel(hostId) {
+  let S = null, token = 0;
+  function ensureStage() {
+    const ov = document.getElementById('roulette-overlay');
+    let host = document.getElementById(hostId);
+    if (!host) {   // звичайний барабан; доріжки для двох створює duoStage()
+      host = document.createElement('div'); host.id = hostId;
+      ov.insertBefore(host, document.getElementById('roulette-overlay-controls'));
+    }
+    let cv = host.querySelector('canvas');
+    if (!cv) { cv = document.createElement('canvas'); host.appendChild(cv); }
+    const ctx = cv.getContext('2d');
+    if (!ctx) return null;
+    S = S || { parts: [], items: [] };
+    Object.assign(S, { ov, host, cv, ctx });
+    resize();
+    return S;
+  }
+  function resize() {
+    if (!S) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), w = S.host.clientWidth || 1000, h = S.host.clientHeight || 300;
+    const z = Math.min(1, h / 262);   // низька доріжка — усе трохи менше, щоб картка влізла
+    S.w = w / z; S.h = h / z; S.dpr = dpr * z;
+    S.cv.width = Math.round(w * dpr); S.cv.height = Math.round(h * dpr);
+    S.cv.style.width = w + 'px'; S.cv.style.height = h + 'px';
+  }
   // ── кадр ──
   function frame(now, even) {
     if (even != null) now = even;   // рівний час кадру (kpspeed.js)
-    if (!S || !S.ov.classList.contains('visible') || !S.ov.classList.contains('rl2')) { if (S) S.raf = 0; return; }
+    // прихований барабан (одиночний під час подвійного прокруту й навпаки) не малюємо — зайве навантаження
+    if (!S || !S.ov.classList.contains('visible') || !S.ov.classList.contains('rl2') || S.ov.classList.contains('rl2duo') !== (hostId !== 'rl2-stage')) { if (S) S.raf = 0; return; }
     S.raf = requestAnimationFrame(frame);
     const c = S.ctx, W = S.w, H = S.h, mid = W / 2, cy = H / 2 + 6;
     c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0); c.clearRect(0, 0, W, H);
@@ -182,7 +186,7 @@
     const order = [];
     for (let i = first; i <= last; i++) order.push(i);
     // картки, що от-от виїдуть праворуч, готуємо заздалегідь (аватарка — ще раніше), щоб показ не гальмував кадр
-    for (let i = last + 1; i <= Math.min(S.items.length - 1, last + 10); i++) { avatar(S.items[i]); if (i === last + 1 + (S.pre = ((S.pre || 0) + 1) % 3)) sprite(S.items[i], false); }
+    for (let i = last + 1; i <= Math.min(S.items.length - 1, last + 10); i++) { avatar(S.items[i]); if (i === last + 1 + (S.pre = ((S.pre || 0) + 1) % 3)) sprite(S.items[i], false, S.dpr); }
     order.sort((a, b) => Math.abs(b * STEP - x) - Math.abs(a * STEP - x));     // центральні — зверху
     for (const i of order) {
       const dx = i * STEP - x, n = Math.min(1, Math.abs(dx) / (mid + STEP));
@@ -190,7 +194,7 @@
       let sc = 1 - 0.22 * n * n, al = 1 - (S.slow ? 0.45 : 0.75) * n * n;
       if (S.won) { if (isWin) sc *= 1 + 0.16 * Math.min(1, (now - S.won) / 450); else al *= 0.35; }
       if (blur > 0.6 && !isWin) c.filter = 'blur(' + blur.toFixed(1) + 'px)';
-      drawCard(c, S.items[i], mid + dx * (1 - 0.06 * n), cy + 14 * n * n, sc, al, isWin, 0.5 + 0.5 * Math.sin(now / 220));
+      drawCard(c, S.items[i], mid + dx * (1 - 0.06 * n), cy + 14 * n * n, sc, al, isWin, 0.5 + 0.5 * Math.sin(now / 220), S.dpr);
       c.filter = 'none';
     }
 
@@ -237,7 +241,7 @@
   async function spin(opts) {
     const fast = !!opts.fast, slow = !!opts.slow && !fast;
     const overlay = document.getElementById('roulette-overlay');
-    overlay.classList.add('visible', 'rl2');
+    overlay.classList.add('visible', 'rl2'); if (!opts.duo) overlay.classList.remove('rl2duo');
     if (!ensureStage()) { overlay.classList.remove('rl2'); return opts.pick(); }   // без canvas — просто ролл
     const my = ++token;
     const hint = document.getElementById('roulette-overlay-hint'), controls = document.getElementById('roulette-overlay-controls');
@@ -303,30 +307,72 @@
     S.won = S.lastT; lock(); burst(fast ? 110 : 140);
     return winner;
   }
+  function stop() { token++; if (S) { S.anim = null; S.free = null; S.parts = []; S.won = 0; } }
+  const reel = { spin, stop, resize };
+  reels.push(reel);
+  return reel;
+  }
+  window.addEventListener('resize', () => { const ov = document.getElementById('roulette-overlay'); if (ov && ov.classList.contains('rl2')) reels.forEach(x => x.resize()); });
+  const one = makeReel('rl2-stage'), spin = opts => one.spin(opts);
+  let duo = null;
+  // дві доріжки одна над одною: Kick і YouTube
+  function duoStage() {
+    const ov = document.getElementById('roulette-overlay');
+    let box = document.getElementById('rl2-duo');
+    if (!box) { box = document.createElement('div'); box.id = 'rl2-duo'; ov.insertBefore(box, document.getElementById('roulette-overlay-controls')); }
+    if (!duo) { box.innerHTML = ['main', 'yt'].map(k => '<div class="rl2-lane" id="rl2-' + k + '"><div class="rl2-tag"></div></div>').join(''); duo = { main: makeReel('rl2-main'), yt: makeReel('rl2-yt') }; }
+    for (const k of ['main', 'yt']) box.querySelector('#rl2-' + k + ' .rl2-tag').innerHTML = KPDuo.tag(k);
+    ov.classList.add('visible', 'rl2', 'rl2duo');
+    return duo;
+  }
 
   // ── підміна startRoulette («Дефолт») ──
   async function startRoulette2(fast) {
+    const no = 'Все участники уже выпадали. Сбросьте розыгрыш и проведите новую регистрацию.';
     if (!state.participants.length) return alert('Нет участников');
-    const drawnNames = new Set(winnersHistory.map(w => String(w.name).toLowerCase()));
-    const eligible = state.participants.filter(p => !drawnNames.has(String(p).toLowerCase()) && !(typeof isBlacklisted === 'function' && isBlacklisted(p)));   // тіньовий бан: у стрічці є, виграти не може
-    if (!eligible.length) return alert('Все участники уже выпадали. Сбросьте розыгрыш и проведите новую регистрацию.');
+    // уже випадали й заблоковані виграти не можуть, але у стрічці є
+    const sides = KPDuo.sides({ min: 1, drawn: true });
+    if (!sides.length || !sides[0].elig.length) return alert(sides.length ? no : KPDuo.why(1));
     if (!ensureStageProbe()) return orig.start(fast);
     phase = 'racing';
-    const winner = await spin({ pool: state.participants, pick: async () => eligible[await rollInt(eligible.length)], fast, slow: true });
+    dockSides(KPDuo.both(), sides.length > 1);
+    const hint = document.getElementById('roulette-overlay-hint'), controls = document.getElementById('roulette-overlay-controls');
+    if (sides.length > 1) {   // Kick і YouTube — два барабани одночасно
+      const D = duoStage();
+      const res = await Promise.all(sides.map(s => {
+        let info = null;
+        return D[s.key].spin({ duo: true, pool: s.all, fast, slow: true, pick: async () => { info = await KPDuo.roll(() => rollInt(s.elig.length)); return s.elig[info.v]; } })
+          .then(name => name && { name, side: s.key, source: info.source, proof: info.proof });
+      }));
+      if (res.some(x => !x)) return;   // закрили посеред прокруту
+      hint.innerHTML = '🎉 Победители: <b>' + res.map(x => escapeHtml(x.name)).join('</b> и <b>') + '</b>';
+      controls.style.display = 'flex';
+      phase = 'done';
+      KPDuo.finish(res);
+      return;
+    }
+    const s = sides[0];
+    const winner = await spin({ pool: s.all, pick: async () => s.elig[await rollInt(s.elig.length)], fast, slow: true });
     if (!winner) return;
-    document.getElementById('roulette-overlay-hint').innerHTML = '🎉 Победитель: <b>' + escapeHtml(winner) + '</b>';
-    document.getElementById('roulette-overlay-controls').style.display = 'flex';
+    hint.innerHTML = '🎉 Победитель: <b>' + escapeHtml(winner) + '</b>';
+    controls.style.display = 'flex';
     phase = 'done';
-    addWinner(winner);
+    addWinner(winner, { side: s.key });
+  }
+  // після двох барабанів у панелі — ще й рерол лише однієї сторони
+  function dockSides(on, two) {
+    const c = document.getElementById('roulette-overlay-controls');
+    c.querySelectorAll('.duo-dock').forEach(b => b.remove());
+    c.classList.toggle('duo', two);   // двоє переможців — «В блеклист» є на картці кожного
+    if (on) c.firstElementChild.insertAdjacentHTML('afterend', KPDuo.rerollBtns('kp-dock-btn duo-dock'));
   }
   // чи є canvas 2D (інакше «Дефолт» — стара стрічка зі своїм addWinner)
   function ensureStageProbe() { try { return !!document.createElement('canvas').getContext('2d'); } catch (e) { return false; } }
 
   function hide2() {
-    token++;
+    reels.forEach(x => x.stop());
     const ov = document.getElementById('roulette-overlay');
-    if (ov) ov.classList.remove('rl2');
-    if (S) { S.anim = null; S.free = null; S.parts = []; S.won = 0; }
+    if (ov) ov.classList.remove('rl2', 'rl2duo');
     return orig.hide.apply(this, arguments);
   }
 

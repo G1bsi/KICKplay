@@ -568,7 +568,7 @@
   // ── хто грає ──
   function poolNow() {
     const drawn = new Set((typeof winnersHistory !== 'undefined' ? winnersHistory : []).map(w => norm(w.name)));
-    return (typeof state !== 'undefined' && state.participants ? state.participants : []).filter(p => !drawn.has(norm(p)));
+    return KPDuo.pool().filter(p => !drawn.has(norm(p)));   // усі або лише одна платформа (duo.js)
   }
   function askPlayer() {
     ensureDom();
@@ -579,7 +579,7 @@
       $('sk-start-list').innerHTML = list.map(n => '<option value="' + esc(n) + '"></option>').join('');
       nick.value = '';
       const rb = $('sk-start-roll'); rb.disabled = !pool.length;
-      rb.textContent = pool.length ? 'Рулетка среди участников (' + pool.length + ')' : 'Рулетка — нет участников';
+      rb.textContent = pool.length ? 'Рулетка среди участников' + KPDuo.suffix() + ' (' + pool.length + ')' : 'Рулетка — нет участников';
       const go = () => { const n = String(nick.value || '').trim().replace(/^@+/, ''); if (!n) { nick.focus(); nick.classList.add('err'); setTimeout(() => nick.classList.remove('err'), 500); return; } done({ player: n }); };
       $('sk-start-go').onclick = go;
       nick.onkeydown = e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') done(null); };

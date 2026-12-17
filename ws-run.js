@@ -31,7 +31,7 @@ export function createRunRelay({ server, hostRoom, playerRoom, isBanned }) {
   function room(id) {
     id = String(id || 'main').toLowerCase();
     let r = rooms.get(id);
-    if (!r) rooms.set(id, r = { id, open: false, hosts: new Set(), players: new Map(), tokens: new Map(), codes: new Map(), nextId: 1, round: null, st: null, bots: null, botPos: null, botDirty: false, hostGoneAt: 0, tick: 0 });
+    if (!r) rooms.set(id, r = { id, open: false, only: null, plats: new Map(), hosts: new Set(), players: new Map(), tokens: new Map(), codes: new Map(), nextId: 1, round: null, st: null, bots: null, botPos: null, botDirty: false, hostGoneAt: 0, tick: 0 });
     return r;
   }
   server.on('upgrade', (req, socket, head) => {
@@ -68,11 +68,13 @@ export function createRunRelay({ server, hostRoom, playerRoom, isBanned }) {
     for (const q of r.players.values()) if (q !== p) raw(q.ws, msg);
     for (const h of r.hosts) raw(h, msg);
   }
+  // «Ролл» лише однієї платформи: r.only = 'yt' (YouTube) або 'main' (решта); платформу ніка знаємо з чату
+  const allowed = (r, nick) => !r.only || r.only === (r.plats.get(key(nick)) || 'main');
   // людину, що вже привʼязалась, пускаємо за token-ом; решті — код
   function admit(r, ws) {
     if (ws._p) return;
     const nick = ws._token && r.tokens.get(ws._token);
-    if (nick && !(isBanned && isBanned(r.id, nick))) bind(r, ws, nick, ws._token);
+    if (nick && allowed(r, nick) && !(isBanned && isBanned(r.id, nick))) bind(r, ws, nick, ws._token);
     else giveCode(r, ws);
   }
   function openRoom(r, on) {
@@ -86,13 +88,15 @@ export function createRunRelay({ server, hostRoom, playerRoom, isBanned }) {
   }
 
   // чат Kick: «!1234» від nick
-  function chatCode(roomId, nick, content) {
+  function chatCode(roomId, nick, content, platform) {
     const r = rooms.get(String(roomId || 'main').toLowerCase());
     if (!r || !r.open || !nick || !r.codes.size) return false;
     const m = String(content || '').match(/!\s?(\d{4})(?!\d)/); if (!m) return false;
     const c = r.codes.get(m[1]); if (!c) return false;
     if (!c.ws || c.ws.readyState !== 1) { r.codes.delete(m[1]); return false; }
     if (isBanned && isBanned(r.id, nick)) { send(c.ws, { t: 'denied', nick: String(nick) }); return false; }
+    r.plats.set(key(nick), platform === 'youtube' ? 'yt' : 'main');
+    if (!allowed(r, nick)) { send(c.ws, { t: 'denied', nick: String(nick), only: r.only }); return false; }
     const k = key(nick);
     for (const [t, n] of r.tokens) if (key(n) === k) r.tokens.delete(t);   // старий token цього ніка більше не діє
     const token = crypto.randomBytes(16).toString('hex'); r.tokens.set(token, String(nick));
@@ -102,7 +106,15 @@ export function createRunRelay({ server, hostRoom, playerRoom, isBanned }) {
 
   function onHost(r, ws, m) {
     switch (m.t) {
-      case 'open': openRoom(r, true); return;
+      case 'open': {
+        r.only = m.only === 'yt' || m.only === 'main' ? m.only : null;
+        // хто лишився з минулої гри, але не з цієї платформи, — виходить і отримує новий код
+        const bad = [...r.players].filter(([, p]) => !allowed(r, p.nick));
+        for (const [k, p] of bad) { r.players.delete(k); if (p.ws) { p.ws._p = null; p.ws._token = ''; } toAll(r, { t: 'left', id: p.id }); }
+        openRoom(r, true);
+        for (const [, p] of bad) if (online(p) && !p.ws._p) { send(p.ws, { t: 'denied', nick: p.nick, only: r.only }); giveCode(r, p.ws); }
+        return;
+      }
       case 'close': openRoom(r, false); return;
       case 'lobby': r.round = r.st = r.win = null; toPlayers(r, { t: 'lobby' }); return;
       case 'round': r.round = m; r.st = r.win = null; toPlayers(r, m); return;

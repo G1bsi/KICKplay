@@ -163,6 +163,7 @@
     if (has(name)) { remove(name); note(name + ' — убран из блеклиста'); }
     else { add([name]); note(name + ' — в блеклисте', () => remove(name)); }
   };
+  window.blToggle = toggle;   // картка двох переможців (duo.js)
   const winBtns = [];
   function winBtn(host, before, getName, cls) {
     if (!host) return;

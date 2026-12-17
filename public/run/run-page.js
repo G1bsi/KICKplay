@@ -40,7 +40,7 @@ function onMsg(m) {
     case 'open': break;   // далі прийде code або bound
     case 'full': show('scr-code'); $('r-code').textContent = '—'; $('r-denied').textContent = 'Слишком много игроков — попробуй чуть позже'; $('r-denied').classList.remove('hidden'); break;
     case 'code': G.open = true; G.mode = 'code'; $('r-code').textContent = '!' + m.code; show('scr-code'); devButtons(m.code); break;
-    case 'denied': $('r-denied').textContent = 'Ник ' + m.nick + ' не может участвовать'; $('r-denied').classList.remove('hidden'); break;
+    case 'denied': $('r-denied').textContent = m.only ? 'Сейчас играют только зрители ' + (m.only === 'yt' ? 'YouTube' : 'Kick') : 'Ник ' + m.nick + ' не может участвовать'; $('r-denied').classList.remove('hidden'); break;
     case 'bound': {
       G.open = true; G.me = { id: m.id, nick: m.nick }; net.o.me = m.id; localStorage.setItem(TOK, m.token || '');
       setNick(m.id, m.nick); for (const [id, n] of m.list || []) setNick(id, n); for (const [id, n] of m.bots || []) setNick(id, n);

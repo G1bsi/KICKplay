@@ -134,7 +134,12 @@ window.KP_YT = window.KP_YT || new Set();
 window.KP_TW = window.KP_TW || new Set();   // ніки з Twitch
 const isYtBadges = badges => Array.isArray(badges) && badges.some(b => b && b.type === 'youtube');
 const isTwBadges = badges => Array.isArray(badges) && badges.some(b => b && b.type === 'twitch');
-function kpPlatform(name) { const n = String(name || '').toLowerCase(); return KP_YT.has(n) ? 'youtube' : KP_TW.has(n) ? 'twitch' : 'kick'; }
+// учасник — за тим, звідки зареєструвався (список із сервера), решта — за тим, звідки писали в чат
+function kpPlatform(name) {
+  const n = String(name || '').toLowerCase();
+  if (KP_MULTI && typeof state !== 'undefined' && state && Array.isArray(state.ytPlayers) && (state.participants || []).includes(name)) return state.ytPlayers.includes(name) ? 'youtube' : KP_TW.has(n) ? 'twitch' : 'kick';
+  return KP_YT.has(n) ? 'youtube' : KP_TW.has(n) ? 'twitch' : 'kick';
+}
 // значки показуємо лише стрімерам із мультистрімом (Kick + YouTube, сервер шле multistream) — решта стрімить тільки на Kick
 window.KP_MULTI = false;
 function platformIcon(p) {
@@ -211,7 +216,7 @@ chatEvtSource.onmessage = (e) => {
   }
 
   // новий учасник — одразу в список (сервер шле подію в момент реєстрації)
-  if (parsed.type === 'join') { kpJoinLive(parsed.name, parsed.count); return; }
+  if (parsed.type === 'join') { kpJoinLive(parsed.name, parsed.count, parsed.plat); return; }
 
   const { username, content, color, badges = [] } = parsed;
   chatSeen++;
@@ -257,7 +262,7 @@ chatEvtSource.onmessage = (e) => {
   if (typeof stakeChat === 'function') stakeChat(username, content);
   // В режиме БАТЛ РОЯЛЬ — занимаем клетку по координате
   if (gameMode === 'royale' && !(typeof isBlacklisted === 'function' && isBlacklisted(username))) {
-    royHandleMessage(username, content);
+    if (KPDuo.allows(plat)) royHandleMessage(username, content);   // «Ролл» однієї платформи — заходять лише з неї
   }
 };
 
@@ -300,6 +305,7 @@ async function loadState() {
   if (Array.isArray(state.twNames)) for (const n of state.twNames) KP_TW.add(String(n).toLowerCase());
   kpPlatSync(state);
   syncSubsOnly(state);
+  if (window.KPDuo) KPDuo.sync();   // перемикач «Kick и YouTube отдельно»
   if (state.stakeAllowed && window.kpStakeAllow) window.kpStakeAllow();   // «Крейзи» — лише для каналів зі STAKE_CHANNELS
 
   document.getElementById('participants-count-title').textContent = state.count;
@@ -340,10 +346,11 @@ function emptyState(kind, title, sub) {
 }
 // живий захід учасника: додаємо без чекання опитування; перемальовка — не частіше ніж раз на 150 мс
 let kpJoinRaf = 0;
-function kpJoinLive(name, count) {
+function kpJoinLive(name, count, plat) {
   if (!name || !state || !Array.isArray(state.participants) || !raffleOpen) return;
   if (typeof isBlacklisted === 'function' && isBlacklisted(name)) return;
   if (state.participants.includes(name)) return;
+  if (plat === 'youtube') (state.ytPlayers = state.ytPlayers || []).push(name);
   state.participants.push(name); state.count = Math.max(count || 0, state.participants.length);
   if (kpJoinRaf) return;
   kpJoinRaf = setTimeout(() => {
@@ -368,10 +375,15 @@ function renderParticipants(list) {
   }
   /* нові учасники ЗВЕРХУ (номер лишається порядком реєстрації) —
      стрімеру видно свіжі заходи без прокрутки вниз */
-  box.innerHTML = '<div class="participants-grid" id="plist-grid">' +
-    list.map((name, i) =>
+  const rows = l => l.map((name, i) =>
       '<div class="participant-row"><span class="p-num">' + (i+1) + '</span><span>' + escapeHtml(name) + '</span></div>'
-    ).reverse().join('') + '</div>';
+    ).reverse().join('');
+  // мультистрім: Kick і YouTube — двома окремими списками (duo.js)
+  if (window.KPDuo && KPDuo.on()) {
+    KPDuo.lists(box, list, rows);
+    return;
+  }
+  box.innerHTML = '<div class="participants-grid" id="plist-grid">' + rows(list) + '</div>';
 }
 
 function downloadCSV() {
@@ -730,9 +742,16 @@ async function startGame() {
   if (gameMode === 'icerun' && typeof startIcerun === 'function') return startIcerun();
 
   const n = 1;   // Cash Hunt: завжди один переможець
+  // Kick і YouTube окремо: спершу табло Kick, після пострілу — табло YouTube (кнопка на панелі)
+  const sides = window.KPDuo ? KPDuo.sides({ min: 1 }) : [];
+  return startCashhuntSide(n, sides.length ? sides[0].key : null, sides.length > 1 ? sides[1].key : null);
+}
+let chNextSide = null;   // яке табло чекає після цього (duo.js)
+async function startCashhuntSide(n, side, next) {
+  chNextSide = next || null;
   const res = await fetch('/api/raffle/start', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ winners: n })
+    body: JSON.stringify({ winners: n, side })
   });
   const data = await res.json();
   if (!res.ok) return alert(data.error || 'Ошибка');
@@ -740,6 +759,20 @@ async function startGame() {
     return alert('Сервер не вернул игру — нет участников?');
   }
   renderGame(data.game);
+}
+
+// кнопки Cash Hunt після пострілу (і 2D, і 3D-табло); якщо табло два — головна кнопка веде до другого
+function cashhuntDoneHtml() {
+  const next = chNextSide;
+  return (next ? '<button class="btn-gold ch-next" onclick="closeAnnounce();startCashhuntSide(1,\'' + next + '\',null)">' + platformIcon(KPDuo.plat(next)) + 'Выбор ' + KPDuo.title(next) + '</button>' : '') +
+    '<button class="btn-orange" onclick="reroll()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Рерол' + (currentGame && currentGame.side ? ' ' + KPDuo.title(currentGame.side) : '') + '</button>' +
+    '<button class="btn-dark" onclick="closeCashhuntOverlay()">Закрыть</button>';
+}
+// чиє це табло — плашка вгорі (лише коли платформи розділені)
+function cashhuntTag(game) {
+  let el = document.getElementById('ch-side');
+  if (!el) { el = document.createElement('div'); el.id = 'ch-side'; document.getElementById('cashhunt-overlay').appendChild(el); }
+  el.innerHTML = game && game.side && window.KPDuo ? KPDuo.tag(game.side) : '';
 }
 
 async function reroll() {
@@ -1702,7 +1735,9 @@ async function startRevolverGame() {
   if (revPicking) return;   // уже чекаємо random.org
   if (phase === 'racing' && document.getElementById('revolver-overlay').classList.contains('visible')) return;   // гра вже йде
   if (state.participants.length < 2) return alert('Нужно минимум 2 участника!');
-  const n = Math.min(state.participants.length, 6);
+  // Kick і YouTube окремо — два барабани одночасно (duo.js); інакше — один, як завжди
+  const sides = KPDuo.sides({ min: 2, elig: 2 });
+  if (!sides.length || !sides[0].elig.length) return alert(sides.length ? 'Нужно минимум 2 участника!' : KPDuo.why(2));
   /* random.org відповідає лише за НАБІР учасників у барабан — це єдиний
      ролл, який тут щось вирішує наосліп. Самі прокрути далі крутяться
      локально: там під кінець лишається 2 гравці, і «випало 1 з 2» у звіті
@@ -1711,12 +1746,15 @@ async function startRevolverGame() {
   revPicking = true;
   let picked;
   try {
-    picked = await rollPick(typeof blEligible === 'function' ? blEligible(state.participants) : state.participants, n,
-      'Револьвер: набор ' + n + ' участников из ' + state.participants.length + ' зарегистрированных');
+    picked = await Promise.all(sides.map(async s => {
+      const n = Math.min(s.all.length, 6);
+      const r = await KPDuo.roll(() => rollPick(s.elig, n, 'Револьвер: набор ' + n + ' участников из ' + s.all.length + ' зарегистрированных' + (s.key ? ' (' + KPDuo.title(s.key) + ')' : '')));
+      return { side: s.key, names: r.v, source: r.source, proof: r.proof };
+    }));
   } finally { if (my === revRun) revPicking = false; }
   if (my !== revRun) return;   // поки чекали, режим закрили або змінили
-  revolverQualifiers = picked;
-  runRevolver(revolverQualifiers);
+  revolverQualifiers = picked[0].names;
+  runRevolver(revolverQualifiers, picked);
 }
 
 function closeRevolverOverlay() {
@@ -1930,9 +1968,10 @@ let chatgameTimerSeconds = 0;
 
 
 async function startChatgame() {
-  if (state.participants.length < 1) return alert('Нужно хотя бы 1 участника');
-  const winner = (await rollPick(typeof blEligible === 'function' ? blEligible(state.participants) : state.participants, 1,
-    'Бонусбуря: выбор участника из ' + state.participants.length))[0];
+  const all = KPDuo.pool();   // усі або лише одна платформа («Ролл» у шапці списку)
+  if (all.length < 1) return alert('Нужно хотя бы 1 участника');
+  const winner = (await rollPick(typeof blEligible === 'function' ? blEligible(all) : all, 1,
+    'Бонусбуря: выбор участника из ' + all.length))[0];
   openChatgameOverlay(winner);
 }
 
@@ -2226,7 +2265,7 @@ async function chatgameNextWinner() {
   stopChatgameTimer();
   clearChatgameWinner();
   const alreadyWon = new Set(chatgameWinners.map(w => w.nick.toLowerCase()));
-  const pool = state.participants.filter(p => !alreadyWon.has(p.toLowerCase()) && !(typeof isBlacklisted === 'function' && isBlacklisted(p)));
+  const pool = KPDuo.pool().filter(p => !alreadyWon.has(p.toLowerCase()) && !(typeof isBlacklisted === 'function' && isBlacklisted(p)));
   if (!pool.length) { alert('Все участники уже победили!'); return; }
   const next = (await rollPick(pool, 1,
     'Бонусбуря: следующий участник из ' + pool.length + ' оставшихся'))[0];
@@ -2388,7 +2427,7 @@ function closeCashhuntOverlay() {
 function renderGame(game) {
   /* Cash Hunt: розкладку робив сервер, тож джерело і доказ приходять з грою */
   if (game && game.rollSource) { lastRollSource = game.rollSource; lastRollProof = game.rollProof || null; }
-  currentGame = game;
+  currentGame = game; cashhuntTag(game);
   selected = new Set();
   phase = 'intro';                 // кліки заблоковані до кінця інтро
   restCannon();
@@ -2548,8 +2587,7 @@ async function startReveal() {
   phase = 'done';
   hint.innerHTML = '🏆 Готово!';
   ctrl.style.display = 'flex';
-  ctrl.innerHTML = '<button class="btn-orange" onclick="reroll()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Рерол</button>' +
-    '<button class="btn-dark" onclick="closeCashhuntOverlay()">Закрыть</button>';
+  ctrl.innerHTML = cashhuntDoneHtml();
 }
 
 let announceTimer = null;
@@ -2724,13 +2762,15 @@ function saveWinnersToServer() {
   });
 }
 
-function addWinner(name) {
+// opt (duo.js): side — з якого списку переможець, quiet — картку покаже duo.js (одразу на двох)
+function addWinner(name, opt) {
   const seconds = getConfirmSeconds();
   /* «Нищий кейс» (dnd): гравець і так грав на очах — чекати відповіді в чаті не треба */
   const confirmOn = gameMode !== 'dnd' && gameMode !== 'stake' && gameMode !== 'icerun' && document.getElementById('toggle-confirm').checked && seconds > 0; // 0 = времени не надо, ждать не нужно
   const time = new Date().toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
   const entry = { name, time, status: confirmOn ? 'pending' : 'ok', message: null, at: Date.now(), msgs: [] };
+  entry.plat = opt && opt.side && window.KPDuo ? KPDuo.plat(opt.side) : kpPlatform(name);
   winnersHistory.unshift(entry);
   renderWinners();
   saveWinnersToServer();
@@ -2739,7 +2779,7 @@ function addWinner(name) {
      або банер з короною на мапі) — загальна поверх неї дублювалась і зайва.
      Решта конвеєра (історія, сервер, чат-анонс, таймер підтвердження) працює як скрізь */
   /* «Нищий кейс» показує власну картку виграшу — загальна заставка з таймером там зайва */
-  if (gameMode !== 'royale' && gameMode !== 'dnd' && gameMode !== 'stake' && gameMode !== 'icerun') showAnnounce(name, seconds, confirmOn);
+  if (!(opt && opt.quiet) && gameMode !== 'royale' && gameMode !== 'dnd' && gameMode !== 'stake' && gameMode !== 'icerun') showAnnounce(name, seconds, confirmOn);
   // у Батл Роялі загальної картки немає — відповідь переможця показуємо плашкою поверх лобі
   if (gameMode === 'royale' && confirmOn) kpReplyShow(name, null);
   renderRollSource();
@@ -2778,7 +2818,7 @@ function renderWinners() {
     '<div class="winner-row">' +
       '<div class="winner-top">' +
         '<span class="w-num">' + (i + 1) + '</span>' +
-        platformIcon(kpPlatform(w.name)) + '<span class="w-name">' + escapeHtml(w.name) + '</span>' +
+        platformIcon(w.plat || kpPlatform(w.name)) + '<span class="w-name">' + escapeHtml(w.name) + '</span>' +
       '</div>' +
       // повідомлення переможця в списку не показуємо — лише нік (уся історія — у картці переможця)
     '</div>'

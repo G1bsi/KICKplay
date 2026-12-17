@@ -23,7 +23,7 @@
   const MODEL = MODELS.colt;
   const GLB = MODEL.glb, RC = MODEL.RC, RIM_X = MODEL.RIM_X, MUZZLE = MODEL.MUZZLE, FLOOR_Y = MODEL.FLOOR_Y, CAM = MODEL.CAM;
   const runRevolver2D = window.runRevolver;
-  let glbP = null, R = null;
+  let glbP = null;
 
   function loadGLB() {
     if (!glbP) glbP = new Promise((ok, no) => new THREE.GLTFLoader().load(GLB, g => ok(g.scene), undefined, no));
@@ -36,19 +36,28 @@
     // ≈ cubic-bezier(0.2, 0.9, 0.3, 1) як у 2D-версії: різкий розгін, довге гальмування
     spin: t => 1 - Math.pow(1 - t, 3.6),
   };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // два револьвери клацають разом — однаковий звук у ту саму мить граємо один раз
+  const sfxAt = {};
+  function sfx(n, v, r, ms) { const t = performance.now(); if (t - (sfxAt[n] || -1e9) < 60) return; sfxAt[n] = t; if (typeof playSfx === 'function') playSfx(n, v, r, ms); }
+
+  // ── один револьвер у своїй області екрана; у грі «Kick і YouTube окремо» їх два поруч (duo.js) ──
+  const guns = new Map();
+  function gunIn(area) { if (!guns.has(area)) guns.set(area, makeGun(area)); return guns.get(area); }
+  function makeGun(area) {
+  let R = null;
   function tween(ms, fn, ez) {
     return new Promise(res => R.tweens.push({ t0: performance.now(), ms, fn, ez: ez || ease.outCubic, res }));
   }
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // ── сцена: рендерер, світло, оточення для металу ──
   let sceneP = null;   // сцена будується один раз, навіть якщо гру перезапустили, поки вантажилась модель
-  function ensureScene(area) {
-    if (R && R.area === area) return Promise.resolve(R);
-    if (!sceneP) sceneP = buildScene(area).finally(() => { sceneP = null; });
+  function ensureScene() {
+    if (R) return Promise.resolve(R);
+    if (!sceneP) sceneP = buildScene().finally(() => { sceneP = null; });
     return sceneP;
   }
-  async function buildScene(area) {
+  async function buildScene() {
     const scene0 = await loadGLB();
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -144,14 +153,14 @@
     R.renderer.setSize(w, h, false); R.renderer.domElement.style.width = w + 'px'; R.renderer.domElement.style.height = h + 'px';
     R.camera.aspect = w / h;
     // вужчий екран — камера трохи далі, щоб усе влізло
-    R.camera.fov = w / h < 1.3 ? 40 : 30;
+    R.camera.fov = area.classList.contains('rev-half') && w / h > 0.8 ? 35 : w / h < 1.3 ? 40 : 30;
     R.camera.updateProjectionMatrix();
   }
 
   // ── кадр: твіни, обертання барабана, курок, віддача, гільзи, дим, ніки ──
   function frame() {
     if (!R) return;
-    const vis = document.getElementById('revolver-overlay').classList.contains('visible');
+    const vis = gun.on && document.getElementById('revolver-overlay').classList.contains('visible');
     if (!vis) { R.raf = 0; return; }
     R.raf = requestAnimationFrame(frame);
     const now = performance.now();
@@ -186,7 +195,7 @@
       f.v.y -= 22 * dt; f.o.position.addScaledVector(f.v, dt); f.o.rotation.x += f.w[0] * dt; f.o.rotation.z += f.w[1] * dt;
       if (f.o.position.y < FLOOR_Y + 0.45 && f.v.y < 0) {
         f.o.position.y = FLOOR_Y + 0.45; f.v.y *= -0.38; f.v.x *= 0.6; f.v.z *= 0.6; f.w[0] *= 0.5; f.w[1] *= 0.5;
-        if (f.bounces++ === 0 && typeof playSfx === 'function') playSfx('rev-load', 0.25, 1.6, 120);   // дзенькіт латуні об стіл
+        if (f.bounces++ === 0) sfx('rev-load', 0.25, 1.6, 120);   // дзенькіт латуні об стіл
         if (Math.abs(f.v.y) < 1.2) { f.rest = true; f.o.rotation.x = Math.round(f.o.rotation.x / Math.PI) * Math.PI; f.o.rotation.z = Math.PI / 2 * (f.o.rotation.z > 0 ? 1 : -1); }
       }
     }
@@ -257,20 +266,20 @@
   // ── постріл: курок, спалах, дим, віддача, трусіння, гільза вилітає ──
   // відкинути барабан убік (заряджання, викидання гільзи)
   async function swingOut(ms) {
-    if (typeof playSfx === 'function') playSfx('rev-load', 0.5, 0.8, 220);
+    sfx('rev-load', 0.5, 0.8, 220);
     await tween(ms || 520, k => { R.swing = k; }, ease.outCubic);
     R.swing = 1;
   }
   // закрити: змах із розгоном і прокрутом на ходу (повний оберт — камори знову навпроти ствола), клацання, ледь помітний відскок
   async function swingIn() {
     const s0 = R.spin;
-    if (typeof playSfx === 'function') playSfx('rev-spin', 0.6, 1.6);
+    sfx('rev-spin', 0.6, 1.6);
     await tween(420, k => {
       R.swing = 1 - k * k * k;
       R.spin = s0 - Math.PI * 2 * (1 - Math.pow(1 - k, 2));
     }, k => k);
     R.swing = 0; R.spin = s0 - Math.PI * 2;
-    if (typeof playSfx === 'function') playSfx('rev-load', 0.85, 1.1, 260);
+    sfx('rev-load', 0.85, 1.1, 260);
     await tween(140, k => { R.swing = 0.025 * Math.sin(Math.PI * k); }, ease.outCubic);
     R.swing = 0;
   }
@@ -278,7 +287,7 @@
     tween(110, k => { R.cock = 1 - k; }, ease.outCubic);
     await sleep(90);
     if (!alive()) return;
-    if (typeof playSfx === 'function') playSfx('rev-shot', 1);
+    sfx('rev-shot', 1);
     R.flash.material.opacity = 1; R.flash.scale.set(6.5, 6.5, 1); R.flashL.intensity = 6; R.shake = 0.6;
     tween(170, k => { R.flash.material.opacity = 1 - k; R.flashL.intensity = 6 * (1 - k); R.flash.scale.setScalar(6.5 + 3 * k); }, ease.outCubic);
     tween(90, k => { R.recoil = k; }, ease.outCubic).then(() => tween(520, k => { R.recoil = 1 - k; }, ease.inOut));
@@ -314,25 +323,8 @@
     R.free.push({ o: cs, v: new THREE.Vector3(-5 - Math.random() * 3, 6 + Math.random() * 3, (Math.random() - 0.5) * 7), w: [8 + Math.random() * 6, 6 - Math.random() * 12], bounces: 0 });
   }
 
-  // ── гра (повторює логіку 2D-версії, змінено лише показ) ──
-  async function runRevolver3D(qualifiers) {
-    const overlay = document.getElementById('revolver-overlay');
-    const hint = document.getElementById('revolver-overlay-hint');
-    const controls = document.getElementById('revolver-overlay-controls');
-    const area = document.getElementById('revolver-area');
-    const my = revRun, alive = () => my === revRun && phase === 'racing';   // revRun — app.js: нова гра чи закриття зупиняє цю
-    phase = 'racing';
-    overlay.classList.add('visible', 'rev3d');
-    controls.style.display = 'none'; controls.innerHTML = '';
-    hint.textContent = 'Заряжаем барабан...';
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    if (!alive()) return;
-    try { await ensureScene(area); } catch (e) {
-      if (!alive()) return;
-      console.warn('[revolver3d] 3D недоступне — 2D-версія', e);
-      overlay.classList.remove('rev3d'); return runRevolver2D(qualifiers);
-    }
-    if (!alive()) return;
+  // ── зарядити барабан (повторює логіку 2D-версії, змінено лише показ) ──
+  async function load(qualifiers, alive) {
     resize(); startLoop();
     clearChambers(); R.spin = 0; R.cock = 0; R.recoil = 0; R.swing = 0;
     const n = qualifiers.length;
@@ -344,38 +336,20 @@
       ch.label.classList.add('in');
       tween(300, k => { ch.obj.position.x = RIM_X - 7 * (1 - k); }, ease.outQuart);
       await sleep(240);
-      if (typeof playSfx === 'function') playSfx('rev-load', 0.7, 1, 260);
+      sfx('rev-load', 0.7, 1, 260);
       await sleep(120);
       if (!alive()) return;
     }
     await sleep(300);
     if (!alive()) return;
     // барабан закривається зі змахом і прокрутом на ходу
-    if (MODEL.swing) { await swingIn(); await sleep(250); if (!alive()) return; }
-    let remaining = R.chambers.slice();
-
-    // ── пауза: чекаємо кнопку СТАРТ ──
-    hint.textContent = 'Барабан заряжен';
-    await new Promise(resolve => {
-      const btn = document.createElement('button');
-      btn.className = 'rev-go';
-      // іконка — торець барабана з шістьма каморами (своя SVG замість емодзі-пістолета)
-      btn.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="3"/>' +
-        [0, 1, 2, 3, 4, 5].map(k => { const a = k * Math.PI / 3 - Math.PI / 2; return '<circle cx="' + (20 + Math.cos(a) * 9.5).toFixed(1) + '" cy="' + (20 + Math.sin(a) * 9.5).toFixed(1) + '" r="3.6" fill="currentColor"/>'; }).join('') +
-        '<circle cx="20" cy="20" r="2.4" fill="currentColor"/></svg><span>Крутить барабан</span>';
-      controls.style.display = 'flex'; controls.innerHTML = ''; controls.appendChild(btn);
-      btn.onclick = () => {
-        controls.style.display = 'none';
-        controls.innerHTML = '<button class="btn-dark" onclick="startRevolverGame()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Ещё раз</button>' +
-          '<button class="btn-primary" onclick="closeRevolverOverlay()">Завершить</button>';
-        resolve();
-      };
-    });
-    hint.textContent = '';
-
+    if (MODEL.swing) { await swingIn(); await sleep(250); }
+  }
+  // ── стріляємо, доки не лишиться один; повертає нік (null — гру закрили) ──
+  async function play(alive) {
+    const remaining = R.chambers.slice();
     while (remaining.length > 1) {
-      if (!alive()) return;
-      hint.textContent = 'Крутим барабан...';
+      if (!alive()) return null;
       const killIdx = secureRandomInt(remaining.length);   // прокрут барабана — локально, як у 2D-версії
       const target = remaining[killIdx];
       // докручуємо так, щоб камора цілі стала під курок (12 годин), мінімум 3 повних оберти
@@ -384,19 +358,18 @@
       const to = (deg - rest - 360 * 3) * Math.PI / 180, from = R.spin;
       const SPIN_MS = 1700;
       tween(260, k => { R.cock = k; }, ease.outCubic);                       // курок зводиться разом із прокрутом
-      if (typeof playSfx === 'function') playSfx('rev-spin', 0.9, 1000 / SPIN_MS);
+      sfx('rev-spin', 0.9, 1000 / SPIN_MS);
       await tween(SPIN_MS, k => { R.spin = from + (to - from) * k; }, ease.spin);
       R.spin = to;
-      if (typeof playSfx === 'function') playSfx('rev-load', 0.45, 1, 260);  // барабан став на фіксатор
+      sfx('rev-load', 0.45, 1, 260);  // барабан став на фіксатор
       await sleep(260);
-      if (!alive()) return;
-      hint.innerHTML = '💥 <b style="color:var(--red);">' + escapeHtml(target.name) + '</b> вылетает!';
+      if (!alive()) return null;
       await fire(target, alive);
-      if (!alive()) return;
+      if (!alive()) return null;
       remaining.splice(killIdx, 1);
       await sleep(1000);
     }
-    if (!alive()) return;
+    if (!alive()) return null;
 
     const winner = remaining[0];
     winner.label.classList.add('winner');
@@ -405,21 +378,89 @@
     // барабан повертає переможця під курок — урочисто, повільно
     const deg = R.spin * 180 / Math.PI, rest = (((deg + 60 * winner.i) % 360) + 360) % 360, from = R.spin, to = (deg - rest - 360) * Math.PI / 180;
     tween(1400, k => { R.spin = from + (to - from) * k; }, ease.spin).then(() => { R.glowL.intensity = 0; });
-    hint.innerHTML = '🎉 Победитель: <b style="color:var(--kick);">' + escapeHtml(winner.name) + '</b>';
+    return winner.name;
+  }
+  const gun = { on: false, ready: ensureScene, load, play, get R() { return R; } };
+  return gun;
+  }
+
+  // половини екрана для двох револьверів
+  function halves(area, list) {
+    return list.map(s => {
+      let el = document.getElementById('rev-half-' + s.side);
+      if (!el) { el = document.createElement('div'); el.id = 'rev-half-' + s.side; el.className = 'rev-half rev-half-' + s.side; el.innerHTML = '<div class="rev-tag"></div>'; area.appendChild(el); }
+      el.querySelector('.rev-tag').innerHTML = KPDuo.tag(s.side);
+      return el;
+    });
+  }
+
+  // ── гра: один револьвер або два одночасно (sides — [{side, names, source, proof}], див. startRevolverGame) ──
+  async function runRevolver3D(qualifiers, sides) {
+    const list = sides && sides.length ? sides : [{ side: null, names: qualifiers }], two = list.length > 1;
+    const overlay = document.getElementById('revolver-overlay');
+    const hint = document.getElementById('revolver-overlay-hint');
+    const controls = document.getElementById('revolver-overlay-controls');
+    const area = document.getElementById('revolver-area');
+    const my = revRun, alive = () => my === revRun && phase === 'racing';   // revRun — app.js: нова гра чи закриття зупиняє цю
+    phase = 'racing';
+    overlay.classList.add('visible', 'rev3d'); overlay.classList.toggle('revduo', two);
+    controls.style.display = 'none'; controls.innerHTML = '';
+    hint.textContent = 'Заряжаем барабан...';
+    const use = (two ? halves(area, list) : [area]).map(gunIn);
+    for (const g of guns.values()) g.on = use.includes(g);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (!alive()) return;
+    try { for (const g of use) await g.ready(); } catch (e) {
+      if (!alive()) return;
+      console.warn('[revolver3d] 3D недоступне — 2D-версія', e);
+      overlay.classList.remove('rev3d', 'revduo');
+      await runRevolver2D(list[0].names, sides);
+      // 2D-барабан один: другу платформу граємо окремою кнопкою
+      if (two && my === revRun) controls.insertAdjacentHTML('afterbegin', KPDuo.rerollBtns('btn-dark'));
+      return;
+    }
+    if (!alive()) return;
+    await Promise.all(use.map((g, i) => g.load(list[i].names, alive)));
+    if (!alive()) return;
+
+    // ── пауза: чекаємо кнопку СТАРТ (одна на всі барабани) ──
+    hint.textContent = 'Барабан заряжен';
+    await new Promise(resolve => {
+      const btn = document.createElement('button');
+      btn.className = 'rev-go';
+      // іконка — торець барабана з шістьма каморами (своя SVG замість емодзі-пістолета)
+      btn.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="3"/>' +
+        [0, 1, 2, 3, 4, 5].map(k => { const a = k * Math.PI / 3 - Math.PI / 2; return '<circle cx="' + (20 + Math.cos(a) * 9.5).toFixed(1) + '" cy="' + (20 + Math.sin(a) * 9.5).toFixed(1) + '" r="3.6" fill="currentColor"/>'; }).join('') +
+        '<circle cx="20" cy="20" r="2.4" fill="currentColor"/></svg><span>Крутить ' + (two ? 'барабаны' : 'барабан') + '</span>';
+      controls.style.display = 'flex'; controls.innerHTML = ''; controls.appendChild(btn);
+      btn.onclick = () => {
+        controls.style.display = 'none';
+        controls.innerHTML = '<button class="btn-dark" onclick="startRevolverGame()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Ещё раз</button>' +
+          (KPDuo.both() ? KPDuo.rerollBtns('btn-dark') : '') +
+          '<button class="btn-primary" onclick="closeRevolverOverlay()">Завершить</button>';
+        resolve();
+      };
+    });
+    hint.textContent = '';
+    const names = await Promise.all(use.map(g => g.play(alive)));   // хто закінчив раніше — чекає на другого
+    if (!alive() || names.some(n => !n)) return;
+
+    hint.innerHTML = '🎉 Победитель: <b style="color:var(--kick);">' + names.map(escapeHtml).join(', ') + '</b>';
     controls.style.display = 'flex';
     phase = 'done';
-    if (typeof playSfx === 'function') playSfx('win', 0.7);
-    addWinner(winner.name);
+    sfx('win', 0.7);
+    if (two) KPDuo.finish(list.map((s, i) => ({ name: names[i], side: s.side, source: s.source, proof: s.proof })));
+    else addWinner(names[0], { side: list[0].side });
   }
 
   // підміняємо глобальну функцію: startRevolverGame() у app.js кличе runRevolver(...)
   if (typeof THREE !== 'undefined' && THREE.GLTFLoader) {
     window.runRevolver = runRevolver3D;
-    window.__rev = () => ({ R, CAM, MODEL });   // для відладки з консолі (камера, модель)
+    window.__rev = () => ({ R: (guns.get(document.getElementById('revolver-area')) || {}).R, guns, CAM, MODEL });   // для відладки з консолі (камера, модель)
     // прогрів моделі у фоні — перший старт без підвантаження
     setTimeout(() => { loadGLB().catch(() => {}); }, 2500);
   }
   // при закритті оверлея — прибрати клас 3D (2D-розмітка повертається для запасного режиму)
   const _close = window.closeRevolverOverlay;
-  window.closeRevolverOverlay = function () { document.getElementById('revolver-overlay').classList.remove('rev3d'); return _close.apply(this, arguments); };
+  window.closeRevolverOverlay = function () { document.getElementById('revolver-overlay').classList.remove('rev3d', 'revduo'); return _close.apply(this, arguments); };
 })();

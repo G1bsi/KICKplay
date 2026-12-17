@@ -22,7 +22,7 @@ function ensureDom() {
     + '<button class="ir-close" type="button" title="Закрыть" onclick="closeIcerunOverlay()">✕</button>'
     + '<div id="ir-title" class="ir-title"><b>Забег</b><span>Разминка — ждём игроков</span></div>'
     + '<div id="ir-stat" class="ir-stat"></div><div id="ir-count" class="ir-count"></div><div id="ir-toast" class="ir-toast"></div>'
-    + '<div class="ir-side"><div class="ir-box" id="ir-join"><h4>Вход для зрителей</h4><div id="ir-link" class="ir-link">…</div><div class="ir-hint">Зритель открывает ссылку и пишет в чат код со страницы. Играть может любой.</div></div>'
+    + '<div class="ir-side"><div class="ir-box" id="ir-join"><h4>Вход для зрителей</h4><div id="ir-link" class="ir-link">…</div><div class="ir-hint">Зритель открывает ссылку и пишет в чат код со страницы. <span id="ir-who">Играть может любой.</span></div></div>'
     + '<div class="ir-box ir-list"><h4><span id="ir-lh">Игроки</span><span id="ir-n">0</span></h4><div id="ir-rows"></div></div></div>'
     + '<div class="ir-bar" id="ir-bar"></div>'
     + '<div id="ir-res" class="ir-res"><div class="card"><div class="k" id="ir-rk"></div><div class="v" id="ir-rv"></div><div class="s" id="ir-rs"></div><div class="b" id="ir-rb"></div></div></div>';
@@ -36,10 +36,11 @@ function startIcerun() {
   const ov = $('run-overlay');
   if (!V) { V = new RunView($('ir-cv'), { cap: 700 }); addEventListener('resize', () => { if (V && ov.classList.contains('visible')) V.resize(ov.clientWidth, ov.clientHeight); }); }
   ov.classList.add('visible'); V.resize(ov.clientWidth, ov.clientHeight);
+  $('ir-who').textContent = KPDuo.only() ? 'Играют только зрители' + KPDuo.suffix() + '.' : 'Играть может любой.';
   if (!H) {
     H = { players: new Map(), bots: [], room: null, stage: 'lobby', r: 0, round: null, L: C.build('lobby'), ids: [], plan: [], k: 0, done: [], out: new Set(), gone: new Map(), outAt: new Map(),
       camMode: 'auto', camId: 0, lastBots: 0, lastSt: 0, stDirty: false, announced: false, endAt: 0, cd: null, rnd: C.rng(Date.now() & 0xffffff) };
-    H.net = new RunNet({ hello: () => ({ t: 'hello', role: 'host' }), msg: onMsg, open: () => H && H.net.send({ t: 'open' }), close: code => { if (code === 4003) toast('Нет доступа', 'Войди в панель заново', 6000); } });
+    H.net = new RunNet({ hello: () => ({ t: 'hello', role: 'host' }), msg: onMsg, open: () => H && H.net.send({ t: 'open', only: KPDuo.only() }), close: code => { if (code === 4003) toast('Нет доступа', 'Войди в панель заново', 6000); } });
     H.net.o.me = -1;
   }
   V.setLevel(H.L); toLobby(true);

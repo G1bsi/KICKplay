@@ -16,7 +16,7 @@
 const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
   const CAM = { pos: [0, 11.6, 47], look: [0, 11.2, 0] };
   const LS_KEY = 'plinko_bet';
-  let R = null, S = null, token = 0;
+  let run = 0, cur = [];   // номер гри й поля, що зараз грають: одне або два (Kick і YouTube окремо — duo.js)
 
   // ── утиліти ──
   const $ = id => document.getElementById(id);
@@ -81,21 +81,29 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
   }
 
   // ── звук (ElevenLabs, sfx/pl-*.mp3 через KPS): кілочки, поява иксів, скидання, DOUBLE, виграш ──
-  const snd = (n, v, r) => { if (window.KPS) KPS.play(n, v, r); };
+  // два поля звучать разом — однаковий звук у ту саму мить граємо один раз (удари об кілочки — всі)
+  const sndAt = {};
+  const snd = (n, v, r) => { const t = performance.now(); if (n !== 'pl-peg' && t - (sndAt[n] || -1e9) < 60) return; sndAt[n] = t; if (window.KPS) KPS.play(n, v, r); };
   const ac = () => (window.KPS ? KPS.ctx() : null);
   const pegTick = (k) => snd('pl-peg', 0.32, 0.85 + k * 0.035);
   const winChime = () => snd('pl-win', 0.75);
 
-  // ── DOM-оверлей ──
+  // ── DOM-оверлей: поле(я) з ніком і підсумком + спільні панель ставки й кнопки ──
+  const LANE = '<div class="pl-stage"></div><div class="pl-labels"></div>' +
+    '<div class="pl-top"><div class="pl-side"></div><div class="pl-who"><div class="pl-av"><span></span><img alt=""></div><div><div class="pl-who-k">Шарик бросает</div><div class="pl-who-n">…</div></div></div></div>' +
+    '<div class="pl-result"></div>';
+  const tables = {};
+  function tableFor(side) {
+    const k = side || 'one';
+    if (!tables[k]) { const el = document.createElement('div'); el.className = 'pl-lane pl-lane-' + k; el.innerHTML = LANE; $('plinko-overlay').insertBefore(el, $('pl-panel')); tables[k] = makeTable(el, !!side); }
+    return tables[k];
+  }
   function ensureDom() {
     if ($('plinko-overlay')) return;
     const ov = document.createElement('div'); ov.id = 'plinko-overlay';
     let saved = 100; try { const v = JSON.parse(localStorage.getItem(LS_KEY)); if (v > 0) saved = v; } catch (e) {}
     let savedX = [2, 50]; try { const v = JSON.parse(localStorage.getItem(LS_KEY + '_x')); if (v && v[0] > 0 && v[1] > 0) savedX = v; } catch (e) {}
     ov.innerHTML =
-      '<div id="pl-stage"></div>' +
-      '<div id="pl-labels"></div>' +
-      '<div class="pl-top"><div class="pl-who" id="pl-who"><div class="pl-av" id="pl-av"><span></span><img alt=""></div><div><div class="pl-who-k">Шарик бросает</div><div class="pl-who-n" id="pl-who-n">…</div></div></div></div>' +
       '<div class="pl-panel" id="pl-panel">' +
         '<div class="pl-panel-h"><span class="pl-panel-ico">💰</span><div><div class="pl-panel-t">Ставка</div><div class="pl-panel-s">выигрыш = ставка × икс</div></div></div>' +
         '<label class="pl-field pl-bet"><input id="pl-bet" type="text" inputmode="numeric" value="' + saved + '"></label>' +
@@ -107,14 +115,14 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
         '<div class="pl-panel-s pl-maxwin" id="pl-maxwin"></div>' +
         '<button class="pl-shuffle" id="pl-shuffle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3.5c2 0 3.2 1 4.3 2.6l2.4 4.8C14.3 16 15.5 17 17.5 17H21M17.5 7H21M3 17h3.5c1.2 0 2.1-.4 2.9-1.1M18 4l3 3-3 3M18 14l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Новые иксы</button>' +
       '</div>' +
-      '<div class="pl-result" id="pl-result"></div>' +
       '<div class="pl-ctrl" id="pl-ctrl"></div>';
     document.body.appendChild(ov);
     // «Новые иксы» — нова розкладка множників (поки шарик ще не кинули); ставка — підказка макс. виграшу
     $('pl-shuffle').onclick = async () => {
-      if (!S || S.state !== 'ready' || S.revealing) return;
-      setCtrl(''); await doShuffle(true, true);
-      if (S && S.state === 'ready') { setCtrl('<button class="pl-btn pl-btn-drop" id="pl-drop"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="5.5"/><path d="M12 17v5M9 19.5l3 3 3-3"/></svg>Бросить шарик</button>'); $('pl-drop').onclick = dropBall; }
+      if (!cur.length || cur.some(t => !t.ready())) return;
+      const my = run;
+      setCtrl(''); await Promise.all(cur.map(t => t.shuffle()));
+      if (my === run) dropBtn();
     };
     $('pl-bet').addEventListener('input', () => updateMaxWin());
     $('pl-bet').addEventListener('change', () => { readBet(); updateMaxWin(); });
@@ -122,15 +130,25 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
     for (const id of ['pl-xmin', 'pl-xmax']) $(id).addEventListener('change', () => { readX(); $('pl-shuffle').onclick(); });
   }
   function updateMaxWin() {
-    const el = $('pl-maxwin'); if (!el || !S || !S.values) return;
-    const top = Math.max(...S.values.filter(v => !v.dbl).map(v => v.m));
+    const el = $('pl-maxwin'); if (!el || !cur.length) return;
+    if (cur.some(t => !t.S || t.S.revealing)) { el.textContent = 'максимум: ?'; return; }   // ікси ще відкриваються
+    const top = Math.max(...cur.flatMap(t => t.S.values.filter(v => !v.dbl).map(v => v.m)));
     el.textContent = 'максимум: ' + fmt(readBet() * top) + ' (x' + top + ')';
   }
   function setCtrl(html) { const c = $('pl-ctrl'); c.innerHTML = html; c.style.display = html ? 'flex' : 'none'; }
 
+  function dropBtn() {
+    setCtrl('<button class="pl-btn pl-btn-drop" id="pl-drop"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="5.5"/><path d="M12 17v5M9 19.5l3 3 3-3"/></svg>Бросить ' + (cur.length > 1 ? 'шарики' : 'шарик') + '</button>');
+    $('pl-drop').onclick = dropAll;
+  }
+
+  // ══ одне поле: сцена, підписи, фізика, кидок ══
+  function makeTable(lane, half) {
+  let R = null, S = null, token = 0;
+  const part = c => lane.querySelector('.' + c);
   // ── сцена ──
   async function ensureScene() {
-    const host = $('pl-stage');
+    const host = part('pl-stage');
     if (R) { if (R.canvas.parentNode !== host) host.appendChild(R.canvas); return R; }
     const gltf = await new Promise((ok, no) => new THREE.GLTFLoader().load(GLB, ok, undefined, no));
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -199,14 +217,16 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
   }
   function resize() {
     if (!R) return;
-    const host = $('pl-stage'), w = host.clientWidth || window.innerWidth, h = host.clientHeight || window.innerHeight;
+    const host = part('pl-stage'), w = host.clientWidth || window.innerWidth, h = host.clientHeight || window.innerHeight;
     R.renderer.setSize(w, h, false); R.canvas.style.width = w + 'px'; R.canvas.style.height = h + 'px';
-    R.camera.aspect = w / h; R.camera.fov = w / h < 1 ? 58 : 40; R.camera.updateProjectionMatrix();
+    R.camera.aspect = w / h; 
+    // половина екрана — поле вписуємо по ширині, на весь екран — як завжди
+    R.camera.fov = half ? Math.max(40, 2 * Math.atan(13.8 / 47 / (w / h)) * 180 / Math.PI) : w / h < 1 ? 58 : 40; R.camera.updateProjectionMatrix();
   }
 
   // ── підписи виграшів під лунками (HTML — чіткий текст) ──
   function buildLabels() {
-    const box = $('pl-labels'); box.innerHTML = '';
+    const box = part('pl-labels'); box.innerHTML = '';
     // ікси не показуємо до відкриття по черзі — лунки одразу закриті «?» (раніше цифри мигали й зникали)
     S.labels = S.values.map(() => { const el = document.createElement('div'); el.className = 'pl-lbl pl-hide'; el.textContent = '?'; box.appendChild(el); return el; });
     placeLabels(true);
@@ -245,7 +265,7 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
     const my = token, st = S;
     st.revealing = true; st.flash = st.flash || {};
     S.labels.forEach(el => { el.classList.add('pl-hide'); el.classList.remove('pl-lbl-dbl'); el.textContent = '?'; });
-    $('pl-maxwin').textContent = 'максимум: ?';
+    updateMaxWin();
     const idx = S.values.map((v, i) => i).filter(i => !S.values[i].dbl).sort((a, b) => S.values[a].m - S.values[b].m);
     const top = idx.pop(), seq = idx.concat(S.values.map((v, i) => i).filter(i => S.values[i].dbl), [top]);
     await wait(500);
@@ -302,7 +322,7 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
   // ── кадр ──
   function frame() {
     const ov = $('plinko-overlay');
-    if (!R || !ov || !ov.classList.contains('visible')) { if (R) R.raf = 0; return; }
+    if (!R || !ov || !ov.classList.contains('visible') || !cur.includes(table)) { if (R) R.raf = 0; return; }
     R.raf = requestAnimationFrame(frame);
     const now = performance.now(), T = now / 1000;
     // скидач: гойдається, поки чекаємо; під час скидання — їде до точки
@@ -354,51 +374,40 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
     placeLabels(false);
   }
 
-  // ── хід гри ──
-  async function startPlinko() {
-    if (!state.participants.length) return alert('Нет участников');
-    const drawn = new Set(winnersHistory.map(w => String(w.name).toLowerCase()));
-    const pool = state.participants.filter(p => !drawn.has(String(p).toLowerCase()));
-    if (!pool.length) return alert('Все участники уже выигрывали. Сбросьте розыгрыш и проведите новую регистрацию.');
-    ensureDom();
-    const ov = $('plinko-overlay'); ov.classList.add('visible');
-    $('pl-result').classList.remove('show'); $('pl-panel').classList.remove('pl-locked');
+  // ── хід гри на цьому полі ──
+  // pool — кого показуємо в переборі, pick() — ролл random.org, хто кидає
+  async function begin(pool, pick, tag) {
     const my = ++token;
-    phase = 'racing';
-    setCtrl('');
+    part('pl-side').innerHTML = tag || ''; part('pl-result').classList.remove('show'); S = null;
     try { await ensureScene(); } catch (e) { console.warn('[plinko] модель не завантажилась', e); }
-    if (my !== token || !R) return;
-    resize();
-    S = { state: 'pick', values: makeBoard(), dx: 0, tx: 0, b: null, win: -1, hits: 0, doubles: 0 };
+    if (my !== token || !R) return false;
+    resize(); R.ball.visible = false;
+    S = { state: 'pick', values: makeBoard(), dx: 0, tx: 0, b: null, win: -1, hits: 0, doubles: 0, revealing: true };
     S.order = placeOrder(S.values);
-    buildLabels(); $('pl-maxwin').textContent = 'максимум: ?';
+    buildLabels(); updateMaxWin();
     if (!R.raf) R.raf = requestAnimationFrame(frame);
     ac();
     // хто кидає: швидкий перебір ніків, а тим часом — ролл random.org
-    const whoN = $('pl-who-n');
-    $('pl-who').classList.add('pl-rolling');
+    const whoN = part('pl-who-n');
+    part('pl-who').classList.add('pl-rolling');
     let spin = true;
-    (async () => { while (spin) { whoN.textContent = pool[Math.floor(Math.random() * pool.length)]; snd('rl-tick', 0.22, 1.25); await wait(70); } })();
-    // тіньовий бан: у переборі ніків крутяться всі, кидає — лише допущений
-    const drawPool = typeof blEligible === 'function' && blEligible(pool).length ? blEligible(pool) : pool;
-    const [player] = await rollPick(drawPool, 1, 'Плинко: кто бросает шарик (из ' + drawPool.length + ')');
+    (async () => { while (spin && my === token) { whoN.textContent = pool[Math.floor(Math.random() * pool.length)]; snd('rl-tick', 0.22, 1.25); await wait(70); } })();
+    const player = await pick();
     await wait(900);
     spin = false;
-    if (my !== token) return;
-    S.player = player; whoN.textContent = player; $('pl-who').classList.remove('pl-rolling');
-    if (window.WC) WC.avatar($('pl-av'), player);
+    if (my !== token) return false;
+    S.player = player; whoN.textContent = player; part('pl-who').classList.remove('pl-rolling');
+    if (window.WC) WC.avatar(part('pl-av'), player);
     snd('pl-pick', 0.7);
     await doShuffle(true, true);
-    if (my !== token) return;
+    if (my !== token) return false;
     S.state = 'ready';
-    setCtrl('<button class="pl-btn pl-btn-drop" id="pl-drop"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="5.5"/><path d="M12 17v5M9 19.5l3 3 3-3"/></svg>Бросить шарик</button>');
-    $('pl-drop').onclick = dropBall;
+    return true;
   }
   async function dropBall() {
     if (!S || S.state !== 'ready') return;
     const my = token;
-    S.state = 'aim'; setCtrl('');
-    $('pl-panel').classList.add('pl-locked');
+    S.state = 'aim';
     // точка скидання — crypto-випадкова, скидач плавно їде до неї
     S.tx = (rnd() * 2 - 1) * 7.2;
     snd('pl-drop', 0.7);
@@ -427,24 +436,19 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
       p.position.set(S.b.x, B.slotH, 1); R.scene.add(p);
       R.parts.push({ o: p, v: new THREE.Vector3((Math.random() - 0.5) * 12, 8 + Math.random() * 10, (Math.random() - 0.2) * 6), life: 2.6 });
     }
-    const res = $('pl-result');
+    const res = part('pl-result');
     res.innerHTML = '<div class="pl-res-k">' + escapeHtml(S.player) + ' выигрывает</div><div class="pl-res-v">' + fmt(prize) + '</div>' +
       '<div class="pl-res-x">' + fmt(bet) + ' × x' + it.m + (S.doubles ? ' · DOUBLE ×' + Math.pow(2, S.doubles) : '') + '</div>';
     res.classList.add('show');
-    setTimeout(() => {
-      if (!S || S.state !== 'done') return;
-      window.WA_PRIZE = fmt(prize) + ' · x' + it.m;
-      addWinner(S.player);
-      phase = 'done';
-      setCtrl('<button class="pl-btn pl-btn-drop" onclick="startPlinko()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Ещё раз</button><button class="pl-btn pl-btn-ghost" onclick="closePlinkoOverlay()">Закрыть</button>');
-    }, 1600);
+    const my = token;
+    setTimeout(() => { if (my === token && S && S.done) S.done({ name: S.player, prize: fmt(prize) + ' · x' + it.m }); }, 1600);
   }
   // DOUBLE: усі множники ×2 (з анімацією), шарик повертається в скидач і падає ще раз
   async function doDouble() {
     const my = token;
     S.doubles++;
     snd('pl-double', 0.8);
-    const res = $('pl-result');
+    const res = part('pl-result');
     res.innerHTML = '<div class="pl-res-k">Двойной шанс!</div><div class="pl-res-v pl-res-dbl">DOUBLE</div><div class="pl-res-x">все иксы ×2 · шарик падает ещё раз</div>';
     res.classList.add('show');
     await wait(1200);
@@ -459,20 +463,8 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
     S.state = 'ready';
     dropBall();
   }
-  function closePlinkoOverlay(silent) {
-    token++;
-    const ov = $('plinko-overlay'); if (ov) ov.classList.remove('visible');
-    if ($('pl-result')) $('pl-result').classList.remove('show');
-    if ($('pl-panel')) $('pl-panel').classList.remove('pl-locked');
-    if (R) { R.ball.visible = false; for (const p of R.parts) R.scene.remove(p.o); R.parts = []; }
-    S = null;
-    if (!silent && phase !== 'idle') { phase = 'idle'; resetGameUI(); }
-  }
-  window.startPlinko = startPlinko;
-  window.closePlinkoOverlay = closePlinkoOverlay;
-  window.__pl = () => ({ S, R });   // для відладки з консолі
   // офлайн-перевірка фізики: n кидків без показу → скільки застрягло, розподіл по лунках
-  window.__plSim = (n) => {
+  const sim = (n) => {
     if (!R) return 'спершу відкрий режим';
     const keep = S, out = { stuck: 0, maxT: 0, slots: Array(N_SLOTS).fill(0) };
     for (let k = 0; k < n; k++) {
@@ -490,4 +482,62 @@ const MOVE = { g: 11, bounce: 1.3, vmax: 6.5, look: 1.55 };
     out.ts.sort((a, b) => a - b); out.p50 = +out.ts[out.ts.length >> 1].toFixed(1); out.p95 = +out.ts[Math.floor(out.ts.length * 0.95)].toFixed(1); delete out.ts;
     S = keep; return out;
   };
+  // кидок до підсумку: { name, prize }; закрили — проміс просто лишається без відповіді
+  function drop() { return new Promise(ok => { if (!S) return; S.done = ok; dropBall(); }); }
+  function stop() {
+    token++;
+    part('pl-result').classList.remove('show');
+    if (R) { R.ball.visible = false; for (const p of R.parts) R.scene.remove(p.o); R.parts = []; }
+    S = null;
+  }
+  const table = { begin, drop, stop, sim, shuffle: () => doShuffle(true, true), ready: () => !!S && S.state === 'ready' && !S.revealing, get S() { return S; }, get R() { return R; } };
+  return table;
+  }
+
+  // ══ гра: одне поле або два поруч ══
+  async function startPlinko() {
+    if (!state.participants.length) return alert('Нет участников');
+    const sides = KPDuo.sides({ min: 1, drawn: true });
+    if (!sides.length || !sides[0].elig.length) return alert('Все участники уже выигрывали. Сбросьте розыгрыш и проведите новую регистрацию.');
+    ensureDom();
+    const ov = $('plinko-overlay'), two = sides.length > 1; ov.classList.add('visible'); ov.classList.toggle('plduo', two);
+    $('pl-panel').classList.remove('pl-locked');
+    const my = ++run;
+    cur.forEach(t => t.stop());
+    phase = 'racing';
+    setCtrl('');
+    cur = sides.map(s => tableFor(two ? s.key : null));
+    const drawn = new Set(winnersHistory.map(w => String(w.name).toLowerCase())), info = [];
+    const ok = await Promise.all(cur.map((t, i) => {
+      const s = sides[i], pool = s.all.filter(n => !drawn.has(String(n).toLowerCase()));
+      // тіньовий бан: у переборі ніків крутяться всі, кидає — лише допущений
+      return t.begin(pool, async () => { const r = info[i] = await KPDuo.roll(() => rollPick(s.elig, 1, 'Плинко: кто бросает шарик (из ' + s.elig.length + ')')); return r.v[0]; }, s.key ? KPDuo.tag(s.key) : '');
+    }));
+    if (my !== run || ok.some(x => !x)) return;
+    cur.sides = sides; cur.info = info;
+    dropBtn();
+  }
+  async function dropAll() {
+    if (!cur.length || cur.some(t => !t.ready())) return;
+    const my = run, { sides, info } = cur;
+    setCtrl(''); $('pl-panel').classList.add('pl-locked');
+    const res = await Promise.all(cur.map(t => t.drop()));   // чий шарик упав раніше — чекає на другий
+    if (my !== run) return;
+    if (res.length > 1) KPDuo.finish(res.map((x, i) => ({ name: x.name, prize: x.prize, side: sides[i].key, source: info[i].source, proof: info[i].proof })));
+    else { window.WA_PRIZE = res[0].prize; addWinner(res[0].name, { side: sides[0].key }); }
+    phase = 'done';
+    setCtrl('<button class="pl-btn pl-btn-drop" onclick="startPlinko()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Ещё раз</button>' +
+      (KPDuo.both() ? KPDuo.rerollBtns('pl-btn pl-btn-ghost') : '') + '<button class="pl-btn pl-btn-ghost" onclick="closePlinkoOverlay()">Закрыть</button>');
+  }
+  function closePlinkoOverlay(silent) {
+    run++;
+    const ov = $('plinko-overlay'); if (ov) ov.classList.remove('visible');
+    if ($('pl-panel')) $('pl-panel').classList.remove('pl-locked');
+    cur.forEach(t => t.stop()); cur = [];
+    if (!silent && phase !== 'idle') { phase = 'idle'; resetGameUI(); }
+  }
+  window.startPlinko = startPlinko;
+  window.closePlinkoOverlay = closePlinkoOverlay;
+  window.__pl = () => ({ S: cur[0] && cur[0].S, R: cur[0] && cur[0].R, cur });   // для відладки з консолі
+  window.__plSim = n => (cur[0] && cur[0].R ? cur[0].sim(n) : 'спершу відкрий режим');
 })();

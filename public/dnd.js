@@ -705,7 +705,7 @@
   const CHATTERS = [];                                   // хто нещодавно писав у чат — підказки для поля ніку
   function poolNow() {
     const drawn = new Set(winnersHistory.map(w => norm(w.name)));
-    return state.participants.filter(p => !drawn.has(norm(p)));
+    return KPDuo.pool().filter(p => !drawn.has(norm(p)));   // усі або лише одна платформа (duo.js)
   }
   function ensureChooser() {
     if ($('dnd-start')) return;
@@ -742,7 +742,7 @@
       $('dnd-start-list').innerHTML = list.map(n => '<option value="' + esc(n) + '"></option>').join('');
       $('dnd-start-nick').value = '';
       const rb = $('dnd-start-roll'); rb.disabled = !pool.length;
-      $('dnd-start-roll-t').textContent = pool.length ? 'Рулетка среди участников (' + pool.length + ')' : 'Рулетка — нет участников';
+      $('dnd-start-roll-t').textContent = pool.length ? 'Рулетка среди участников' + KPDuo.suffix() + ' (' + pool.length + ')' : 'Рулетка — нет участников';
       m.classList.add('show');
       setTimeout(() => $('dnd-start-nick').focus(), 50);
     });

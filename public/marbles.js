@@ -2423,7 +2423,7 @@ function mbAnnounceWinner(st) {
 // ═════════════════════════════════════════════════════════════
 async function startMarblesGame() {
   if (!mbEnsureDom()) return;
-  const list = (typeof state !== 'undefined' && Array.isArray(state.participants)) ? state.participants.slice() : [];
+  const list = KPDuo.pool().slice();
   if (list.length < 2) return alert('Нужно минимум 2 участника');
   mbBaseList = list;
   if (typeof phase !== 'undefined') phase = 'racing';

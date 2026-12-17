@@ -11,8 +11,8 @@
 <!-- тема платформи: клік по «KICK» у логотипі → «TWITCH» і фіолетовий акцент; вибір пам'ятає браузер (ставимо до малювання, без миготіння) -->
 <script>try { if (localStorage.getItem('kp_plat_theme') === 'twitch') document.documentElement.classList.add('tw'); } catch (e) {}</script>
 <link rel="stylesheet" href="/assets/tokens.css?v=20261216a">
-<link rel="stylesheet" href="/assets/app.css?v=20261217a">
-<link rel="stylesheet" href="/assets/shell.css?v=20261217a">
+<link rel="stylesheet" href="/assets/app.css?v=20261217b">
+<link rel="stylesheet" href="/assets/shell.css?v=20261217h">
 <link rel="stylesheet" href="/assets/royale.css">
 <link rel="stylesheet" href="/assets/br/br.css?v=20261127b">
 <link rel="stylesheet" href="/assets/br/br-dock.css?v=20261214a">
@@ -25,7 +25,7 @@
 <link rel="stylesheet" href="/assets/stake.css?v=20261216d">
 <link rel="stylesheet" href="/assets/run/run-host.css?v=20261211a">
 <link rel="stylesheet" href="/assets/wheel.css?v=20261207q">
-<script src="/assets/kpspeed.js?v=20261217a"></script>
+<script src="/assets/kpspeed.js?v=20261217d"></script>
 <script src="/assets/kpconfirm.js?v=20261202a"></script>
 <script src="/assets/vendor/three-load.js?v=20261216a"></script>
 </head>
@@ -91,6 +91,9 @@
       </div>
       <label class="reg-subs" id="reg-subs-row" style="display:none" title="Из чата Kick в розыгрыш попадут только те, у кого есть значок подписчика. На зрителей YouTube это не действует">
         <input type="checkbox" id="reg-subs" onchange="setSubsOnly(this.checked)"><span class="reg-sw"></span><span>Только платные подписчики</span>
+      </label>
+      <label class="reg-subs" id="reg-duo-row" style="display:none" title="Два списка участников и два розыгрыша: свой победитель у Kick и свой у YouTube. Работает в Дефолте, Револьвере, Плинко и Cash Hunt">
+        <input type="checkbox" id="reg-duo" onchange="KPDuo.set(this.checked)"><span class="reg-sw"></span><span>Kick и YouTube отдельно</span>
       </label>
       <div class="field" style="display:none;"><input type="number" id="winners-count" value="1" min="1" max="200"></div>
       <span id="saved-msg"></span>
@@ -541,35 +544,36 @@
 </div>
 
 <script src="/assets/kpsfx.js?v=20261130"></script>
-<script src="/assets/app.js?v=20261217b"></script>
-<script src="/assets/ui.js"></script>
-<script src="/assets/blacklist.js?v=20261214a"></script>
-<script src="/assets/revolver3d.js?v=20261216a"></script>
-<script src="/assets/cashhunt3d.js"></script>
-<script src="/assets/roulette2.js?v=20261217c"></script>
-<script src="/assets/winner-card.js?v=20261216a"></script>
+<script src="/assets/app.js?v=20261217f"></script>
+<script src="/assets/ui.js?v=20261217c"></script>
+<script src="/assets/blacklist.js?v=20261217a"></script>
+<script src="/assets/revolver3d.js?v=20261217a"></script>
+<script src="/assets/cashhunt3d.js?v=20261217a"></script>
+<script src="/assets/roulette2.js?v=20261217e"></script>
+<script src="/assets/winner-card.js?v=20261217a"></script>
 <script src="/assets/wincard-modes.js"></script>
-<script src="/assets/plinko.js"></script>
+<script src="/assets/duo.js?v=20261217e"></script>
+<script src="/assets/plinko.js?v=20261217b"></script>
 <!-- «Нищий кейс»: телефон банкіра — «Western Electric 500 Vintage Rotary Telephone» by Skyice (sketchfab.com/vicky12218), CC BY 4.0, змінено. Див. CREDITS.md -->
-<script src="/assets/dnd.js?v=20261215c"></script>
-<script src="/assets/stake.js?v=20261216d"></script>
+<script src="/assets/dnd.js?v=20261217a"></script>
+<script src="/assets/stake.js?v=20261217a"></script>
 <script src="/assets/run/run-core.js?v=20261215a"></script>
 <script src="/assets/run/run-view.js?v=20261215a"></script>
 <script src="/assets/run/run-net.js?v=20261215a"></script>
-<script src="/assets/run/run-host.js?v=20261215a"></script>
+<script src="/assets/run/run-host.js?v=20261217b"></script>
 <script src="/assets/wheel.js?v=20261211c"></script>
-<script src="/assets/br/brcore.js?v=20261217zw"></script>
-<script src="/assets/royale.js?v=20261217zw"></script>
-<script src="/assets/shootout.js?v=20261217zw"></script>
+<script src="/assets/br/brcore.js?v=20261217zx"></script>
+<script src="/assets/royale.js?v=20261217zx"></script>
+<script src="/assets/shootout.js?v=20261217zx"></script>
 <!-- Гонка прихована — не вантажимо ~70КБ на кожне відкриття панелі. Щоб повернути, розкоментуй:
 <script src="/assets/f1race.js"></script>
 -->
 <!-- 🔮 Шарики — 3D-гонка (ядро marbles.js + карти) -->
 <!-- Шарики 2.0: власна фізика на 1000 кульок (mb2-core.js) + рендер (mb2.js), траси з Blender (blender/mb2_*.py) -->
 <script src="/assets/marbles2/mb2-core.js?v=20261216a"></script>
-<script src="/assets/marbles2/mb2.js?v=20261216d"></script>
+<script src="/assets/marbles2/mb2.js?v=20261217a"></script>
 <!-- Стара версія Шариків (Rapier) прихована. Щоб повернути — розкоментуй і в app.js приберіть виклик startMarbles2Game:
-<script src="/assets/marbles.js"></script>
+<script src="/assets/marbles.js?v=20261217a"></script>
 <script src="/assets/marbles-maps/sky.js"></script>
 <script src="/assets/marbles-maps/zeus.js"></script>
 <script src="/assets/marbles-maps/dog.js"></script>

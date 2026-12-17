@@ -1932,9 +1932,9 @@
   font-family: var(--font-ui); color: var(--text);
 }
 #plinko-overlay.visible { display: block; }
-#pl-stage { position: absolute; inset: 0; }
-#pl-stage canvas { display: block; }
-#pl-labels { position: absolute; inset: 0; pointer-events: none; }
+.pl-stage { position: absolute; inset: 0; }
+.pl-stage canvas { display: block; }
+.pl-labels { position: absolute; inset: 0; pointer-events: none; }
 .pl-lbl {
   position: absolute; left: 0; top: 0; padding: 5px 9px; border-radius: 8px; text-align: center; white-space: nowrap;
   font: 800 clamp(12px, 1.9vh, 18px)/1 var(--font-mono); color: #2b1a00; background: var(--winner-fill);

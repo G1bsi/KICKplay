@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261217zw';
+const V = '20261217zx';
 const BASE = '/assets/models/br/';
 const cache = {};
 // нова three (r187, public/vendor/three-r187.js): кольори «як є» й світло як у r128 дає її шар сумісності (tools/three-compat.js);

@@ -15,20 +15,39 @@
   const realSI = window.setInterval.bind(window);
 
   let want = false;                 // кнопка натиснута
-  let speed = 1;                    // фактична швидкість зараз
-  let base = realNow(), vbase = base;
-  const vnow = () => vbase + (realNow() - base) * speed;
+  let speed = 1;                    // швидкість, до якої йдемо
+  // перемикання не миттєве: різке 2 → 1 виглядало так, ніби гра на секунду зупинилась. RAMP мс швидкість плавно міняється від from до speed
+  const RAMP = 700;
+  let from = 1, base = realNow(), vbase = base;
+  // ігровий час у мить r. r < base — кадр почався ще до перемикання (компʼютер під навантаженням): та частина йде за старою швидкістю
+  function at(r) {
+    const d = r - base;
+    if (d <= 0) return vbase + d * from;
+    if (d < RAMP) return vbase + d * from + (speed - from) * d * d / (2 * RAMP);
+    return vbase + RAMP * (from + speed) / 2 + (d - RAMP) * speed;
+  }
+  const vnow = () => at(realNow());
+  // скільки справжніх мс мине, поки ігровий час пройде ms: паузи між кроками мають збігатися з анімаціями і під час плавного переходу
+  function realMs(ms) {
+    const r = realNow(), need = at(r) + ms - vbase, full = RAMP * (from + speed) / 2;
+    if (need >= full) return Math.max(0, base + RAMP + (need - full) / speed - r);
+    return Math.max(0, base + 2 * need / (from + Math.sqrt(from * from + 2 * (speed - from) * need / RAMP)) - r);
+  }
   function apply(s) {
     if (s === speed) return;
-    const v = vnow(); base = realNow(); vbase = v; speed = s;
+    const r = realNow(), v = at(r), k = Math.min(1, (r - base) / RAMP);
+    from += (speed - from) * k; base = r; vbase = v; speed = s;
   }
+  // час самого кадру; назад ніколи не йде — інакше від частих натискань ×2 стрічка стрибала між різними ніками
+  let lastEven = 0;
+  function even(ts) { lastEven = Math.max(lastEven, at(ts)); return lastEven; }
 
   perf.now = vnow;
   // другий аргумент — рівний час самого кадру (від екрана), а не мить, коли браузер дійшов до коду: за ним рух без дрібних ривків
-  window.requestAnimationFrame = cb => realRAF(ts => cb(vnow(), vbase + (ts - base) * speed));
+  window.requestAnimationFrame = cb => realRAF(ts => cb(vnow(), even(ts)));
   window.setTimeout = function (fn, ms) {
     const args = Array.prototype.slice.call(arguments, 2);
-    const d = speed > 1 && ms > 0 ? ms / speed : ms;
+    const d = ms > 0 && (speed > 1 || (from !== speed && realNow() - base < RAMP)) ? realMs(+ms) : ms;
     return realST.apply(window, [fn, d].concat(args));
   };
 

@@ -93,6 +93,7 @@ const TENANTS = parseStreamers().map((c, i) => ({
   players: [], accepting: false, joinCmd: '', game: null, checks: {}, blacklist: [],
   subsOnly: false,   // повзунок «Только подписчики» в панелі
   twNames: new Set(),   // ніки з Twitch (малими літерами) — значок платформи, без пошуку акаунта на Kick
+  ytPlayers: new Set(),   // хто з УЧАСНИКІВ зареєструвався з YouTube — для двох окремих списків і розіграшів (Kick / YouTube)
   ytNames: new Set(),   // ніки (малими літерами), що писали з YouTube — панель показує значок платформи й не шукає їх на Kick
   savedWinners: [], savedChatgameWinners: [],
   chatClients: [],        // SSE-підключення панелі цього стрімера (живий чат)
@@ -219,7 +220,7 @@ const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS ?? 'kosteze231').split(/[,;\s
 function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
 function saveState(T) {
   const state = {
-    rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000),
+    rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000), ytPlayers: [...T.ytPlayers],
     platform: T.platform || 'kick', twitchChannel: T.twitch || '', ytOn: T.ytOn !== false, twNames: [...T.twNames].slice(-5000),
     savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist, raffleBlacklistRev: T.blacklistRev || 0,
     wheelConfig: T.wheel || null, wheelTs: T.wheelTs || 0,
@@ -242,6 +243,8 @@ function loadState(T) {
     T.subsOnly  = state.raffleSubsOnly === true;
     T.ytNames   = new Set(Array.isArray(state.ytNames) ? state.ytNames : []);
     T.twNames   = new Set(Array.isArray(state.twNames) ? state.twNames : []);
+    // старий файл без ytPlayers — визначаємо за ніками, що писали з YouTube
+    T.ytPlayers = new Set(Array.isArray(state.ytPlayers) ? state.ytPlayers : T.players.filter(n => T.ytNames.has(String(n).toLowerCase())));
     T.platform  = state.platform === 'twitch' ? 'twitch' : 'kick';
     T.ytOn      = state.ytOn !== false;
     if (state.twitchChannel) T.twitch = normTwitchChannel(state.twitchChannel);
@@ -656,6 +659,7 @@ const server = http.createServer((req, res) => {
       stakeAllowed: stakeAllowed(T),   // плитка «Крейзи» (STAKE_CHANNELS)
       multistream: !!T.youtube,   // Kick + YouTube: панель показує значки платформ (лише таким стрімерам, напр. zloyn)
       ytNames: T.youtube ? [...T.ytNames] : [],
+      ytPlayers: T.youtube ? T.players.filter(n => T.ytPlayers.has(n)) : [],   // учасники з YouTube — окремий список у панелі
       platform: T.platform || 'kick', twNames: [...T.twNames],   // хто з учасників / переможців із YouTube
       participants: T.players,
       count: T.players.length,
@@ -811,6 +815,7 @@ const server = http.createServer((req, res) => {
 
   if (req.url === '/api/raffle/reset' && req.method === 'POST') {
     T.players = [];
+    T.ytPlayers.clear();
     T.accepting = false;
     T.game = null;
     saveState(T);
@@ -1054,15 +1059,15 @@ const server = http.createServer((req, res) => {
     req.on('data', d => body += d);
     req.on('end', async () => {
       try {
-        const { winners } = JSON.parse(body);
-        const n = parseInt(winners);
-        if (!T.players.length) { res.writeHead(400); res.end(JSON.stringify({ error: 'Немає учасників' })); return; }
-        const gridSize = T.players.length;
+        const { winners, side } = JSON.parse(body);
+        const n = parseInt(winners), list = sideOf(T, side);   // side: 'main' (Kick) або 'yt' — окремі табло; без нього — усі разом
+        if (!list.length) { res.writeHead(400); res.end(JSON.stringify({ error: 'Немає учасників' })); return; }
+        const gridSize = list.length;
         if (!n || n < 1 || n > gridSize) {
           res.writeHead(400); res.end(JSON.stringify({ error: 'Некоректна кількість переможців (макс ' + gridSize + ')' })); return;
         }
-        T.game = await buildRaffleGame(T, n);
-        console.log(`[РОЗІГРАШ ${T.id}] Гра запущена: ${n} переможців з ${T.players.length} учасників (рандом: ${T.game.rollSource})`);
+        T.game = await buildRaffleGame(T, n, side);
+        console.log(`[РОЗІГРАШ ${T.id}] Гра запущена: ${n} переможців з ${list.length} учасників (рандом: ${T.game.rollSource})`);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, game: T.game }));
       } catch { res.writeHead(400); res.end(); }
@@ -1073,7 +1078,7 @@ const server = http.createServer((req, res) => {
   if (req.url === '/api/raffle/reroll' && req.method === 'POST') {
     if (!T.game) { res.writeHead(400); res.end(JSON.stringify({ error: 'Гра не запущена' })); return; }
     const n = T.game.winnersNeeded;
-    buildRaffleGame(T, n).then(g => {
+    buildRaffleGame(T, n, T.game.side).then(g => {
       T.game = g;
       console.log(`[РОЗІГРАШ ${T.id}] Рерол: нова гра, ${n} переможців (рандом: ${g.rollSource})`);
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1324,17 +1329,24 @@ function secureShuffleServer(arr) {
   return a;
 }
 
-async function buildRaffleGame(T, n) {
+// учасники однієї платформи: 'yt' — зареєстровані з YouTube, 'main' — решта (Kick / Twitch), інакше — усі
+function sideOf(T, side) {
+  return side === 'yt' ? T.players.filter(n => T.ytPlayers.has(n)) : side === 'main' ? T.players.filter(n => !T.ytPlayers.has(n)) : T.players;
+}
+
+async function buildRaffleGame(T, n, side) {
   // Cash Hunt: розкладку по клітинках робить random.org (атмосферний шум) —
   // саме вона визначає, кому яка клітинка дістанеться
   const ctx = { chatroom: T.chatroomId };
-  const shuffled = await trueShuffle(T.players,
-    'Cash Hunt: раскладка ' + T.players.length + ' участников по ячейкам табло', ctx);
+  const list = sideOf(T, side);
+  const shuffled = await trueShuffle(list,
+    'Cash Hunt: раскладка ' + list.length + ' участников по ячейкам табло' + (side === 'yt' ? ' (YouTube)' : side === 'main' ? ' (' + (T.platform === 'twitch' ? 'Twitch' : 'Kick') + ')' : ''), ctx);
   const gridSize = shuffled.length;
   const cells = shuffled.slice(0, gridSize);
 
   return {
     winnersNeeded: n,
+    side: side === 'yt' || side === 'main' ? side : null,
     gridSize,
     cells,
     rollSource: ctx.source,   // 'random.org' або 'crypto' — показуємо глядачам
@@ -1366,7 +1378,7 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
   // Привʼязка гравця перестрілки: у повідомленні є 4-значний код зі
   // сторінки гравця → реле привʼязує його сокет до цього ніка
   try { playRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
-  try { runRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
+  try { runRelay.chatCode(T.id, username, content, platform); } catch (e) { /* реле не валить чат */ }
 
   // Прогноз для віджета трекера: «!даст 15000» (чат-ботів не слухаємо)
   try { if (!CHAT_BOTS.has(username.toLowerCase())) T.guesses.note(username, content); } catch (e) { /* не валить чат */ }
@@ -1404,11 +1416,12 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
   if (T.accepting && cmdMatch && platOk && !noJoin && subOk) {
     if (!T.players.includes(username)) {
     T.players.push(username);
+    if (platform === 'youtube') T.ytPlayers.add(username);
     // аватар: з YouTube приходить готовий (шукати ник на Kick не можна — там може бути інша людина), для Kick — як було
     if (avatar) avatarCache.set(username.toLowerCase(), { url: avatar, t: Date.now() }); else if (platform === 'kick') avatarWant(username);   // Twitch-ніків на Kick не шукаємо: там може бути інша людина
     saveState(T);
     // одразу в панель (без чекання її опитування раз на 2 с — учасники з'являлися «пачками»)
-    const joinMsg = JSON.stringify({ type: 'join', name: username, count: T.players.length });
+    const joinMsg = JSON.stringify({ type: 'join', name: username, count: T.players.length, plat: platform });
     T.chatClients.forEach(c => c.write(`data: ${joinMsg}\n\n`));
     console.log(`[РОЗІГРАШ + ${T.id}] ${username} (${T.players.length})`);
     }

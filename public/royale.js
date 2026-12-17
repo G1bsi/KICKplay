@@ -979,7 +979,7 @@ function rlSyncControls() {
     if (rlDom.fightN) rlDom.fightN.textContent = n >= 2 ? n : '';
   }
   if (rlDom.testPartBtn) {
-    const parts = (typeof state !== 'undefined' && state && Array.isArray(state.participants)) ? state.participants.length : 0;
+    const parts = KPDuo.pool().length;
     rlDom.testPartBtn.innerHTML = '<svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>Из участников (' + parts + ')';
     rlDom.testPartBtn.disabled = !parts;
   }
@@ -1374,7 +1374,7 @@ function royTestBots() {
   rlStatus('ТЕСТОВАЯ ИГРА: ' + n + ' ботов заходят (' + names[tactic] + ')');
 }
 function royTestFromParticipants() {
-  const list = (typeof state !== 'undefined' && state && Array.isArray(state.participants)) ? state.participants : [];
+  const list = KPDuo.pool();
   if (!list.length) { rlTestMsg('Участников нет'); return; }
   const added = rlAddNicks(list.map(x => (x && typeof x === 'object') ? (x.nick || x.name || x.username || '') : x));
   rlTestMsg('Из участников: +' + added);

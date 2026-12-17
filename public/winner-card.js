@@ -45,13 +45,13 @@
     const ctx = cv.getContext('2d'); if (!ctx) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
     cv.width = W * dpr; cv.height = H * dpr;
-    const hero = document.querySelector('#winner-announce .wa-hero');
-    const r = hero ? hero.getBoundingClientRect() : { left: W / 2, top: H / 3, width: 0, height: 0 };
-    const ox = r.left + r.width / 2, oy = r.top + r.height / 2;
+    // з-за кожної видимої аватарки (на картці двох переможців їх дві — duo.js)
+    const from = [...document.querySelectorAll('#winner-announce .wa-hero')].filter(h => h.clientWidth).map(h => { const r = h.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    if (!from.length) from.push([W / 2, H / 3]);
     const COLS = ['#ffc93d', '#ffe48a', '#ff9f1c', '#53fc18', '#9dff6b', '#ffffff', '#8b5cf6'];
     parts = [];
     for (let i = 0; i < 160; i++) {
-      const a = Math.random() * Math.PI * 2, v = 260 + Math.random() * 620;
+      const [ox, oy] = from[i % from.length], a = Math.random() * Math.PI * 2, v = 260 + Math.random() * 620;
       parts.push({ x: ox, y: oy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 220, r: Math.random() * 6, vr: (Math.random() - 0.5) * 14,
         s: 6 + Math.random() * 8, c: COLS[i % COLS.length], life: 2.4 + Math.random() * 1.6, sway: Math.random() * 6 });
     }
@@ -140,6 +140,7 @@
     fillInfo(box, name, () => ++box._seq, () => box._seq);
   };
 
+  window.kpWinConfetti = confetti;
   window.spawnParticles = function () {};              // старі CSS-частинки замінює canvas-конфеті
 
   window.showAnnounce = function (name, seconds, confirmOn) {

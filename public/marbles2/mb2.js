@@ -1393,7 +1393,7 @@
   // ── публічний контракт ──
   async function startMarbles2Game() {
     ensureDom();
-    const list = (typeof state !== 'undefined' && Array.isArray(state.participants)) ? state.participants.slice() : [];
+    const list = KPDuo.pool().slice();   // усі або лише одна платформа (duo.js)
     if (list.length < 2) return alert('Нужно минимум 2 участника');
     if (typeof THREE === 'undefined' || !THREE.GLTFLoader) return alert('Шарики: three.js не загрузился');
     baseList = list;
