@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261217zx';
+const V = '20261217zy';
 const BASE = '/assets/models/br/';
 const cache = {};
 // нова three (r187, public/vendor/three-r187.js): кольори «як є» й світло як у r128 дає її шар сумісності (tools/three-compat.js);
@@ -688,6 +688,7 @@ class Debris {
 }
 
 // ── мультяшні частинки ──
+const BUL = [260, 520, 220];   // швидкість кулі, м/с: автомат, снайперка, дробовик
 class Fx {
   constructor(scene, ground) {
     const ico = new THREE.IcosahedronGeometry(1, 0);
@@ -759,6 +760,7 @@ class Fx {
     P.list.push(o); return o;
   }
   step(dt, camera) {
+    if (this.wait && this.wait.length) { const due = []; this.wait = this.wait.filter(q => (q.t -= dt) > 0 || (due.push(q), false)); for (const q of due) q.fn(); }
     for (const P of [this.glow, this.smoke, this.soft]) {
       for (let n = P.list.length - 1; n >= 0; n--) {
         const o = P.list[n]; o.t += dt;
@@ -841,12 +843,18 @@ class Fx {
     this.add('glow', { p: pos.clone(), s0: 0.32, s1: 0.1, life: 0.06, c0: C.white, c1: C.yellow });
     this.add('glow', { p: pos.clone().addScaledVector(dir, 0.25), dir: dir.clone(), len: 0.6, w: 0.14, life: 0.05, c0: C.yellow, ease: 'pop' });
   }
-  tracer(from, to) {
-    const d = _a.subVectors(to, from); const L = d.length(); if (L < 0.1) return; d.multiplyScalar(1 / L);
-    const segL = Math.min(3.5, L * 0.5), sp = 140;
-    const life = Math.max(0.05, (L - segL) / sp);
+  // куля: w — зброя (швидкість BUL). Повертає, за скільки секунд вона долетить
+  tracer(from, to, w) {
+    const d = _a.subVectors(to, from); const L = d.length(); if (L < 0.1) return 0; d.multiplyScalar(1 / L);
+    const sp = BUL[w | 0] || BUL[0], segL = Math.min(w === 1 ? 7 : 3.5, L * 0.5), fly = (L - segL) / sp;
+    const life = Math.max(0.05, fly);
     this.add('glow', { p: from.clone().addScaledVector(d, segL / 2), v: d.clone().multiplyScalar(sp), dir: d.clone(), len: segL, w: 0.045, life, c0: C.tracer });
+    return fly;
   }
+  flight(from, to, w) { const L = from.distanceTo(to); return (L - Math.min(w === 1 ? 7 : 3.5, L * 0.5)) / (BUL[w | 0] || BUL[0]); }
+  // зробити через t ігрових секунд: влучання (урон, іскри, пил) настає тоді, коли куля долетіла, а не в мить пострілу
+  later(t, fn) { if (t > 0.012) (this.wait || (this.wait = [])).push({ t, fn }); else fn(); }
+  fly(from, to, w, fn) { this.later(this.tracer(from, to, w), fn); }
   hit(pos, n) {
     if (n) pos = pos.clone().addScaledVector(n, 0.07);
     for (let i = 0; i < 5; i++) {

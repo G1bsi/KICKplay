@@ -1173,6 +1173,11 @@ function angD(a, b) { let d = a - b; while (d > Math.PI) d -= TAU; while (d < -M
 
 // ── стрільба ──
 const _mz = new THREE.Vector3(), _to = new THREE.Vector3(), _dir = new THREE.Vector3();
+// куля летить (fx.tracer), а влучання — урон, іскри, тріски — настає, коли вона долетіла; fn(точка, напрямок)
+function fly(from, to, w, fn) { const g = G, p = to.clone(), d = _dir.clone(); W.fx.fly(from, to, w, () => { if (G === g) fn(p, d); }); }
+// іскри — там, де ціль зараз: за час польоту вона могла зробити крок
+function starOn(T, p, x0, z0) { W.fx.star(p.clone().add(_sv.set(T.x - x0, 0, T.z - z0))); }
+const _sv = new THREE.Vector3();
 // бот зі снайперкою — як людина: зупинився, припав до прицілу, з секунду ловить ціль і лише тоді стріляє;
 // після пострілу відривається від прицілу, пересмикує затвор — і все спочатку
 function snipeTick(f, dt) {
@@ -1221,15 +1226,14 @@ function shoot(f, dt) {
   { let under = 0; for (let k = 1; k < 10; k++) { const u = k / 10, px = _mz.x + (tx - _mz.x) * u, py = _mz.y + (ty - _mz.y) * u, pz = _mz.z + (tz - _mz.z) * u; if (py < ground(px, pz) - 0.05) { under = 1; break; } } SX.thruGround += under; }
   if (blk && blk.b !== T && !(barrel && blk.b === barrel)) { SX.blocked[blk.b.t] = (SX.blocked[blk.b.t] || 0) + 1; if (blk.t * d < 2.5) SX.blockedNear++; }
   if (barrel && (!blk || blk.b === barrel)) {
-    _to.set(barrel.x, ty, barrel.z); W.fx.tracer(_mz, _to); W.fx.hit(_to, null); mpShot(f, _to, 0, 0, w);
-    barrel.hp -= w ? 40 : 9; if (barrel.hp <= 0) explodeBarrel(barrel, f);
+    _to.set(barrel.x, ty, barrel.z); mpShot(f, _to, 0, 0, w);
+    fly(_mz, _to, w, p => { W.fx.hit(p, null); if (barrel.dead) return; barrel.hp -= w ? 40 : 9; if (barrel.hp <= 0) explodeBarrel(barrel, f); });
     return;
   }
   if (blk && blk.b !== T) {
     _to.set(_mz.x + (tx - _mz.x) * blk.t, _mz.y + (ty - _mz.y) * blk.t, _mz.z + (tz - _mz.z) * blk.t);
-    W.fx.tracer(_mz, _to); W.fx.hit(_to, null); mpShot(f, _to, 0, 0, w);
-    if (rnd() < 0.15) sndAt('br-hit', 0.2, 0.9 + rnd() * 0.4, 120, _to.x, _to.z, 45);
-    shotDamage(blk, f, w);
+    mpShot(f, _to, 0, 0, w);
+    fly(_mz, _to, w, (p, dir) => { W.fx.hit(p, null); if (rnd() < 0.15) sndAt('br-hit', 0.2, 0.9 + rnd() * 0.4, 120, p.x, p.z, 45); shotDamage(blk, f, w, dir); });
     return;
   }
   // влучання?
@@ -1239,20 +1243,21 @@ function shoot(f, dt) {
   if (rnd() < p) {
     const head = rnd() < 0.1;
     _to.set(T.x + (rnd() - 0.5) * 0.3, head ? T.y + 1.8 : chestY(T) + (rnd() - 0.5) * 0.3, T.z + (rnd() - 0.5) * 0.3);
-    W.fx.tracer(_mz, _to); W.fx.star(_to); mpShot(f, _to, 1, 0, w);
+    mpShot(f, _to, 1, 0, w);
     const nP = w === 2 ? Math.max(1, Math.round(WPN[2].N * (0.35 + rnd() * 0.35) * Math.max(0.2, 1 - d / 20))) : 1;   // скільки шротин дістало
     if (w === 2) pelletFx(_mz, _to, d);
-    damage(T, w ? BR3.wDmg(w, head && w === 1 ? 'head' : 'body', d) * nP * (0.9 + rnd() * 0.2) : (7 + rnd() * 6) * (head ? 2 : 1), f, head && w !== 2 ? 'head' : WPN[w].kind, _dir.clone());
+    const dmg = w ? BR3.wDmg(w, head && w === 1 ? 'head' : 'body', d) * nP * (0.9 + rnd() * 0.2) : (7 + rnd() * 6) * (head ? 2 : 1), x0 = T.x, z0 = T.z;
+    fly(_mz, _to, w, (p, dir) => { if (!T.alive) return; starOn(T, p, x0, z0); damage(T, dmg, f, head && w !== 2 ? 'head' : WPN[w].kind, dir); });
     f.heat += 1; G.stats.hit++;
   } else {
     G.stats.miss++;
     const miss = new THREE.Vector3((rnd() - 0.5) * 2.6, (rnd() - 0.5) * 1.4, (rnd() - 0.5) * 2.6);
     _to.set(tx, ty, tz).add(miss); const ext = _to.clone().sub(_mz).normalize().multiplyScalar(6); _to.add(ext); const gy = ground(_to.x, _to.z); _to.y = Math.max(gy + 0.02, _to.y);
-    W.fx.tracer(_mz, _to); if (w === 2) pelletFx(_mz, _to, d); mpShot(f, _to, 0, 0, w); if (_to.y < gy + 0.1) W.fx.hit(_to, new THREE.Vector3(0, 1, 0));
+    fly(_mz, _to, w, p => { if (p.y < gy + 0.1) W.fx.hit(p, new THREE.Vector3(0, 1, 0)); }); if (w === 2) pelletFx(_mz, _to, d); mpShot(f, _to, 0, 0, w);
   }
 }
 // шріт: ще кілька трасерів віялом навколо головного
-function pelletFx(a, b, d) { for (let i = 0; i < 5; i++) { const k = 0.045 * Math.max(3, d); W.fx.tracer(a, new THREE.Vector3(b.x + (rnd() - 0.5) * 2 * k, Math.max(ground(b.x, b.z), b.y + (rnd() - 0.5) * 2 * k), b.z + (rnd() - 0.5) * 2 * k)); } }
+function pelletFx(a, b, d) { for (let i = 0; i < 5; i++) { const k = 0.045 * Math.max(3, d); W.fx.tracer(a, new THREE.Vector3(b.x + (rnd() - 0.5) * 2 * k, Math.max(ground(b.x, b.z), b.y + (rnd() - 0.5) * 2 * k), b.z + (rnd() - 0.5) * 2 * k), 2); } }
 // влучання видно: над ціллю спливає червоне число урону, сама ціль смикається й на мить червоніє
 function hitFx(T, dmg, kind, dir, by) {
   (G.pops || (G.pops = [])).push({ x: T.x, y: T.y, z: T.z, t: G.t, v: Math.max(1, Math.round(dmg)), head: kind === 'head', zone: kind === 'zone', by: by || null });
@@ -1897,8 +1902,9 @@ function hitMark(head, killed) {
   el.classList.toggle('head', !!head); el.classList.toggle('kill', !!killed); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
   BR3.snd('br-hit', 0.35, head ? 1.4 : 1.1); if (head) BR3.snd('br-ping', 0.4, 0.95 + rnd() * 0.1); if (killed) BR3.snd('br-kill', 0.55);
 }
-function shotDamage(blk, f, w) {   // куля в ящик / бочку
-  if (blk.b.t === 'crate') { blk.b.hp -= w === 1 ? 50 : w ? 9 : 10; if (blk.b.hp <= 0) breakCrate(blk.b, _dir); }
+function shotDamage(blk, f, w, dir) {   // куля в ящик / бочку
+  if (blk.b.dead) return;
+  if (blk.b.t === 'crate') { blk.b.hp -= w === 1 ? 50 : w ? 9 : 10; if (blk.b.hp <= 0) breakCrate(blk.b, dir); }
   else if (blk.b.t === 'barrel') { blk.b.hp -= w === 1 ? 50 : 9; if (blk.b.hp <= 0) explodeBarrel(blk.b, f); }
 }
 // промінь кулі у світ (без бійців): куди долетить за R метрів — до моделі, ящика чи землі; малює трасер і слід, б'є ящики й бочки
@@ -1908,11 +1914,11 @@ function worldShot(f, ox, oy, oz, dx, dy, dz, R, w) {
   for (let k = 1, n = Math.max(8, Math.ceil(R / 0.6)); k <= n; k++) { const q = k / n; if (q >= u) break; if (oy + dy * R * q < ground(ox + dx * R * q, oz + dz * R * q)) { u = q; gnd = true; break; } }
   _dir.set(dx, dy, dz); muzzleFx(f, _mz, _dir);
   _to.set(ox + dx * R * u, oy + dy * R * u, oz + dz * R * u);
-  W.fx.tracer(_mz, _to);
-  if (u < 1) {
-    if (gnd) { if (R * u > 2.2) W.fx.hit(_to, new THREE.Vector3(0, 1, 0)); }   // впритул хмарка пилу закривала б увесь екран
-    else if (blk) { if (R * u > 2.2) W.fx.hit(_to, _back.set(-dx, -dy, -dz)); shotDamage(blk, f, w); }
-  }
+  fly(_mz, _to, w, (p, dir) => {
+    if (u >= 1) return;
+    if (gnd) { if (R * u > 2.2) W.fx.hit(p, new THREE.Vector3(0, 1, 0)); }   // впритул хмарка пилу закривала б увесь екран
+    else if (blk) { if (R * u > 2.2) W.fx.hit(p, _back.set(-dx, -dy, -dz)); shotDamage(blk, f, w, dir); }
+  });
   return u;
 }
 function humanShoot(f, al, dt) {
@@ -1947,10 +1953,11 @@ function humanShoot(f, al, dt) {
       const h = BR3.fpScan(al, f, ox, oy, oz, dx, dy, dz, P.FAR), R = h ? h.t : P.FAR;
       const u = worldShot(f, ox, oy, oz, dx, dy, dz, R, w);
       if (!h || u < 1) continue;
-      W.fx.star(_to); const q = got.get(h.e) || { dmg: 0, head: 0, n: 0 }; got.set(h.e, q);
+      const q = got.get(h.e) || { dmg: 0, head: 0, n: 0, pts: [], x: h.e.x, z: h.e.z }; got.set(h.e, q); q.pts.push(_to.clone()); q.t = W.fx.flight(_mz, _to, w);
       q.dmg += BR3.wDmg(w, h.part, R); q.n++; if (h.part === 'head') q.head++; q.dir = _dir.clone();
     }
-    for (const [e, q] of got) { const head = q.head * 2 >= q.n, was = e.alive; damage(e, q.dmg, f, head && w !== 2 ? 'head' : P.kind, q.dir); hitMark(head, was && !e.alive); }
+    const g0 = G;
+    for (const [e, q] of got) W.fx.later(q.t, () => { if (G !== g0 || !e.alive) return; const head = q.head * 2 >= q.n; for (const p of q.pts) starOn(e, p, q.x, q.z); damage(e, q.dmg, f, head && w !== 2 ? 'head' : P.kind, q.dir); hitMark(head, !e.alive); });
     WP.spend(f, w); if (!f.sp) LOC.w = 0;   // останній патрон — одразу перезарядка; набоїв немає зовсім — знову автомат
     g.fire(o);
     return;
@@ -1977,8 +1984,9 @@ function humanShoot(f, al, dt) {
     if (ok) {
       _to.set(e.x + (rnd() - 0.5) * 0.16, e.y + BR3.fpPartY(e, part) + (rnd() - 0.5) * 0.12, e.z + (rnd() - 0.5) * 0.16);
       _dir.subVectors(_to, _mz).normalize(); muzzleFx(f, _mz, _dir);
-      W.fx.tracer(_mz, _to); W.fx.star(_to); if (w === 2) pelletFx(_mz, _to, d); mpShot(f, _to, 1, part === 'head', w);
-      damage(e, BR3.wDmg(w, part, d) * nP, f, part === 'head' && w !== 2 ? 'head' : P.kind, _dir.clone());
+      if (w === 2) pelletFx(_mz, _to, d); mpShot(f, _to, 1, part === 'head', w);
+      const x0 = e.x, z0 = e.z;
+      fly(_mz, _to, w, (p, dir) => { if (!e.alive) return; starOn(e, p, x0, z0); damage(e, BR3.wDmg(w, part, d) * nP, f, part === 'head' && w !== 2 ? 'head' : P.kind, dir); });
       f.target = e;
     } else { worldShot(f, ox, oy, oz, dx, dy, dz, w === 1 ? 250 : w ? 40 : 110, w); if (w === 2) pelletFx(_mz, _to, 12); mpShot(f, _to, 0, 0, w); }
   }

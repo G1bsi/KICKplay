@@ -235,7 +235,7 @@ body.touch .p-hud .sf-kit span { min-width: 0; font-size: 12px; }
 .p-loot { position: absolute; left: 50%; top: 62%; z-index: 6; transform: translate(-50%, 6px); font: 600 18px/1 var(--sf-f); letter-spacing: .04em; text-shadow: 0 1px 5px rgba(0, 0, 0, .9); opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; }
 .p-loot.on { opacity: 1; transform: translate(-50%, 0); }
 
-.p-game .br-scope { z-index: 4; }
+.p-game .br-scope { z-index: 3; }   /* під кнопками телефона (.p-touch — 4): інакше окуляр їх закривав */
 .p-swap { right: calc(212px + var(--sar)); bottom: calc(34px + var(--sab)); width: 50px; height: 50px; }
 .p-ammo .sf-wp { margin-bottom: 56px; }   /* над значком гранати */
 .p-ammo .sf-wp.two ~ em { margin-bottom: 124px !important; }

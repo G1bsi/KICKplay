@@ -268,15 +268,15 @@ function onState(m) {
     if (!f.me) {
       blips.push({ x: f.x, z: f.z, t: performance.now() });
       const mf = myF();
-      if (mf && mf.alive && sh[4] && fpsOn() && Math.hypot(sh[1] - view.px, sh[3] - view.pz) < 1.4 && Math.abs(sh[2] - view.py - 1) < 1.7) hurtFrom(f.x, f.z);
+      if (mf && mf.alive && sh[4] && fpsOn() && Math.hypot(sh[1] - view.px, sh[3] - view.pz) < 1.4 && Math.abs(sh[2] - view.py - 1) < 1.7) { const hx = f.x, hz = f.z; W.fx.later(W.fx.flight(V3(hx, f.y + 1.3, hz), V3(sh[1], sh[2], sh[3]), sh[6] | 0), () => hurtFrom(hx, hz)); }
     }
-    if (f.me && fpsOn()) { if (sh[4]) { W.fx.star(V3(sh[1], sh[2], sh[3])); hitMarker(!!sh[5]); } continue; }
+    if (f.me && fpsOn()) { if (sh[4]) { const p = V3(sh[1], sh[2], sh[3]); W.fx.later(W.fx.flight(V3(view.px, view.py + 1.5, view.pz), p, sh[6] | 0) - (performance.now() - firedAt) / 1000, () => { W.fx.star(p); hitMarker(!!sh[5]); }); } continue; }   // позначка — коли куля долетіла
     const from = V3(f.x + Math.sin(f.yaw) * 0.95, f.y + 1.3, f.z + Math.cos(f.yaw) * 0.95), to = V3(sh[1], sh[2], sh[3]);
-    W.fx.tracer(from, to); if (sh[4]) W.fx.star(to); else W.fx.hit(to, null);
+    W.fx.fly(from, to, sh[6] | 0, () => { if (sh[4]) W.fx.star(to); else W.fx.hit(to, null); });
     const fp = fpsOn(), d = fp ? Math.hypot(view.px - from.x, view.pz - from.z) : myF() ? Math.hypot(myF().x - from.x, myF().z - from.z) : 20;
     const sw = sh[6] | 0, er = sw === 1 ? 170 : sw ? 75 : 45;   // снайперку чути здалеку
     if (d < er) BR3.shotSnd(sw, f.me ? 0.4 : Math.max(0.06, 0.42 * Math.pow(1 - d / (er + 3), 1.6)), f.me, fp ? panOf(from.x, from.z) : 0);
-    if (sw === 2) for (let q = 0; q < 5; q++) { const kk = 0.045 * Math.max(3, from.distanceTo(to)); W.fx.tracer(from, V3(to.x + (Math.random() - 0.5) * 2 * kk, to.y + (Math.random() - 0.5) * 2 * kk, to.z + (Math.random() - 0.5) * 2 * kk)); }
+    if (sw === 2) for (let q = 0; q < 5; q++) { const kk = 0.045 * Math.max(3, from.distanceTo(to)); W.fx.tracer(from, V3(to.x + (Math.random() - 0.5) * 2 * kk, to.y + (Math.random() - 0.5) * 2 * kk, to.z + (Math.random() - 0.5) * 2 * kk), 2); }
     // куля пролетіла повз голову — свист із того боку, де вона пройшла
     if (fp && !f.me && !sh[4]) {
       const hx = view.px, hy = view.py + 1.5, hz = view.pz, ax = to.x - from.x, ay = to.y - from.y, az = to.z - from.z, L2 = ax * ax + ay * ay + az * az || 1;
@@ -590,7 +590,7 @@ function fpsStep(dt, me) {
       for (let k = 1, n = Math.max(8, Math.ceil(R / 0.8)); k <= n; k++) { const q = k / n; if (q >= u) break; if (o.y + sy * R * q < W.walk.raw(o.x + sx * R * q, o.z + sz * R * q)) { u = q; solid = true; break; } }
       if (hit && u < 1) hit = null;   // між прицілом і ворогом — перешкода
       const to = V3(o.x + sx * R * u, o.y + sy * R * u, o.z + sz * R * u);
-      W.fx.tracer(from, to); if (!hit && solid && R * u > 2.2) W.fx.hit(to, V3(-sx, -sy, -sz));
+      W.fx.fly(from, to, gw, () => { if (!hit && solid && R * u > 2.2) W.fx.hit(to, V3(-sx, -sy, -sz)); });
       const id = hit ? hit.i : -1, q = got.get(id) || { n: 0, p: {}, yw, pt }; q.n++; if (hit) q.p[hit.part] = (q.p[hit.part] || 0) + 1; got.set(id, q);
     }
     // стрімеру — один рядок на постріл: у кого влучило найбільше, куди переважно і скільки шротин
