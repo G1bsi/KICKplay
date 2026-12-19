@@ -4,8 +4,10 @@
 // Офіційний YouTube Data API v3 (ключ — змінна YOUTUBE_API_KEY на Render, можна кілька через кому):
 //   • поточну трансляцію шукаємо без квоти — сторінка https://www.youtube.com/@канал/live;
 //   • videos.list (1 одиниця) дає liveChatId, liveChatMessages.list (5 одиниць) — нові повідомлення.
-// Денна квота ключа — 10 000 одиниць, тому опитуємо часто лише коли це потрібно (йде реєстрація / чекаємо
-// відповідь переможця), рідше — коли просто відкрита панель, і майже ніколи — коли панель закрита.
+// Денна квота ключа — 10 000 одиниць (платного тарифу в Google немає), тому чат читаємо лише коли це потрібно: йде
+// реєстрація або чекаємо відповідь переможця. Щоб набір не чекав на підключення, ефір і його чат знаходимо ЗАЗДАЛЕГІДЬ
+// (сторінка /live — без квоти, videos.list — 1 одиниця на ефір): коли стрімер тисне «Регистрация», читання починається одразу,
+// і зараховується все, що написано від тієї миті (за часом повідомлення), а не від першого опитування.
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -47,7 +49,8 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
     // сторінка «ефіру нема» або не відкрилась: дата-центрам (Render) YouTube часто віддає заглушку / перевірку «не бот»,
     // тому перепитуємо API (2 од.), але не частіше ніж раз на 3 хв — квота
     if (!keys.length) return null;
-    if (Date.now() - apiAt < 180000) return apiLast;
+    // поки йде набір, а ефіру не видно — перепитуємо частіше (ефір міг початися щойно): першу хвилину раз на 20 с, далі раз на хвилину (2 од.)
+    if (Date.now() - apiAt < (wasBusy ? (Date.now() - since < 60000 ? 20000 : 60000) : 180000)) return apiLast;
     apiAt = Date.now(); st.via = 'api';
     apiLast = await findLiveApi();
     st.apiLive = !!apiLast;
@@ -75,38 +78,71 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
   // як часто питати чат (мс): API сам радить мінімум (pollingIntervalMillis), більше — економимо квоту
   function interval(apiMin) {
     const b = busy();   // 2 — реєстрація / чекаємо відповідь; 1 — відкрита панель; 0 — нікого
-    return Math.max(apiMin || 0, b >= 2 ? 6000 : b === 1 ? 15000 : 60000);
+    const fresh = b >= 2 && Date.now() - since < 30000;   // перші пів хвилини набору — частіше: список наповнюється на очах
+    return Math.max(apiMin || 0, fresh ? 2500 : b >= 2 ? 6000 : b === 1 ? 15000 : 60000);
   }
 
-  // поза набором ефір усе одно перевіряємо раз на хвилину — сторінка /live квоти не їсть; панель показує «эфир идёт» зеленим
+  // коли почався набір (або очікування відповіді переможця): від цієї миті зараховуємо повідомлення
+  let since = 0, wasBusy = false;
+  function isBusy() {
+    const b = busy();
+    if (b && !wasBusy) { since = Date.now(); if (!warm.chatId) apiAt = 0; }   // набір почався, а ефіру ще не знайдено — питаємо API одразу, не чекаючи черги
+    wasBusy = !!b; return b;
+  }
+  // мить старту ловимо окремим таймером: основний цикл може саме чекати відповіді YouTube, а помилка тут — це чиїсь незараховані повідомлення
+  const watch = setInterval(isBusy, 250); if (watch.unref) watch.unref();
+  // чат ефіру, знайдений заздалегідь: { vid, chatId, at }
+  let warm = { vid: null, chatId: null, at: 0 };
+  async function chatOf(vid) {
+    if (warm.vid === vid && warm.chatId) return warm.chatId;
+    const v = await api('videos', { part: 'liveStreamingDetails', id: vid });
+    warm = { vid, chatId: v.items?.[0]?.liveStreamingDetails?.activeLiveChatId || null, at: Date.now() };
+    return warm.chatId;
+  }
+  // поза набором ефір усе одно перевіряємо раз на хвилину — сторінка /live квоти не їсть; панель показує «эфир идёт» зеленим.
+  // Заодно тримаємо напоготові чат цього ефіру, щоб набір почав читати його одразу
   let probedAt = 0;
   async function probe() {
     if (Date.now() - probedAt < 60000) return;   // API всередині findLive сам обмежений раз на 3 хв
     probedAt = Date.now();
-    try { st.live = !!(await findLive()); } catch (e) { /* мережа — спробуємо за хвилину */ }
+    try {
+      const vid = await findLive(); st.live = !!vid;
+      if (vid) { await chatOf(vid); warm.at = Date.now(); } else warm.at = 0;   // чат того самого ефіру пам'ятаємо — вдруге квоту на нього не витрачаємо
+    } catch (e) { /* мережа — спробуємо за хвилину */ }
   }
+  const seen = new Set();   // id оброблених повідомлень — щоб на стику двох наборів нічого не зарахувати двічі
 
   async function loop() {
     while (!stopped) {
       try {
         if (Date.now() < st.quotaUntil) { st.state = 'quota'; await sleep(60000); continue; }
-        if (!busy()) { st.state = 'sleep'; await probe(); await sleep(3000); continue; }   // набору нема — ні ефір не шукаємо, ні чат не читаємо (квота ціла)
+        if (!isBusy()) { st.state = 'sleep'; await probe(); await sleep(500); continue; }   // набору нема — чат не читаємо (квота ціла), лише тримаємо ефір напоготові
         st.state = 'search';
-        const vid = await findLive();
-        if (!vid) { st.live = false; st.videoId = null; st.state = 'offline'; await sleep(60000); continue; }
-        const v = await api('videos', { part: 'liveStreamingDetails', id: vid });
-        const chatId = v.items?.[0]?.liveStreamingDetails?.activeLiveChatId;
-        if (!chatId) { st.live = false; st.state = 'offline'; await sleep(60000); continue; }
+        const vid = warm.vid && warm.chatId && Date.now() - warm.at < 90000 ? warm.vid : await findLive();
+        if (!vid) { st.live = false; st.videoId = null; st.state = 'offline'; await sleep(Date.now() - since < 60000 ? 10000 : 30000); continue; }
+        const chatId = await chatOf(vid);
+        if (!chatId) { st.live = false; st.state = 'offline'; await sleep(Date.now() - since < 60000 ? 10000 : 30000); continue; }
         if (st.videoId !== vid) log(`[YT ${handle}] Ефір ${vid} — читаю чат`);
         st.live = true; st.videoId = vid; st.state = 'live'; st.error = null;
-        let page = null, first = true;
+        let page = null, cutFor = -1;   // cutFor — для якого набору старі повідомлення вже відсіяно
         while (!stopped) {
-          // набір закрився — пауза; коли відкриється знову, починаємо «з чистого аркуша»: старі повідомлення не реєструємо (як на Kick)
-          if (!busy()) { st.state = 'sleep'; probedAt = Date.now(); while (!stopped && !busy()) { await probe(); await sleep(3000); } page = null; first = true; if (!st.live) break; st.state = 'live'; continue; }   // ефір закінчився, поки спали — шукаємо заново
+          // набір закрився — пауза; коли відкриється знову, зараховуємо лише написане від тієї миті: старі повідомлення не реєструємо (як на Kick)
+          if (!isBusy()) {
+            st.state = 'sleep'; probedAt = Date.now();
+            while (!stopped && !isBusy()) { await probe(); await sleep(500); }
+            page = null;
+            if (!st.live || warm.vid !== vid) break;   // ефір закінчився або почався інший, поки спали — шукаємо заново
+            st.state = 'live'; continue;
+          }
           const j = await api('liveChat/messages', { liveChatId: chatId, part: 'snippet,authorDetails', maxResults: '200', ...(page ? { pageToken: page } : {}) });
-          page = j.nextPageToken || page;
-          if (!first) for (const m of j.items || []) {   // перша сторінка — історія до нашого підключення, її пропускаємо
+          // перша сторінка — це й історія до початку набору; те саме, якщо набір закрили й одразу відкрили знову, поки ми чекали між опитуваннями:
+          // беремо лише написане вже після старту (запас 1,5 с на різницю годинників)
+          const cut = !page || cutFor !== since ? since - 1500 : 0; cutFor = since;
+          page = j.nextPageToken || page; warm.at = Date.now();
+          for (const m of j.items || []) {
             const sn = m.snippet || {}, a = m.authorDetails || {};
+            if (cut && !(Date.parse(sn.publishedAt) >= cut)) continue;
+            if (m.id) { if (seen.has(m.id)) continue; seen.add(m.id); if (seen.size > 3000) seen.delete(seen.values().next().value); }
             if (sn.type !== 'textMessageEvent' && sn.type !== 'superChatEvent') continue;
             const text = String(sn.displayMessage || sn.textMessageDetails?.messageText || '').trim();
             if (!text || !a.displayName) continue;
@@ -114,18 +150,17 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
             try { onMessage({ name: a.displayName.replace(/^@/, ''), text, member: !!a.isChatSponsor, mod: !!a.isChatModerator, owner: !!a.isChatOwner, avatar: a.profileImageUrl || '' }); }
             catch (e) { log(`[YT ${handle}] помилка обробки: ` + e.message); }
           }
-          first = false;
           await sleep(interval(j.pollingIntervalMillis));
         }
       } catch (e) {
         st.error = e.reason || e.message;
         if (/quota|dailyLimit/i.test(st.error)) { st.quotaUntil = Date.now() + 30 * 60000; log(`[YT ${handle}] Закінчилась квота ключа — пауза 30 хв`); }
-        else if (/liveChatEnded|liveChatNotFound|liveChatDisabled/i.test(st.error)) { st.live = false; st.state = 'offline'; await sleep(30000); continue; }
+        else if (/liveChatEnded|liveChatNotFound|liveChatDisabled/i.test(st.error)) { st.live = false; st.state = 'offline'; warm = { vid: null, chatId: null, at: 0 }; apiAt = 0; await sleep(wasBusy ? 5000 : 30000); continue; }   // ефір закінчився — шукаємо новий
         else log(`[YT ${handle}] ` + st.error);
         st.state = 'error'; await sleep(20000);
       }
     }
   }
   loop();
-  return { status: () => ({ ...st }), stop() { stopped = true; } };
+  return { status: () => ({ ...st }), stop() { stopped = true; clearInterval(watch); } };
 }
