@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Unbounded:wght@600;800;900&family=Oswald:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/assets/tokens.css">
-<link rel="stylesheet" href="/assets/br/br-final.css?v=20261217d">
-<link rel="stylesheet" href="/assets/play.css?v=20261217e">
+<link rel="stylesheet" href="/assets/br/br-final.css?v=20261221a">
+<link rel="stylesheet" href="/assets/play.css?v=20261217f">
 </head>
 <body>
 
@@ -47,6 +47,7 @@
     <div id="p-nick" class="p-nick">—</div>
     <div class="p-ios hidden">📱 <b>iPhone:</b> чтобы играть на весь экран, нажми «Поделиться» → «На экран „Домой“» и открой игру с иконки. Ссылка одна на все финалы — иконку добавь один раз, дальше она сама откроет новый финал.</div>
     <div id="p-wait-st" class="p-wait"><span class="p-spin"></span> ждём, пока стример нажмёт «СТАРТ»…</div>
+    <div id="p-wait-cam" class="p-wait-cam hidden">Режим «Бодикамера»: вид с нагрудной камеры, вместо перекрестия — точка</div>
     <div id="p-load" class="p-load"><i id="p-load-bar"></i><span id="p-load-t">загружаем карту…</span></div>
     <div class="p-keys p-keys-d">
       <div><b>WASD</b> — бег</div><div><b>Shift</b> — спринт</div><div><b>Пробел</b> — прыжок</div><div><b>C</b> — присесть</div>
@@ -93,6 +94,7 @@
   <div class="p-zonewarn" id="p-zonewarn">ТЫ ВНЕ ЗОНЫ — БЕГИ В КРУГ</div>
   <div class="p-killb" id="p-killb"></div>
   <div class="p-sens" id="p-sens"></div>
+  <div class="p-bc" id="p-bc"><b>REC</b><span id="p-bc-n"></span><span id="p-bc-t"></span></div>
   <div class="p-iosbar hidden" id="p-iosbar"><span>На весь экран: нажми на три полоски <b>≡</b> внизу, а в самом низу меню — <b>«Скрыть панель инструментов»</b></span><button type="button" id="p-iosbar-x" aria-label="Скрыть подсказку">✕</button></div>
   <button type="button" class="p-lock" id="p-lock"><b>Кликни, чтобы играть</b><span>мышь — обзор · Esc — отпустить курсор</span></button>
   <div id="p-touch" class="p-touch">
@@ -109,6 +111,7 @@
     <div class="p-tpanel hidden" id="p-tpanel">
       <div class="p-tp-row"><span>Чувствительность</span><button type="button" id="p-ts-m" aria-label="Меньше">−</button><b id="p-ts-v">100%</b><button type="button" id="p-ts-p" aria-label="Больше">+</button></div>
       <div class="p-tp-row"><span>Автоогонь</span><button type="button" class="p-tp-tg" id="p-taf">вкл</button></div>
+      <div class="p-tp-row hidden"><span>Бодикамера</span><button type="button" class="p-tp-tg" id="p-tbc">выкл</button></div>
     </div>
   </div>
   <div class="p-rotate" id="p-rotate"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><b>Поверни телефон</b><span>играть удобнее горизонтально</span></div>
@@ -122,7 +125,7 @@
 
 <script src="/assets/vendor/three-load.js?v=20261216a"></script>
 <script src="/assets/kpsfx.js"></script>
-<script src="/assets/br/brcore.js?v=20261217zy"></script>
-<script src="/assets/play.js?v=20261217zy"></script>
+<script src="/assets/br/brcore.js?v=20261221a"></script>
+<script src="/assets/play.js?v=20261221a"></script>
 </body>
 </html>

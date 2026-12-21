@@ -25,6 +25,7 @@ body.in-game .p-brand { opacity: .55; }
 .p-denied { margin-top: 12px; padding: 10px 12px; border-left: 3px solid #ff4d3d; background: rgba(255, 75, 75, .12); color: #ffb3b3; font: 600 13.5px/1.4 Manrope, sans-serif; text-align: left; }
 .p-finals { margin-top: 12px; font: 700 13px/1.6 Manrope, sans-serif; color: rgba(255, 255, 255, .5); }
 .p-finals b { margin: 0 3px; }
+.p-wait-cam { margin-top: 12px; padding: 8px 12px; border-left: 3px solid #ff2b2b; background: rgba(255, 255, 255, .06); font: 700 12.5px/1.35 Manrope, sans-serif; color: rgba(255, 255, 255, .78); text-align: left; }
 .p-wait { margin-top: 16px; display: flex; align-items: center; justify-content: center; gap: 9px; font: 700 13.5px/1.3 Manrope, sans-serif; color: rgba(255, 255, 255, .6); }
 .p-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .2); border-top-color: var(--green); animation: pSpin .8s linear infinite; flex: 0 0 auto; }
 @keyframes pSpin { to { transform: rotate(360deg); } }

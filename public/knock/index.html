@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Толкучка — прототип</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Unbounded:wght@700;900&display=swap">
+<link rel="stylesheet" href="/assets/knock/knock.css?v=20261219a">
+</head>
+<body>
+<canvas id="k-cv"></canvas>
+
+<div id="k-hud" class="hidden">
+  <div class="k-top">
+    <div class="k-pill" id="k-round">Раунд</div>
+    <div class="k-pill k-main"><span id="k-pass">Прошло: 0 / 0</span><i></i><b id="k-time">0:00</b></div>
+    <button class="k-pill k-btn" id="k-menu-btn" type="button" aria-label="Настройки">⚙</button>
+  </div>
+  <div class="k-spect hidden" id="k-spect"></div>
+</div>
+
+<div id="k-big" class="k-big hidden"></div>
+
+<div id="k-card" class="k-card hidden">
+  <small id="k-card-sub"></small>
+  <h2 id="k-card-title"></h2>
+  <p id="k-card-text"></p>
+</div>
+
+<div id="k-lobby" class="k-lobby">
+  <h1>ТОЛКУЧКА</h1>
+  <p>Гонка на выбывание: до 100 пухликов, три дороги, один победитель.</p>
+  <label class="k-row">Участников <b id="k-n-val">100</b>
+    <input id="k-n" type="range" min="1" max="100" value="100"></label>
+  <div class="k-row k-btns">
+    <button id="k-play" class="k-go" type="button">Играть</button>
+    <button id="k-watch" class="k-go k-alt" type="button">Смотреть ботов</button>
+  </div>
+  <small>WASD — бег · Пробел — прыжок · Shift — рывок · мышь — камера</small>
+</div>
+
+<div id="k-menu" class="k-menu hidden">
+  <h3>Настройки</h3>
+  <label class="k-row"><input id="k-stats" type="checkbox" checked> Показывать счётчик кадров</label>
+  <label class="k-row"><input id="k-lowres" type="checkbox"> Лёгкая графика</label>
+  <div class="k-row k-btns">
+    <button id="k-resume" class="k-go" type="button">Продолжить</button>
+    <button id="k-exit" class="k-go k-alt" type="button">Выйти в лобби</button>
+  </div>
+</div>
+
+<pre id="k-dev" class="k-dev"></pre>
+
+<div id="k-touch" class="k-touch hidden">
+  <div id="k-stick" class="k-stick"><i></i></div>
+  <button id="k-dive" class="k-tb k-tb2" type="button">РЫВОК</button>
+  <button id="k-jump" class="k-tb" type="button">ПРЫЖОК</button>
+</div>
+
+<script src="/assets/vendor/three-load.js?v=20261216a"></script>
+<script type="module" src="/assets/knock/main.js?v=20261219a"></script>
+</body>
+</html>

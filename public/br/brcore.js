@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-const V = '20261217zy';
+const V = '20261221a';
 const BASE = '/assets/models/br/';
 const cache = {};
 // нова three (r187, public/vendor/three-r187.js): кольори «як є» й світло як у r128 дає її шар сумісності (tools/three-compat.js);
@@ -2062,9 +2062,134 @@ ViewModel.prototype.draw = function (R, aspect) {
 // де дуло на екрані — у світових координатах (звідти летить трасер)
 ViewModel.prototype.muzzleWorld = function (worldCam, out) {
   out.copy(this.muz).applyMatrix4(this.g.matrix);
+  if (this.bc) out.applyEuler(this.scene.rotation).add(this.scene.position);   // «бодікамера» повертає зброю відносно кадру
   const k = Math.tan(worldCam.fov * Math.PI / 360) / Math.tan(this.cam.fov * Math.PI / 360);
   out.x *= k; out.y *= k;
   return out.applyMatrix4(worldCam.matrixWorld);
+};
+
+// ══ «Бодікамера»: вид із камери на грудях бійця (власний режим показу; правила бою ті самі) ══
+// 1) камера «висить» на тілі: зброя веде, кадр доганяє з відставанням (вільний приціл у невеликому вікні), на ходу кадр
+//    хитає й кренить, постріл і приземлення його струшують;
+// 2) об'єктив: ширококутне «риб'яче око», кольорова облямівка по краях, темні кути, шум матриці, «дихання» експозиції.
+// Кулі летять туди, куди дивиться зброя (ті самі кути, що й без режиму) — перевірка влучань не змінюється.
+function BodyCam() {
+  this.yaw = null; this.pitch = 0; this.oy = 0; this.op = 0; this.ph = 0; this.mvk = 0; this.t = 0; this.jolt = 0; this.jr = 0; this.landK = 0;
+  this.lean = 0; this.lay = null; this.exp = 1; this.flash = 0; this.ax = 0; this.ay = 0; this.rt = null; this.fovW = BodyCam.HIP; this.asp = 1.78;
+}
+BodyCam.HIP = 98; BodyCam.K = 0.42; BodyCam.EYE = -0.1;   // кут огляду з рук; сила «риб'ячого ока»; камера нижче очей, м
+// кут огляду: з рук — широкий; через приціл камера не «зумить» так, як око (снайперка в окулярі — як завжди)
+BodyCam.fov = function (w, A) { const f = WPN[w].FOV || 44; return BodyCam.HIP - (BodyCam.HIP - (w === 1 ? f : f + 26)) * A; };
+BodyCam.prototype.reset = function () { this.yaw = null; this.lay = null; this.oy = this.op = this.jolt = this.landK = this.lean = this.flash = 0; };
+BodyCam.prototype.shot = function (w) { this.jolt = Math.min(1.6, this.jolt + (w ? 1.3 : 0.6)); this.jr = Math.random() * 2 - 1; this.flash = 1; };
+// s = { yaw, pitch — куди дивиться зброя; ads 0…1; speed; air; land (сила приземлення цього кадру); touch }
+BodyCam.prototype.step = function (dt, s) {
+  const wrap = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+  if (this.yaw == null) { this.yaw = s.yaw; this.pitch = s.pitch; this.lay = s.yaw; }
+  this.t += dt;
+  // кадр доганяє зброю; далі вікна вільного прицілу зброя «тягне» кадр за собою
+  const A = s.ads, k = 1 - Math.exp(-dt * (5 + 14 * A)), free = s.touch ? 0.35 : 1;
+  let dy = wrap(s.yaw - this.yaw), dp = s.pitch - this.pitch;
+  this.yaw += dy * k; this.pitch += dp * k; dy *= 1 - k; dp *= 1 - k;
+  const my = (0.15 - 0.138 * A) * free, mp = (0.095 - 0.087 * A) * free;
+  if (dy > my) { this.yaw += dy - my; dy = my; } else if (dy < -my) { this.yaw += dy + my; dy = -my; }
+  if (dp > mp) { this.pitch += dp - mp; dp = mp; } else if (dp < -mp) { this.pitch += dp + mp; dp = -mp; }
+  this.oy = dy; this.op = dp;
+  // хода: та сама частота кроків, що й у зброї в кадрі
+  const sp = s.air ? 0 : (s.speed || 0);
+  this.mvk += (Math.min(1.7, sp / FP.WALK) - this.mvk) * Math.min(1, dt * 8);
+  if (sp > 0.3) this.ph += dt * (4.4 + sp * 1.3);
+  // нахил у поворот — за кутовою швидкістю зброї
+  const rate = wrap(s.yaw - this.lay) / Math.max(dt, 0.004); this.lay = s.yaw;
+  this.lean += (fpClamp(rate * 0.018, -0.06, 0.06) - this.lean) * Math.min(1, dt * 6);
+  this.jolt *= Math.exp(-dt * 13); this.flash *= Math.exp(-dt * 9);
+  if (s.land > 0) this.landK = Math.max(this.landK, s.land); this.landK = Math.max(0, this.landK - dt * 3.6);
+  // «автоекспозиція»: у небо — темнішає, під ноги — світлішає, зі спалахом пострілу — коротко вибілює
+  const e = 1.06 - 0.32 * Math.max(0, this.pitch) + 0.2 * Math.max(0, -this.pitch);
+  this.exp += (e - this.exp) * Math.min(1, dt * 1.4);
+};
+// ставить камеру світу й зброю в кадрі; eye — точка очей (уже з присіданням і стрибком)
+BodyCam.prototype.place = function (cam, vm, aimYaw, aimPitch, A) {
+  const w = this.mvk * (1 - 0.6 * A), t = this.t, j = this.jolt, ld = Math.sin(this.landK * Math.PI);
+  const yaw = this.yaw + Math.sin(t * 0.7) * 0.003 + Math.sin(t * 83) * j * 0.004;
+  const pitch = fpClamp(this.pitch + Math.sin(this.ph) * 0.009 * w + Math.sin(t * 1.3) * 0.004 + j * 0.011 - ld * 0.035, -1.45, 1.45);
+  const roll = Math.cos(this.ph * 0.5) * 0.024 * w + this.lean + this.jr * j * 0.018 + Math.sin(t * 0.9) * 0.003;
+  const cp = Math.cos(pitch), dx = Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = Math.cos(yaw) * cp;
+  // хитання вбік (уздовж «правої» осі кадру) і вгору-вниз
+  const side = Math.cos(this.ph * 0.5) * 0.035 * w, p = cam.position;
+  p.x += -Math.cos(yaw) * side; p.z += Math.sin(yaw) * side; p.y += BodyCam.EYE + Math.sin(this.ph) * 0.022 * w - ld * 0.05;
+  cam.up.set(0, 1, 0); cam.lookAt(p.x + dx, p.y + dy, p.z + dz); cam.rotateZ(roll); cam.updateMatrixWorld();
+  this.fovW = cam.fov; this.asp = cam.aspect;
+  // зброя: повертаємо на різницю «зброя − кадр» (з поправкою на те, що зброю малює камера з іншим кутом огляду)
+  if (vm) {
+    const kf = Math.tan(vm.cam.fov * Math.PI / 360) / Math.tan(cam.fov * Math.PI / 360), H = 1 - A;
+    vm.scene.rotation.set(Math.atan(Math.tan(this.op) * kf), Math.atan(Math.tan(this.oy) * kf), -roll * 0.35, 'YXZ');
+    vm.scene.position.set(-ViewModel.HIP[0] * 0.5 * H, 0.012 * H, 0);   // камера на грудях — зброя ближче до середини кадру
+    vm.bc = true;
+  }
+  // де на екрані точка прицілу (з урахуванням викривлення об'єктива), пікселі від центру
+  const ap = aimPitch, v = BodyCam.V.set(Math.sin(aimYaw) * Math.cos(ap), Math.sin(ap), Math.cos(aimYaw) * Math.cos(ap)).transformDirection(cam.matrixWorldInverse);
+  const th = Math.tan(cam.fov * Math.PI / 360), sx = v.z < -0.05 ? v.x / -v.z / th * 0.5 : 0, sy = v.z < -0.05 ? v.y / -v.z / th * 0.5 : 0;   // у частках висоти кадру
+  const K = BodyCam.K, n = 1 + K * (cam.aspect * 0.5) * (cam.aspect * 0.5); let cx = sx, cy = sy;
+  for (let i = 0; i < 6; i++) { const f = n / (1 + K * (cx * cx + cy * cy)); cx = sx * f; cy = sy * f; }
+  this.ax = cx; this.ay = -cy;
+};
+// без режиму — повернути зброю на місце
+BodyCam.off = function (vm) { if (vm && vm.bc) { vm.scene.rotation.set(0, 0, 0); vm.scene.position.set(0, 0, 0); vm.bc = false; } };
+BodyCam.V = new THREE.Vector3();
+// кадр: світ і зброя — у буфер, далі об'єктив
+BodyCam.prototype.render = function (R, scene, cam, vm, lite) {
+  const sz = R.getDrawingBufferSize(BodyCam.S || (BodyCam.S = new THREE.Vector2()));
+  if (!this.rt || this.rt.width !== sz.x || this.rt.height !== sz.y) {
+    if (this.rt) this.rt.dispose();
+    const hf = R.capabilities.isWebGL2 !== false && (R.extensions.has('EXT_color_buffer_float') || R.extensions.has('EXT_color_buffer_half_float'));
+    this.rt = new THREE.WebGLRenderTarget(sz.x, sz.y, { type: hf ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: lite ? 0 : 4, depthBuffer: true });
+    this.rt.texture.minFilter = this.rt.texture.magFilter = THREE.LinearFilter; this.rt.texture.generateMipmaps = false;
+  }
+  if (!this.mat) {
+    this.mat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false, defines: lite ? { LITE: 1 } : {},
+      uniforms: { tD: { value: null }, uAsp: { value: 1 }, uK: { value: BodyCam.K }, uT: { value: 0 }, uExp: { value: 1 }, uPx: { value: new THREE.Vector2() } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: [
+        'uniform sampler2D tD; uniform float uAsp, uK, uT, uExp; uniform vec2 uPx; varying vec2 vUv;',
+        'float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
+        // точка екрана → точка знятого кадру: до країв картинка стискається («риб\'яче око»), кути лишаються поза кадром
+        'vec2 lens(vec2 c, float k){ float f = (1.0 + k * dot(c, c)) / (1.0 + k * uAsp * uAsp * 0.25); return 0.5 + c * f / vec2(uAsp, 1.0); }',
+        'vec3 tap(vec2 u){ vec2 m = step(vec2(0.0), u) * step(u, vec2(1.0)); return texture2D(tD, u).rgb * m.x * m.y; }',
+        'void main(){',
+        '  vec2 c = (vUv - 0.5) * vec2(uAsp, 1.0); float r2 = dot(c, c), rn = r2 / (uAsp * uAsp * 0.25 + 0.25);',
+        '  vec2 ug = lens(c, uK);',
+        // кольорова облямівка до країв
+        '  vec3 col = vec3(tap(lens(c, uK * 1.045)).r, tap(ug).g, tap(lens(c, uK * 0.955)).b);',
+        '#ifndef LITE',
+        // дешева оптика: до країв мильно, у центрі — «перегострено»
+        '  vec2 d = uPx * (1.2 + 3.0 * rn);',
+        '  vec3 bl = (tap(ug + vec2(d.x, d.y)) + tap(ug + vec2(-d.x, d.y)) + tap(ug + vec2(d.x, -d.y)) + tap(ug + vec2(-d.x, -d.y))) * 0.25;',
+        '  col = mix(col + (col - bl) * 0.35, bl, smoothstep(0.25, 1.0, rn) * 0.75);',
+        '#endif',
+        '  col = max(col, 0.0) * uExp;',
+        '  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));',
+        '  col = mix(vec3(l), col, 0.8) * vec3(1.0, 1.015, 0.95);',          // вицвілий колір із теплувато-зеленим відтінком матриці
+        '  col += vec3(max(l - 0.85, 0.0) * 0.55);',                           // яскраве «вибиває» в біле
+        '  col *= mix(0.16, 1.0, smoothstep(1.1, 0.42, rn));',                // темні кути
+        '  float n = h(gl_FragCoord.xy + fract(uT) * 61.0) - 0.5;',
+        '  col += n * (0.035 + 0.05 * (1.0 - clamp(l, 0.0, 1.0)));',           // шум матриці, у тінях сильніший
+        '  col *= 0.985 + 0.015 * sin(gl_FragCoord.y * 1.6 + uT * 40.0);',
+        '  gl_FragColor = vec4(max(col, 0.0), 1.0);',
+        '  #include <tonemapping_fragment>',
+        '  #include <' + (NEXT ? 'colorspace_fragment' : 'encodings_fragment') + '>',
+        '}'].join('\n'),
+    });
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false;
+    this.qs = new THREE.Scene(); this.qs.add(this.quad); this.qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  }
+  const ac = R.autoClear;
+  R.setRenderTarget(this.rt); R.autoClear = true; R.render(scene, cam);
+  if (vm) vm.draw(R, cam.aspect);
+  R.setRenderTarget(null);
+  const u = this.mat.uniforms; u.tD.value = this.rt.texture; u.uAsp.value = cam.aspect; u.uT.value = this.t; u.uExp.value = this.exp + this.flash * 0.35; u.uPx.value.set(1 / sz.x, 1 / sz.y);
+  R.autoClear = true; R.render(this.qs, this.qc); R.autoClear = ac;
 };
 
 // ══ ЛУТ: бронежилет, шолом, аптечка, бронебійні патрони ══ (моделі — blender/br_loot.py)
@@ -2171,7 +2296,7 @@ LootView.M = new THREE.Matrix4(); LootView.P = new THREE.Vector3(); LootView.Q =
 const goneK = age => age <= 3 ? 0 : Math.min(1, (age - 3) / 0.6), GONE_SINK = 0.7;
 window.BR3 = { goneK, GONE_SINK, NEXT, LI, LOOT, LootView, lootKit,
   WPN, W_ICO, W_KIND: { sniper: 1, shotgun: 2 }, wpn, wDmg, shotSnd, rlSnd, wpnHud, takeHint, ctlSvg, ctlDraw, ctlHas: k => !!CTL[k], scopeView, holdGun,
-  FP, fpMove, FpGun, fpScan, fpPartY, ViewModel,
+  FP, fpMove, FpGun, fpScan, fpPartY, ViewModel, BodyCam,
   V, SOLD_GLB, GUN_GLB, loadGLB, soldMap, loadJSON, loadKit, loadIsland, loadBig, EXT_GLB, NATURE_GLB, loadTex, buildIsland, hue, colorOf, cssOf, snd, sndInit, sndLoop, sndLoopStop, tintMat, zoneMat, propMat, waterMat, makeSky, zoneWall, ZU,
   Crowd, Ragdoll, Debris, Fx, Labels, makeRenderer, lights, focusSun, skyTex, rndDir, C, PARTS, ZERO,
   Walk, Shots, nadeModel,

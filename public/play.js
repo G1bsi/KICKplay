@@ -68,6 +68,7 @@ function onMsg(m) {
     screen('scr-wait');   // карту вантажимо, щойно прийде склад фіналу (у ньому — яка карта)
   } else if (m.t === 'roster') {
     phase = m.phase; finalists = m.finalists || [];
+    if (phase !== 'off' && bodyForce !== (m.cam === 'body')) { bodyForce = m.cam === 'body'; if (BC) BC.reset(); if (typeof tSetUi === 'function') tSetUi(); $('p-wait-cam').classList.toggle('hidden', !(bodyForce && BC)); }
     if (!nick) { renderFinals(finalists); return; }
     if (phase !== 'off') { setMap(m.map === 'big'); init3d(); }
     if (phase === 'off') { $('p-off-t').textContent = 'Финал закончился. Спасибо за игру!'; screen('scr-off'); return; }
@@ -472,14 +473,40 @@ function loop() {
   labels(me);
   render();
 }
+// «Бодікамера»: вид із камери на грудях — ширококутний об'єктив, кадр доганяє зброю. Лише вигляд: правила ті самі.
+// ПОКИ СХОВАНО (власник, 2026-12-21: «доробимо ще»): працює лише з ?cam=body в адресі (клавіша V, рядок у ⚙) або коли режим увімкнув стрімер зі своєї ?cam=body
+const BODY_DEV = /[?&]cam=body\b/.test(location.search);
+let bodyOn = BODY_DEV;
+const BC = BR3.NEXT && BR3.BodyCam ? new BR3.BodyCam() : null;
+let bodyForce = false;   // режим фіналу «Бодикамера» (вмикає стрімер): вигляд один для всіх, вимкнути не можна
+function bodyWant() { return !!(BC && (bodyOn || bodyForce)); }
+function bodyNow() { return !!(bodyWant() && fpsOn() && !(W.vm && W.vm.scoped())); }
+function bodyToggle() {
+  if (!BC || !(BODY_DEV || bodyForce)) return;
+  if (!bodyForce) { bodyOn = !bodyOn; BC.reset(); }
+  const el = $('p-sens'); el.textContent = bodyForce ? 'Бодикамера — режим финала' : 'Бодикамера: ' + (bodyOn ? 'вкл' : 'выкл'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+}
 function canAct() { return !!(lastState && lastState.ph === 'fight'); }
 function fpsOn() { const me = myF(); return !!(me && me.alive && phase === 'fight' && !endShown); }
+// накладка реєстратора: час і номер камери (раз на секунду)
+let bodyHudT = 0;
+function bodyHud() {
+  const el = $('p-bc-t'); if (!el) return; const s = Math.floor(Date.now() / 1000); if (s === bodyHudT) return; bodyHudT = s;
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  el.textContent = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '  ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  const me = myF(), n = $('p-bc-n'); if (n && me) n.textContent = 'CAM ' + p((W.fighters.indexOf(me) + 1) % 100) + ' · ' + (me.nick || me.name || '');
+}
 function render() {
   W.isl.step(0, W.camera);   // небо — за камерою; вітряк і човни беруть час із uTime
   cullFighters();
   if (Q === 1 && !TOUCH && (++qFrame & 3) === 0) W.R.shadowMap.needsUpdate = true;
-  W.R.autoClear = true; W.R.render(W.scene, W.camera);
-  if (fpsOn() && W.vm) W.vm.draw(W.R, W.camera.aspect);
+  const body = bodyNow(); document.body.classList.toggle('bcam', body);
+  if (body) { BC.render(W.R, W.scene, W.camera, W.vm, TOUCH); bodyHud(); }
+  else {
+    BR3.BodyCam.off(W.vm);
+    W.R.autoClear = true; W.R.render(W.scene, W.camera);
+    if (fpsOn() && W.vm) W.vm.draw(W.R, W.camera.aspect);
+  }
   BR3.scopeView($('scr-game'), !!(fpsOn() && W.vm && W.vm.scoped()));
 }
 const MAG = BR3.FP.MAG, WP = BR3.wpn, WPN = BR3.WPN;
@@ -557,11 +584,19 @@ function fpsStep(dt, me) {
   const ay = view.yaw + gun.ry, ap = Math.max(-1.4, Math.min(1.4, view.pitch + gun.rp));
   view.eye = (view.eye || 1.62) + ((cr ? 1.05 : 1.62) - (view.eye || 1.62)) * Math.min(1, dt * 12);
   const cam = W.camera, vm = W.vm, A = view.adsK * view.adsK * (3 - 2 * view.adsK);
-  const fov = 74 - (74 - (WPN[gun.w].FOV || 44)) * A + 5 * view.sprK * Math.min(1, spd / 6);
+  const body = bodyWant();
+  const fov = (body ? BR3.BodyCam.fov(gun.w, A) : 74 - (74 - (WPN[gun.w].FOV || 44)) * A) + 5 * view.sprK * Math.min(1, spd / 6);
   if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.08) { cam.fov = fov; cam.near = 0.08; cam.updateProjectionMatrix(); }
   cam.position.set(view.px, view.py + view.eye + view.jy + (vm ? vm.camBob || 0 : 0) - Math.sin(view.land * Math.PI) * 0.07, view.pz);
   const dx = Math.sin(ay) * Math.cos(ap), dz = Math.cos(ay) * Math.cos(ap), dy = Math.sin(ap);
   cam.lookAt(cam.position.x + dx, cam.position.y + dy, cam.position.z + dz); cam.updateMatrixWorld();
+  if (body) {   // кадр доганяє зброю, хитається на ходу; приціл на екрані — там, куди дивиться зброя
+    const sc = !!(vm && vm.scoped());
+    BC.step(dt, { yaw: ay, pitch: ap, ads: sc ? 1 : A, speed: spd, air, land: PST.landed ? view.land : 0, touch: TOUCH });
+    if (sc) { BC.yaw = ay; BC.pitch = ap; BC.ax = BC.ay = 0; }   // в окулярі снайперки — як завжди
+    else BC.place(cam, vm, ay, ap, A);
+    const g = $('scr-game').style, h = cv.clientHeight || innerHeight; g.setProperty('--bx', (BC.ax * h).toFixed(1) + 'px'); g.setProperty('--by', (BC.ay * h).toFixed(1) + 'px');
+  }
   // перехрестя показує справжній розкид (кут → пікселі за поточного кута огляду); через приціл лишається червона точка коліматора
   { const gap = Math.max(3, Math.min(64, 1.5 + gun.spread(gs) * (innerHeight / 2) / Math.tan(fov * Math.PI / 360) + (view.sprint ? 6 : 0)));
     view.gap = (view.gap || 5) + (gap - (view.gap || 5)) * Math.min(1, dt * 18);
@@ -597,7 +632,7 @@ function fpsStep(dt, me) {
     let bi = -1, bq = got.get(-1); for (const [i, q] of got) if (i >= 0 && (bi < 0 || q.n > bq.n)) { bi = i; bq = q; }
     const part = bi >= 0 ? Object.keys(bq.p).sort((x, y) => bq.p[y] - bq.p[x])[0] : '';
     shots.push([++shotN, bi, bi >= 0 ? PART[part] : 0, +(gw === 2 ? ay : bq.yw).toFixed(4), +(gw === 2 ? ap : bq.pt).toFixed(4), bi >= 0 ? bq.n : 1, gw]); if (shots.length > 8) shots.shift();
-    gun.fire(gs); if (vm) vm.shot();
+    gun.fire(gs); if (vm) vm.shot(); if (body) BC.shot(gw);
     WP.spend(ammo, gw); ammo.rp = 0; if (ammo.reload > 0) reloadReq = now + 300;
     if (gw && !ammo.sp) { ammo.spT = now; gun.reset(); gun.w = 0; }   // набоїв немає зовсім — знову автомат
     BR3.shotSnd(gw, 0.45, true);
@@ -630,6 +665,7 @@ function clearTo(p) {
 const _ray = new THREE.Raycaster(), _ndc = new THREE.Vector2(0, 0), _tmp = new THREE.Vector3();
 function pickTarget() {
   _ray.setFromCamera(_ndc, W.camera);
+  if (bodyNow()) { const ay = view.yaw + gun.ry, ap = Math.max(-1.4, Math.min(1.4, view.pitch + gun.rp)); _ray.ray.direction.set(Math.sin(ay) * Math.cos(ap), Math.sin(ap), Math.cos(ay) * Math.cos(ap)); }   // «бодікамера»: приціл — це зброя, а не центр кадру
   const o = _ray.ray.origin, d = _ray.ray.direction; let best = null;
   W.fighters.forEach((f, i) => {
     if (f.me || !f.alive) return;
@@ -756,6 +792,7 @@ let mouseDown = false, fireTouch = false;
 addEventListener('keydown', e => {
   keys[e.code] = true; if ((e.code === 'KeyG' || e.code === 'KeyQ') && !e.repeat) throwNade();
   if (e.code === 'KeyR') startReload();
+  if (e.code === 'KeyV' && !e.repeat) bodyToggle();
   if (!e.repeat) { if (e.code === 'Digit1') swapTo(0); else if (e.code === 'Digit2') swapTo(1); else if (e.code === 'KeyE') swapTo(ammo.slot ? 0 : 1); else if (e.code === 'KeyF') takeGun(); }
   if (e.code === 'Space' && !e.repeat && fpsOn()) jumpReq = true;
   if (e.code === 'Space' || e.code === 'ShiftLeft') e.preventDefault();
@@ -859,12 +896,13 @@ tbtn('p-ads', () => { adsToggle = !adsToggle; $('p-ads').classList.toggle('on', 
 tbtn('p-jump', () => { if (fpsOn()) jumpReq = true; });
 tbtn('p-crouch', () => { crouchToggle = !crouchToggle; $('p-crouch').classList.toggle('on', crouchToggle); });
 // ⚙ — чутливість обзору та автовогонь; ⛶ — повний екран (де браузер дозволяє) із закріпленням горизонтальної орієнтації
-function tSetUi() { $('p-ts-v').textContent = Math.round(tSens * 100) + '%'; const b = $('p-taf'); b.classList.toggle('on', autoFire); b.textContent = autoFire ? 'вкл' : 'выкл'; }
+function tSetUi() { $('p-ts-v').textContent = Math.round(tSens * 100) + '%'; const b = $('p-taf'); b.classList.toggle('on', autoFire); b.textContent = autoFire ? 'вкл' : 'выкл'; const c = $('p-tbc'); c.parentElement.classList.toggle('hidden', !(BODY_DEV || bodyForce)); c.classList.toggle('on', bodyWant()); c.textContent = bodyForce ? 'режим' : bodyOn ? 'вкл' : 'выкл'; }
 function tSave() { try { localStorage.setItem('kp_play_tsens', tSens); localStorage.setItem('kp_play_af', autoFire ? '1' : '0'); } catch (e) {} tSetUi(); }
 tbtn('p-tset', null, () => { $('p-tpanel').classList.toggle('hidden'); $('p-tset').classList.toggle('on', !$('p-tpanel').classList.contains('hidden')); }, true);
 tbtn('p-ts-m', null, () => { tSens = Math.max(0.4, +(tSens - 0.1).toFixed(2)); tSave(); }, true);
 tbtn('p-ts-p', null, () => { tSens = Math.min(2.5, +(tSens + 0.1).toFixed(2)); tSave(); }, true);
 tbtn('p-taf', null, () => { autoFire = !autoFire; tSave(); }, true);
+tbtn('p-tbc', null, () => { bodyToggle(); tSetUi(); }, true);
 tSetUi();
 function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
 // клік «играть» у фіналі (ПК) — одразу на весь екран: там же вмикається keyboard.lock, тож Ctrl+W / Ctrl+T не закривають вкладку

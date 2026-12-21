@@ -133,5 +133,5 @@ export function createKickApi({ clientId, clientSecret, channels, onMessage, log
     return { state: c.sub && st.delivered ? 'ok' : error ? 'error' : c.sub ? 'wait' : 'connecting', error: error || null, msgs: c.msgs, rejected: st.rejected || undefined };
   }
   if (enabled) { loadKey().catch(e => log('[KICK API] публічний ключ: ' + e.message)); check(); }
-  return { enabled, handle, status, stop() { clearTimeout(timer); } };
+  return { enabled, handle, status, userId: channel => { const c = chans.get(channel); return c && c.userId || null; }, stop() { clearTimeout(timer); } };
 }

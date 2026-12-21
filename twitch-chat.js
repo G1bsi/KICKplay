@@ -41,6 +41,7 @@ export function createTwitchChat({ channel, onMessage, log = console.log }) {
       for (const line of String(buf).split('\r\n')) {
         if (!line) continue;
         const m = parseLine(line);
+        if (sock === ws && m.tags['room-id'] && /^\d+$/.test(m.tags['room-id'])) st.roomId = m.tags['room-id'];   // числовий id каналу — за ним шукаємо смайли 7TV
         if (m.cmd === 'PING') { sock.send('PONG :' + (m.text || 'tmi.twitch.tv')); continue; }
         if (m.cmd === 'JOIN' && sock === ws) { if (st.state !== 'live') log(`[TW] Чат Twitch #${st.channel}: подключено`); st.state = 'live'; st.error = null; retry = 0; continue; }
         if (m.cmd === 'NOTICE' && /improperly formatted|login authentication failed/i.test(m.text)) { st.error = m.text; continue; }
@@ -72,11 +73,12 @@ export function createTwitchChat({ channel, onMessage, log = console.log }) {
 
   connect();
   return {
+    roomId: () => st.roomId || null,
     status: () => ({ channel: st.channel, state: st.state, msgs: st.msgs, lastMsgAgo: st.lastMsgAt ? Math.round((Date.now() - st.lastMsgAt) / 1000) : null, error: st.error }),
     setChannel(c) {
       const n = normChan(c);
       if (n === st.channel && ws) return st.channel;
-      st.channel = n; st.msgs = 0; st.lastMsgAt = 0; st.error = null; retry = 0;
+      st.channel = n; st.msgs = 0; st.lastMsgAt = 0; st.error = null; st.roomId = null; retry = 0;
       const old = ws; ws = null; if (old) try { old.close(); } catch (e) {}
       connect();
       return st.channel;

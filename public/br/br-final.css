@@ -217,6 +217,8 @@
 #royale-shootout.sf-me .sf-dock { display: none; }
 #royale-shootout .sf-mp-me { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; margin: 18px 0 0; padding: 0 16px; border: 0; border-left: 3px solid rgba(255, 255, 255, 0.25); border-radius: 0; cursor: pointer; pointer-events: auto;
   background: rgba(255, 255, 255, 0.06); box-shadow: none; color: #fff; font: 500 13px/1 var(--sf-f); letter-spacing: 0.2em; text-transform: uppercase; text-align: left; }
+#royale-shootout .sf-mp-me.sf-mp-bc { margin-top: 8px; }
+#royale-shootout .sf-mp-me.sf-mp-bc.on { border-left-color: #ff2b2b; background: rgba(255, 43, 43, 0.12); }
 #royale-shootout .sf-mp-me:hover { background: rgba(255, 255, 255, 0.11); transform: none; }
 #royale-shootout .sf-mp-me i { display: none; }
 #royale-shootout .sf-mp-me span { flex: 1; }
@@ -370,3 +372,12 @@
 
 /* значок перед ніком: робот — грає бот, телефон — людина з телефону */
 .br-ctl { width: .95em; height: .95em; margin-right: .4em; vertical-align: -.1em; fill: currentColor; stroke: none; }
+/* «бодікамера»: перехрестя немає — лише ледь помітна точка там, куди дивиться зброя; накладка реєстратора вгорі */
+body.bcam .p-cross, body.bcam .p-hitm, .sf-bcam .sf-xh, .sf-bcam .sf-hitm { transform: translate(var(--bx, 0px), var(--by, 0px)); }
+body.bcam .p-cross i, .sf-bcam .sf-xh i { display: none; }
+body.bcam .p-cross u, .sf-bcam .sf-xh u { left: -1.5px; top: -1.5px; width: 3px; height: 3px; border-radius: 50%; background: #fff; opacity: .55; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.p-bc { position: absolute; right: 4.5%; top: 6%; z-index: 5; display: none; flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; font: 600 13px/1.25 ui-monospace, Consolas, Menlo, monospace; letter-spacing: .06em; color: #f4f4f4; text-shadow: 0 0 2px #000, 0 1px 2px rgba(0, 0, 0, .9); opacity: .9; white-space: pre; }
+body.bcam .p-bc, .sf-bcam .p-bc { display: flex; }
+.sf-bcam .p-bc { right: auto; left: 3%; top: auto; bottom: 8%; align-items: flex-start; z-index: 3; }
+.p-bc b { font-weight: 700; } .p-bc b::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: #ff2b2b; animation: pBcRec 1.2s steps(2, jump-none) infinite; }
+@keyframes pBcRec { 50% { opacity: .15; } }

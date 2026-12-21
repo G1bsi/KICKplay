@@ -12,11 +12,11 @@
 <script>try { if (localStorage.getItem('kp_plat_theme') === 'twitch') document.documentElement.classList.add('tw'); } catch (e) {}</script>
 <link rel="stylesheet" href="/assets/tokens.css?v=20261216a">
 <link rel="stylesheet" href="/assets/app.css?v=20261217b">
-<link rel="stylesheet" href="/assets/shell.css?v=20261217h">
+<link rel="stylesheet" href="/assets/shell.css?v=20261217j">
 <link rel="stylesheet" href="/assets/royale.css">
 <link rel="stylesheet" href="/assets/br/br.css?v=20261127b">
 <link rel="stylesheet" href="/assets/br/br-dock.css?v=20261214a">
-<link rel="stylesheet" href="/assets/br/br-final.css?v=20261217d">
+<link rel="stylesheet" href="/assets/br/br-final.css?v=20261221a">
 <link rel="stylesheet" href="/assets/marbles.css">
 <link rel="stylesheet" href="/assets/marbles2/mb2.css?v=20261130b">
 <!-- стилі гонки лишаються навіть коли режим прихований: вони ховають розмітку #f1-overlay -->
@@ -55,6 +55,11 @@
     apply();
   })();
   </script>
+  <!-- канал Twitch (видно лише в режимі TWITCH) — праворуч від логотипу -->
+  <div class="reg-tw" title="Твой канал на Twitch — регистрация пойдёт из его чата">
+    <input type="text" id="tw-channel" placeholder="название канала" autocomplete="off" spellcheck="false" aria-label="Канал на Twitch" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" onchange="kpSetTwitch(this.value)">
+    <i class="reg-tw-dot" id="tw-dot"></i>
+  </div>
   <div class="top-stats">
     <div class="tstat"><span class="tstat-k">Участники</span><span class="tstat-v" id="tstat-part">0</span></div>
     <div class="tstat gold"><span class="tstat-k">Победители</span><span class="tstat-v" id="tstat-win">0</span></div>
@@ -83,11 +88,6 @@
       <div class="reg-bar">
         <input type="text" id="raffle-cmd" value="" placeholder="любое сообщение" title="Пусто — участвует любое сообщение в чате" aria-label="Слово для участия" onkeydown="if(event.key==='Enter'){event.preventDefault();if(!raffleOpen)toggleRegistration();else saveRaffleCmd();}">
         <button type="button" id="btn-reg-toggle" class="btn-green" title="Начать регистрацию" onclick="toggleRegistration()"><span class="rb-ico">▶</span></button>
-      </div>
-      <div class="reg-tw" title="Твой канал на Twitch — регистрация пойдёт из его чата">
-        <img src="/assets/img/twitch-badge.svg" alt="" aria-hidden="true"><span class="reg-tw-pre">twitch.tv/</span>
-        <input type="text" id="tw-channel" placeholder="твой канал" autocomplete="off" spellcheck="false" aria-label="Канал на Twitch" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" onchange="kpSetTwitch(this.value)">
-        <i class="reg-tw-dot" id="tw-dot"></i>
       </div>
       <label class="reg-subs" id="reg-subs-row" style="display:none" title="Из чата Kick в розыгрыш попадут только те, у кого есть значок подписчика. На зрителей YouTube это не действует">
         <input type="checkbox" id="reg-subs" onchange="setSubsOnly(this.checked)"><span class="reg-sw"></span><span>Только платные подписчики</span>
@@ -544,7 +544,7 @@
 </div>
 
 <script src="/assets/kpsfx.js?v=20261130"></script>
-<script src="/assets/app.js?v=20261217f"></script>
+<script src="/assets/app.js?v=20261217g"></script>
 <script src="/assets/ui.js?v=20261217c"></script>
 <script src="/assets/blacklist.js?v=20261217a"></script>
 <script src="/assets/revolver3d.js?v=20261217a"></script>
@@ -562,9 +562,9 @@
 <script src="/assets/run/run-net.js?v=20261215a"></script>
 <script src="/assets/run/run-host.js?v=20261217b"></script>
 <script src="/assets/wheel.js?v=20261211c"></script>
-<script src="/assets/br/brcore.js?v=20261217zy"></script>
-<script src="/assets/royale.js?v=20261217zy"></script>
-<script src="/assets/shootout.js?v=20261217zy"></script>
+<script src="/assets/br/brcore.js?v=20261221a"></script>
+<script src="/assets/royale.js?v=20261221a"></script>
+<script src="/assets/shootout.js?v=20261221a"></script>
 <!-- Гонка прихована — не вантажимо ~70КБ на кожне відкриття панелі. Щоб повернути, розкоментуй:
 <script src="/assets/f1race.js"></script>
 -->

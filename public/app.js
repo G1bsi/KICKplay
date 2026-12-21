@@ -183,18 +183,42 @@ function appendChatgameChatMsg(username, content, color, badges) {
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
+// ── смайли 7TV: загальні + каналу (сервер віддає { e: { назва: id }, zw: [накладки] }) ──
+let KP7 = { e: {}, zw: new Set(), n: 0 };
+const KP7_ID = /^[0-9A-Za-z]{20,32}$/;
+function kp7Load() {
+  fetch('/api/emotes').then(r => r.ok ? r.json() : null).then(j => { if (j && j.e) KP7 = { e: j.e, zw: new Set(j.zw || []), n: Object.keys(j.e).length }; }).catch(() => {});
+}
+kp7Load(); setTimeout(kp7Load, 20000); setInterval(kp7Load, 600000);   // через 20 с — ще раз: id каналу Twitch сервер дізнається лише після входу в чат
+// слово, що точно збігається з назвою смайла, стає картинкою; смайл-накладка лягає поверх попереднього смайла
+function kp7Text(text) {
+  if (!KP7.n) return escapeHtml(text);
+  const out = []; let stack = -1;
+  for (const tok of String(text).split(/(\s+)/)) {
+    if (!tok) continue;
+    if (/^\s+$/.test(tok)) { out.push(tok); continue; }
+    const id = Object.prototype.hasOwnProperty.call(KP7.e, tok) ? KP7.e[tok] : null;
+    if (!id || !KP7_ID.test(id)) { out.push(escapeHtml(tok)); stack = -1; continue; }
+    const zw = KP7.zw.has(tok) && stack >= 0;
+    const img = '<img class="chat-emote e7' + (zw ? ' zw' : '') + '" src="https://cdn.7tv.app/emote/' + id + '/2x.webp" alt="' + escapeAttr(tok) + '" title="' + escapeAttr(tok) + '" loading="lazy">';
+    if (zw) { while (out.length - 1 > stack) out.pop(); out[stack] = out[stack].replace(/<\/span>$/, img + '</span>'); }
+    else { out.push('<span class="e7-stack">' + img + '</span>'); stack = out.length - 1; }
+  }
+  return out.join('');
+}
+
 function parseChatContent(content) {
   const re = /\[emote:(\d+):([^\]]+)\]/g;
   let result = '';
   let lastIndex = 0;
   let m;
   while ((m = re.exec(content)) !== null) {
-    result += escapeHtml(content.slice(lastIndex, m.index));
+    result += kp7Text(content.slice(lastIndex, m.index));
     const id = m[1], name = m[2];
     result += '<img class="chat-emote" src="https://files.kick.com/emotes/' + id + '/fullsize" alt="' + escapeAttr(name) + '" title="' + escapeAttr(name) + '" loading="lazy">';
     lastIndex = re.lastIndex;
   }
-  result += escapeHtml(content.slice(lastIndex));
+  result += kp7Text(content.slice(lastIndex));
   return result;
 }
 
@@ -223,12 +247,13 @@ chatEvtSource.onmessage = (e) => {
   const plat = isYtBadges(badges) ? 'youtube' : isTwBadges(badges) ? 'twitch' : 'kick';
   if (plat === 'youtube') KP_YT.add(String(username).toLowerCase());
   if (plat === 'twitch') KP_TW.add(String(username).toLowerCase());
+  if (plat !== 'youtube' && plat !== kpPlatNow()) return;   // режим TWITCH — без чату Kick, режим KICK — без чату Twitch
 
   const empty = chatBox.querySelector('.empty-box');
   if (empty) empty.remove();
 
   const msgEl = document.createElement('div');
-  msgEl.className = 'chat-msg';
+  msgEl.className = 'chat-msg'; msgEl.dataset.plat = plat;
   msgEl.innerHTML = platformIcon(plat) + renderBadges(badges) + '<b style="color: ' + escapeHtml(color) + '">' + escapeHtml(username) + '</b>: <span>' + parseChatContent(content) + '</span>';
 
   /* якір скролу: автопрокрутка вниз ЛИШЕ якщо читач і так був унизу;
@@ -442,15 +467,24 @@ function postSubsOnly(on) { return fetch('/api/raffle/subsonly', { method: 'POST
 // тоді панель повертає йому режим і канал сама (як блеклист)
 const platKey = st => 'kp_plat:' + ((st && st.tenant) || ''), twKey = st => 'kp_twch:' + ((st && st.tenant) || '');
 function postPlatform(body) { return fetch('/api/raffle/platform', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => null); }
+// який чат зараз показуємо, і прибирання рядків іншої платформи при перемиканні
+function kpPlatNow() { return document.documentElement.classList.contains('tw') ? 'twitch' : 'kick'; }
+function kpChatPrune() {
+  const box = document.getElementById('chat-box'), off = kpPlatNow() === 'twitch' ? 'kick' : 'twitch'; if (!box) return;
+  box.querySelectorAll('.chat-msg[data-plat="' + off + '"]').forEach(el => el.remove());
+}
 window.kpSetPlatform = async function (p) {
+  kpChatPrune();
   try { localStorage.setItem(platKey(state), p); } catch (e) {}
   await postPlatform({ platform: p });
+  kp7Load(); setTimeout(kp7Load, 6000);   // смайли 7TV — каналу тієї платформи, чий чат тепер показуємо
   if (p === 'twitch') { const inp = document.getElementById('tw-channel'); if (inp && !inp.value) setTimeout(() => inp.focus(), 50); }
   loadState();
 };
 window.kpSetTwitch = async function (v) {
   try { localStorage.setItem(twKey(state), String(v || '').trim()); } catch (e) {}
   const j = await postPlatform({ twitch: String(v || '') });
+  setTimeout(kp7Load, 6000);
   const inp = document.getElementById('tw-channel'); if (j && inp) inp.value = j.twitch || '';
   loadState();
 };
@@ -462,7 +496,7 @@ function kpPlatSync(st) {
   // сервер «забув» (деплой): каналу нема, а в браузері є — повертаємо режим і канал
   if (!tw.channel && lc && !platRestoring) { platRestoring = true; postPlatform({ platform: lp === 'twitch' ? 'twitch' : (st.platform || 'kick'), twitch: lc }).finally(() => { platRestoring = false; loadState(); }); return; }
   const p = st.platform === 'twitch' ? 'twitch' : 'kick';
-  if (H.classList.contains('tw') !== (p === 'twitch')) { H.classList.toggle('tw', p === 'twitch'); if (window.kpThemeApply) kpThemeApply(); }
+  if (H.classList.contains('tw') !== (p === 'twitch')) { H.classList.toggle('tw', p === 'twitch'); if (window.kpThemeApply) kpThemeApply(); kpChatPrune(); }
   try { localStorage.setItem('kp_plat_theme', p); localStorage.setItem(platKey(st), p); if (tw.channel) localStorage.setItem(twKey(st), tw.channel); } catch (e) {}
   const inp = document.getElementById('tw-channel');
   if (inp && document.activeElement !== inp) inp.value = tw.channel || '';

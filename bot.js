@@ -11,6 +11,7 @@ import { createGuessBook, normCmd } from './guesses.js';
 import { createYouTubeChat } from './yt-chat.js';
 import { createTwitchChat, normTwitchChannel } from './twitch-chat.js';
 import { createKickApi } from './kick-api.js';
+import { createSevenTv } from './seventv.js';
 const MP_ENABLED = process.env.MP !== '0';   // мультиплеєр фіналу Батл Рояля (фіналісти грають самі); MP=0 — вимкнути
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -760,6 +761,15 @@ const server = http.createServer((req, res) => {
   }
 
   // повзунок «Только подписчики»; панель ще й тримає його в localStorage і повторює після деплою (файл стану на Render зникає)
+  // смайли 7TV для чату панелі: загальні + каналу тієї платформи, чий чат зараз показуємо → { e: { назва: id }, zw: [...] }
+  if (req.url === '/api/emotes' && req.method === 'GET') {
+    const tw = (T.platform || 'kick') === 'twitch';
+    sevenTv.emotes(tw ? { twitch: T.tw && T.tw.roomId() } : { kick: T.kickUserId || kickApi.userId(T.channel) })
+      .catch(() => ({ e: {}, zw: [] }))
+      .then(j => { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(j)); });
+    return;
+  }
+
   // режим панелі KICK / TWITCH і Twitch-канал стрімера: { platform: 'kick'|'twitch', twitch: 'канал' } (обидва поля необов'язкові)
   if (req.url === '/api/raffle/platform' && req.method === 'POST') {
     let body = '';
@@ -1372,8 +1382,10 @@ function joinCmdMatch(text, cmd) {
 // ── одне повідомлення чату (Kick або YouTube): панель, коди /play і /run, прогнози, відповідь переможця, реєстрація ──
 function handleChat(T, { username, content, color, badges, avatar, platform = 'kick', noJoin = false }) {
   // Відправляємо повідомлення у кастомний чат на фронтенді
+  // у режимі TWITCH чат Kick у панелі не показуємо, у режимі KICK — чат Twitch (YouTube — як і було, за своїм тумблером)
+  const offPlat = platform !== 'youtube' && platform !== (T.platform || 'kick');
   const chatMsg = JSON.stringify({ username, content, color, badges });
-  T.chatClients.forEach(c => c.write(`data: ${chatMsg}\n\n`));
+  if (!offPlat) T.chatClients.forEach(c => c.write(`data: ${chatMsg}\n\n`));
 
   // Привʼязка гравця перестрілки: у повідомленні є 4-значний код зі
   // сторінки гравця → реле привʼязує його сокет до цього ніка
@@ -1454,6 +1466,8 @@ function startYouTube(T) {
   });
   console.log(`[YT ${T.id}] Чат YouTube: ${T.youtube}`);
 }
+
+const sevenTv = createSevenTv({ log: (...a) => console.log(...a) });
 
 // Чат Twitch (twitch-chat.js): канал кожен стрімер вписує у своїй панелі (режим TWITCH) — читаємо анонімно, без ключів
 const TW_BADGE = { type: 'twitch', text: 'Twitch', src: '/assets/img/twitch-badge.svg' };
@@ -1627,6 +1641,7 @@ async function resolveChatroom(T) {
     }, 8000);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
+    if (j && j.user_id) T.kickUserId = j.user_id;   // id користувача Kick — за ним шукаємо смайли 7TV каналу
     const id = j && j.chatroom && j.chatroom.id;
     if (!id) throw new Error('у відповіді немає chatroom.id');
     if (id !== T.chatroomId) console.log(`[KICK] chatroom каналу ${T.channel}: ${id} (було ${T.chatroomId})`);

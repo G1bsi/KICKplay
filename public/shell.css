@@ -262,10 +262,8 @@ body.reg-open .reg-count i { opacity: 1; box-shadow: 0 0 10px var(--accent); ani
 .reg-bar #raffle-cmd:disabled { cursor: default; }
 /* під час реєстрації — зелена рамка й «сканер», що пробігає смугою: бот ловить це слово */
 /* повзунок «Только платные подписчики» під полем слова */
-.reg-tw { display: none; align-items: center; gap: 6px; margin-top: 10px; padding: 0 10px; height: 38px; border-radius: 12px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .35); }
+.reg-tw { display: none; align-items: center; flex: 0 1 210px; min-width: 140px; gap: 8px; padding: 0 12px; height: 38px; border-radius: 12px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .35); }
 html.tw .reg-tw { display: flex; }
-.reg-tw img { width: 18px; height: 18px; flex: none; }
-.reg-tw-pre { font: 700 12.5px var(--font-ui, Manrope, sans-serif); color: var(--text-muted, rgba(255,255,255,.5)); }
 .reg-tw input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; color: #fff; font: 700 13px var(--font-ui, Manrope, sans-serif); }
 .reg-tw input:focus { box-shadow: none; background: transparent; }
 .reg-tw-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.25); }
@@ -525,6 +523,9 @@ body.reg-open .reg-sub .rs-off { display: none; }
 .chat-msg:hover { background: var(--surface-3); }
 @keyframes chatIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .chat-emote { height: 1.6em; width: auto; vertical-align: middle; margin: 0 1px; display: inline-block; }
+/* смайли 7TV: накладка (zero-width) лягає поверх попереднього смайла */
+.e7-stack { position: relative; display: inline-block; vertical-align: middle; line-height: 0; }
+.e7-stack .chat-emote.zw { position: absolute; left: 50%; top: 0; transform: translateX(-50%); margin: 0; }
 .kick-badge { height: 1.2em; width: auto; vertical-align: middle; margin-right: 3px; display: inline-block; }
 
 /* ── Дрібнота ────────────────────────────────────────────────── */
