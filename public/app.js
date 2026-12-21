@@ -481,11 +481,18 @@ window.kpSetPlatform = async function (p) {
   if (p === 'twitch') { const inp = document.getElementById('tw-channel'); if (inp && !inp.value) setTimeout(() => inp.focus(), 50); }
   loadState();
 };
+// поле каналу Twitch — завширшки з текст (запасний шлях для браузерів без CSS field-sizing)
+function kpTwFit() {
+  const inp = document.getElementById('tw-channel'); if (!inp || (window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'))) return;
+  const c = kpTwFit.c || (kpTwFit.c = document.createElement('canvas').getContext('2d')); c.font = getComputedStyle(inp).font;
+  inp.style.width = Math.ceil(c.measureText(inp.value || inp.placeholder || '').width) + 4 + 'px';
+}
+document.addEventListener('input', e => { if (e.target && e.target.id === 'tw-channel') kpTwFit(); });
 window.kpSetTwitch = async function (v) {
   try { localStorage.setItem(twKey(state), String(v || '').trim()); } catch (e) {}
   const j = await postPlatform({ twitch: String(v || '') });
   setTimeout(kp7Load, 6000);
-  const inp = document.getElementById('tw-channel'); if (j && inp) inp.value = j.twitch || '';
+  const inp = document.getElementById('tw-channel'); if (j && inp) { inp.value = j.twitch || ''; kpTwFit(); }
   loadState();
 };
 let platRestoring = false;
@@ -499,7 +506,8 @@ function kpPlatSync(st) {
   if (H.classList.contains('tw') !== (p === 'twitch')) { H.classList.toggle('tw', p === 'twitch'); if (window.kpThemeApply) kpThemeApply(); kpChatPrune(); }
   try { localStorage.setItem('kp_plat_theme', p); localStorage.setItem(platKey(st), p); if (tw.channel) localStorage.setItem(twKey(st), tw.channel); } catch (e) {}
   const inp = document.getElementById('tw-channel');
-  if (inp && document.activeElement !== inp) inp.value = tw.channel || '';
+  if (inp && document.activeElement !== inp && inp.value !== (tw.channel || '')) { inp.value = tw.channel || ''; kpTwFit(); }
+  if (inp && !kpTwFit.done) { kpTwFit.done = true; kpTwFit(); }
   const dot = document.getElementById('tw-dot');
   if (dot) {
     const s = !tw.channel ? 'none' : tw.state === 'live' ? 'live' : 'wait';
