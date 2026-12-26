@@ -686,7 +686,7 @@ function rlHoverCell(c, r, showTip) {
 function rlPlural(n) { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'боец' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'бойца' : 'бойцов'; }
 function rlTipAv(nick) {
   const l = String(nick).replace(/[^A-Za-zА-Яа-яІіЇїЄєҐґ0-9]/g, '').slice(0, 1).toUpperCase() || '?';
-  return '<span class="rt-av" style="--pc:' + BR3.cssOf(nick) + '"><em>' + rlEsc(l) + '</em><img alt="" loading="lazy" src="/api/avatar/' + encodeURIComponent(nick) + '" onload="if(this.naturalWidth)this.classList.add(\'ok\')" onerror="this.remove()"></span>';
+  return '<span class="rt-av" style="--pc:' + BR3.cssOf(nick) + '"><em>' + rlEsc(l) + '</em><img alt="" loading="lazy" src="' + kpAvUrl(nick) + '" onload="if(this.naturalWidth)this.classList.add(\'ok\')" onerror="this.remove()"></span>';
 }
 function rlTipHtml(c, r, alive, dead) {
   const red = RV.red && RV.redK > 0.05 && Math.abs(c - RV.red.cx) <= RV.red.radius - 0.5 + 1e-6 && Math.abs(r - RV.red.cy) <= RV.red.radius - 0.5 + 1e-6;

@@ -42,7 +42,7 @@ function send(o) { if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify
 function connect() {
   try { ws = new WebSocket(wsUrl()); } catch (e) { schedule(); return; }
   ws.onopen = () => { retry = 0; $('p-reconnect').classList.add('hidden'); let tok = null; try { tok = localStorage.getItem(TOKEN_KEY); } catch (e) {} send({ t: 'hello', role: 'player', token: tok, tch: TOUCH ? 1 : 0 }); };
-  ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
+  ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (m && m.t === 'bye') { const w = ws; if (w) { const f = w.onclose; w.onclose = w.onmessage = null; try { w.close(); } catch (e) {} f({ code: m.c }); } return; } onMsg(m); };
   ws.onclose = e => { ws = null; if (FOLLOW && e && e.code === 4004) { schedule(); return; }   // новий фінал — просто перепідключаємось
     if (staleLink || (e && e.code === 4004)) return;   // посилання від минулого фіналу — не перепідключаємось
     if (e && e.code === 4001) { $('p-off-t').textContent = 'Ты открыл игру в другой вкладке или на другом устройстве.'; $('p-off-btn').classList.remove('hidden'); screen('scr-off'); return; } $('p-reconnect').classList.remove('hidden'); schedule(); };
@@ -306,7 +306,7 @@ function onState(m) {
 // ── інтерфейс як у стрімера ──
 function avatarHtml(n) {
   const l = (String(n).match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
-  return '<span class="sf-av-l">' + esc(l) + '</span><img alt="" src="/api/avatar/' + encodeURIComponent(n) + '" onload="if(this.naturalWidth)this.classList.add(\'ok\')" onerror="this.remove()">';
+  return '<span class="sf-av-l">' + esc(l) + '</span><img alt="" src="/api/avatar/' + encodeURIComponent(n) + (ROOM ? '?c=' + encodeURIComponent(ROOM) : '') + '" onload="if(this.naturalWidth)this.classList.add(\'ok\')" onerror="this.remove()">';
 }
 let rosterEls = null, rosterT = 0;
 function renderRoster() {

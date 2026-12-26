@@ -52,7 +52,7 @@
         // тіньовий бан: у переборі ніків крутяться всі, кидає — лише допущений
         sides: sides.map((s, i) => ({ side: s.key, pool: s.all.filter(n => !drawn.has(String(n).toLowerCase())), icon: s.key ? KPDuo.plat(s.key) : '',
           pick: async () => { const r = info[i] = await KPDuo.roll(() => rollPick(s.elig, 1, 'Плинко: кто бросает шарик (из ' + s.elig.length + ')')); return r.v[0]; } })),
-        avatar: n => '/api/avatar/' + encodeURIComponent(n), covered: () => $('winner-announce').classList.contains('visible'),
+        avatar: kpAvUrl, covered: () => $('winner-announce').classList.contains('visible'),
         // хрестик і «Закрыть» перепитують (kpconfirm.js шукає їх за onclick)
         close: box('', '<button type="button" title="Закрыть" onclick="closePlinkoOverlay()">Закрыть</button>').firstChild,
         after: box('p2-after', '<button type="button" onclick="startPlinko()">' + ICO + 'Ещё раз</button>' + (KPDuo.both() ? KPDuo.rerollBtns('').split('M20 12a8 8 0 1 1-2.34-5.66').join(LOOP) : '') + '<button type="button" onclick="closePlinkoOverlay()">Закрыть</button>'),

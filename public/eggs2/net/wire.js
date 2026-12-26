@@ -18,5 +18,10 @@ export function getOwn(b, o) {
 export const tilts = W => W.pieces.filter(p => p.tilt).slice(0, 63);
 export function putWorld(b, o, L, W) { b.setUint8(o++, L.length * 4); for (const p of L) { const s = W.st[p.st]; b.setInt16(o, i16(s.a * 20000), true); b.setInt16(o + 2, i16(s.v * 3000), true); o += 4; } return o; }
 export function getWorld(b, o, L, W) { const n = b.getUint8(o++) / 4; for (let i = 0; i < n && i < L.length; i++) { const s = W.st[L[i].st]; s.a = b.getInt16(o + i * 4, true) / 20000; s.v = b.getInt16(o + i * 4 + 2, true) / 3000; } return o + n * 4; }
+// черга в дорозі: отримувач підтверджує знімки, відправник не шле нових, поки старі явно застрягли, — інакше вузький канал накопичує секунди відставання
+export function flow(now) {
+  let q = [], rt = 1e9, at = -1e9, on = false; const F = { get rt() { return rt; }, sent(u) { at = now(); q.push([u, at]); if (q.length > 200) q.shift(); }, ack(u) { const i = q.findIndex(x => x[0] === u); if (i < 0) return; const d = now() - q[i][1]; on = true; rt = d < rt ? d : rt + (d - rt) * .02; q = q.slice(i + 1); }, get busy() { const t = now(); return on && q.length > 0 && t - q[0][1] > Math.min(rt, 400) + 240 && t - at < 1000; }, clear() { q = []; } }; return F;
+}
+export function ackOf(u) { const b = new DataView(new ArrayBuffer(5)); b.setUint8(0, 4); b.setUint32(1, u, true); return b.buffer; }
 // натискання: напрям уже у світі (кут камери врахував глядач), 3 байти на такт
 export function putKeys(r, L) { const b = new DataView(new ArrayBuffer(6 + L.length * 3)); b.setUint8(0, 2); b.setUint32(1, packTick(r, L[0].k), true); b.setUint8(5, L.length); L.forEach((q, i) => { b.setInt8(6 + i * 3, q.x); b.setInt8(7 + i * 3, q.z); b.setUint8(8 + i * 3, q.b); }); return b.buffer; }

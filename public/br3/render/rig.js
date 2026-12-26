@@ -45,7 +45,7 @@ const UF = [0, 1].map(k => { const b = FORE[k] * 9; return [B0[b], B0[b + 1], B0
 /* ── криві дій (track, play — moves.js) ── */
 
 const KA = new Float64Array(20), KF = new Float64Array(4);
-export function createRig({ W = null, n: CAPN = 100, clips = null } = {}) {
+export function createRig({ W = null, n: CAPN = 256, clips = null } = {}) {
   const S = new Float64Array(CAPN * NS), last = new Float32Array(CAPN * NB * BS), gn = new Float64Array(3), tq = new Float64Array(4);
   const hb = new Float64Array(7), X = new Float64Array(18);      // друга зброя й річ у руці для soldiers.js: [поворот 4, місце 3, номер довгої на спині | 0] · [те саме для пістолета в кобурі, 0/1] · річ у руці (1 граната, 2 димова, 3 бинт, 5 бляшанка)
   const rig = { S, NS, X, clips, pose, bone, reset(i) { if (i == null) S.fill(0); else S[i * NS] = 0; } };

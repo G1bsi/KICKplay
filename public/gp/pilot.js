@@ -149,7 +149,7 @@ function show() {
 }
 const head = (h, p) => { el('h1', '', h, BD); if (p) el('p', '', p, BD); };
 function vMsg() {
-  const M = { closed: P.get('k') ? ['Гонка закрыта', 'Новая ссылка появится на стриме.'] : ['Гонка пока не открыта', 'Ссылка на заезд появится на стриме.'], old: ['Нужна новая ссылка', 'У каждой гонки своя ссылка. Открой ту, что сейчас на стриме.'], full: ['Паддок заполнен', 'Мест для новых участников пока нет. Попробуй зайти чуть позже.'], denied: ['Войти не получилось', note], taken: ['Игра открыта в другой вкладке', 'Ехать можно только на одной странице.'], err: ['Не удалось загрузить гонку', SOLO ? 'Обнови страницу и попробуй ещё раз.' : 'Проверь интернет и попробуй ещё раз. Место остаётся за тобой.'] }[view] || ['Подключаемся…', '']; head(M[0], M[1]);
+  const M = { closed: P.get('k') ? ['Гонка закрыта', 'Новая ссылка появится на стриме.'] : ['Гонка пока не открыта', 'Ссылка на заезд появится на стриме.'], old: ['Нужна новая ссылка', 'У каждой гонки своя ссылка. Открой ту, что сейчас на стриме.'], full: ['Паддок заполнен', 'Мест для новых участников пока нет. Попробуй зайти чуть позже.'], denied: ['Войти не получилось', note], taken: ['Игра открыта в другой вкладке', 'Вернись сюда, и игра продолжится здесь.'], err: ['Не удалось загрузить гонку', SOLO ? 'Обнови страницу и попробуй ещё раз.' : 'Проверь интернет и попробуй ещё раз. Место остаётся за тобой.'] }[view] || ['Подключаемся…', '']; head(M[0], M[1]);
   if (view === 'taken') el('button', 'big', 'Играть здесь', BD).onclick = () => { gate = 'wait'; show(); link.revive(); }; if (view === 'err') el('button', 'big', 'Попробовать ещё раз', BD).onclick = () => location.reload();
 }
 function vCode() {
@@ -158,7 +158,7 @@ function vCode() {
 }
 function vPad(race) {
   head(race ? 'Заезд идёт' : 'Ты в паддоке, ' + me, race ? 'Ты участвуешь в выборе пилотов на следующий заезд.' : 'Стример случайно выберет пилотов. Если выпадет твой ник, гонка загрузится сама.'); el('div', 'facts', null, BD).id = 'facts'; if (race) { el('div', 'tab', null, BD).id = 'tab'; return; }
-  const c = el('div', 'cols', null, BD), a = el('div', '', null, c), b = el('div', '', null, c); el('h2', '', 'Управление', a); const k = el('div', 'keys', null, a); for (const [x, y] of TOUCH ? [['Наклон', 'поворачивай телефон, как руль'], ['Слева', 'тормоз, рядом буст'], ['Справа', 'газ'], ['Кнопки', 'камера, возврат на трассу, настройки']] : [['← →  или  A D', 'руль'], ['↑ ↓  или  W S', 'газ и тормоз'], ['Пробел', 'буст: сильнее разгон, пока есть заряд'], ['C', 'камера'], ['Q', 'посмотреть назад'], ['R', 'вернуться на трассу'], ['Геймпад', 'стик, RT — газ, LT — тормоз, A — буст']]) { el('b', '', x, k); el('span', '', y, k); } el('p', 'rule', 'Можно выбить соперника, но и своя машина ломается. Разбитая или стоящая машина выбывает.', a); el('h2', '', 'Настройки', b); { const o = el('div', '', null, b); o.id = 'opts'; options(o); }
+  const c = el('div', 'cols', null, BD), a = el('div', '', null, c), b = el('div', '', null, c); el('h2', '', 'Управление', a); const k = el('div', 'keys', null, a); for (const [x, y] of TOUCH ? [['Наклон', 'поворачивай телефон, как руль'], ['Слева', 'тормоз, рядом буст'], ['Справа', 'газ'], ['Кнопки', 'камера, возврат на трассу, настройки']] : [['← →  или  A D', 'руль'], ['↑ ↓  или  W S', 'газ и тормоз'], ['Пробел', 'буст: сильнее разгон, пока есть заряд'], ['C', 'камера'], ['Q', 'посмотреть назад'], ['R', 'вернуться на трассу'], ['Геймпад', 'стик, RT — газ, LT — тормоз, A — буст']]) { el('b', '', x, k); el('span', '', y, k); } el('p', 'rule', 'Соперника можно толкнуть, но и своя машина станет чуть медленнее. Совсем разбить её нельзя: до финиша могут доехать все.', a); el('h2', '', 'Настройки', b); { const o = el('div', '', null, b); o.id = 'opts'; options(o); }
 }
 function facts() { const f = $('facts'); if (!f) return; f.textContent = ''; for (const [n, ...w] of [[lobby.online || 0, 'человек в паддоке', 'человека в паддоке', 'человек в паддоке'], [lobby.seats || 0, 'место на старте', 'места на старте', 'мест на старте'], [lobby.laps || 0, 'круг', 'круга', 'кругов']]) { const s = el('span', '', null, f); el('b', '', n, s); s.append(form(n, ...w)); } }
 function board() { const t = $('tab'); if (!t) return; const C = ses && ses.cast; t.textContent = ''; if (!mini || !C) { el('p', '', ended ? 'Заезд закончен.' : 'Ждём старта.', t); return; } mini.o.forEach((i, k) => { const c = C[i]; if (!c) return; const r = el('div', '', null, t); el('b', '', k + 1, r); el('i', '', null, r).style.background = (TEAMS[c.team] || {}).c1 || '#888'; el('span', '', c.nick, r); const g = mini.g[k]; el('em', '', k ? (g == null ? '—' : '+' + g.toFixed(1)) : mini.done ? 'победа' : 'круг ' + mini.lap + '/' + (ses.laps || lobby.laps), r); }); }
@@ -172,7 +172,7 @@ let side = 0, wide = 0;                                                        /
 function turn() {
   const W = innerWidth, H = innerHeight, tall = view === 'drive' && TOUCH && H > W, a = typeof window.orientation === 'number' ? window.orientation : screen.orientation ? screen.orientation.angle : 0; if (!(H > W) && a) wide = a === 90 ? 1 : -1;
   const s = tall ? wide || (K.tilt.up < -0.3 ? -1 : 1) : 0, b = document.body, r = b.style; K.turn(s, view === 'drive' ? s || wide : 0); if (s !== side) { side = s; b.classList.toggle('rl', s > 0); b.classList.toggle('rr', s < 0); }
-  for (const [k, v] of [['--bw', H], ['--bh', W], ['--vw', H / 100], ['--vh', W / 100]]) if (s) r.setProperty(k, v + 'px'); else r.removeProperty(k); scrollTo(0, 0);
+  for (const [k, v] of [['--bw', H], ['--bh', W], ['--vw', H / 100], ['--vh', W / 100]]) if (s) r.setProperty(k, v + 'px'); else r.removeProperty(k); if (!document.documentElement.classList.contains('kbar')) scrollTo(0, 0);   // на iPhone прокручена сторінка тримає панель Safari схованою (full.js)
 }
 
 // ═══ ТЕЛЕФОН: екран не гасне, на весь екран, горизонтально ═══
@@ -199,3 +199,7 @@ if (SOLO) {
   // стример відкрив іншу гру — та сама адреса /play покаже її
   if (/^\/play/.test(location.pathname)) setInterval(() => { if ((gate !== 'closed' && gate !== 'old') || document.hidden) return; fetch('/api/live?c=' + encodeURIComponent(CH)).then(r => r.json()).then(j => { if (j && !j.gp) location.reload(); }).catch(() => {}); }, 5000);
 }
+// кілька вкладок одного гравця: грає та, на яку він дивиться; решта чекають і не виганяють одна одну
+const back = () => { if (gate !== 'taken' || document.hidden || !document.hasFocus()) return; gate = 'wait'; show(); link.revive(); };
+addEventListener('focus', back); document.addEventListener('visibilitychange', back);
+if (window.KPFull) KPFull.play(() => view === 'drive');   // на весь екран від першого кліку чи клавіші в гонці

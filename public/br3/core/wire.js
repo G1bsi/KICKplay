@@ -31,15 +31,15 @@
 import { PI, TAU, PMAX, uPos, qPos, uYaw, qYaw, uPit, qPit } from './num.js';
 import { SELF_F32, SELF_U8, SELF_I8, SELF_U16, SELF_CM } from './move.js'; import { FIST } from './rules.js';
 
-export const VER = 2;                                                     // версія мови: стара сторінка після оновлення сервера має перезавантажитись
+export const VER = 3;                                                     // версія мови: стара сторінка після оновлення сервера має перезавантажитись
 export const MSG = { SNAP: 1, INPUT: 2, HOST: 3, SELF: 4, ITEMS: 6, DOORS: 7, PACK: 8 };
 export const EV = { SHOT: 104, SND: 105, HITME: 106, HIT: 107, DIE: 108, DOOR: 109, THROW: 110, BOOM: 111, ITEM: 112, OUT: 113, LAND: 114, HEAL: 115, WARN: 116, CRATE: 117, ORDER: 118, KIND: 119, LOOK: 120, TRACE: 121, HURT: 122, DMG: 123, STAB: 124 };
 export const EW = 10, CHUTE = 450, DROPPED = 8192;                        // чисел у рядку події; до цього такту всі «в повітрі» — під парашутами; номери речей від DROPPED — викинуті, з місцем у повідомленні
-const ID = 100, EMAX = 512, DY = .05, DYC = .5;                           // записів бійців не більше ста; висота над землею: 5 см, під парашутом 50 см
+const ID = 250, EMAX = 512, DY = .05, DYC = .5;                           // бійців не більше 250; номер від 100 займає два байти: 100 або 228 (різниця), тоді сам номер; висота над землею: 5 см, під парашутом 50 см
 const round = Math.round, floor = Math.floor;
 
 /* ── поля подій. Кожна літера — одне значення рядка (великі розкладаються на кілька):
-   b байт · k байт зі знаком для кодів (−1…−6, бо номери бійців не більші за 99) · i −128…127 · w u16 · p місце u16 (1,5 см) · c висота i16, см · y кут u16 · a нахил ствола i16 · d напрям u8 · v швидкість i8 × 0,15 м/с · t відстань u8 × 3 м (255 — невідомо → −1)
+   b байт · k байт зі знаком для кодів (−1…−6, бо номери бійців не більші за 249) · i −128…127 · w u16 · p місце u16 (1,5 см) · c висота i16, см · y кут u16 · a нахил ствола i16 · d напрям u8 · v швидкість i8 × 0,15 м/с · t відстань u8 × 3 м (255 — невідомо → −1)
    G зброя + 8·тактів тому + 32·глушник · H зброя + 8·глушник · Z зона + 4·насмерть · D двері + 16384·стан · s вік, 0,1 с */
 const SCH = []; SCH[104] = 'bGbya'; SCH[105] = 'Hdt'; SCH[106] = 'dbb'; SCH[107] = 'bZb'; SCH[108] = 'bkbb'; SCH[109] = 'D'; SCH[110] = 'kbpcpvvv'; SCH[111] = 'bpcps'; SCH[113] = SCH[114] = SCH[115] = 'b'; SCH[116] = 'ppb'; SCH[117] = 'kppb'; SCH[118] = SCH[119] = 'bb'; SCH[120] = 'ya'; SCH[121] = 'Gpcpya'; SCH[122] = SCH[124] = 'bb'; SCH[123] = 'kbZb';
 const LEN = { b: 1, k: 1, i: 1, w: 2, p: 2, c: 2, y: 2, a: 2, d: 1, v: 1, t: 1, G: 1, H: 1, Z: 1, D: 2, s: 1 };
@@ -87,13 +87,13 @@ export function makeQuant(N = ID) { const Q = { tick: 0, on: new Uint8Array(N), 
    різниця (4 Б): 128 + id, u8 (dx + 64)·2 + ще, i8 dz, u8 yaw; «ще» додає dy, pitch, pose, gear (8 Б). Різниця — від останнього НАДІСЛАНОГО: TCP нічого не губить.
    dz = −128 — позначка «до минулого знімка він стояв» (справжній dz — наступним байтом): того, хто не змінився, шлемо ще раз і замовкаємо, а рух після тиші не має розтягтись на весь час мовчання ── */
 export function makeView(N = ID) { const on = new Uint8Array(N), still = new Uint8Array(N), X = new Uint16Array(N), Z = new Uint16Array(N), D = new Uint8Array(N), Y = new Uint8Array(N), P = new Uint8Array(N), S = new Uint8Array(N), G = new Uint8Array(N);
-  const full = (b, o, i) => { b[o++] = i; b[o++] = X[i]; b[o++] = X[i] >> 8; b[o++] = Z[i]; b[o++] = Z[i] >> 8; b[o++] = D[i]; b[o++] = Y[i]; b[o++] = P[i]; b[o++] = S[i]; b[o++] = G[i]; return o; };
+  const full = (b, o, i) => { if (i > 99) b[o++] = 100; b[o++] = i; b[o++] = X[i]; b[o++] = X[i] >> 8; b[o++] = Z[i]; b[o++] = Z[i] >> 8; b[o++] = D[i]; b[o++] = Y[i]; b[o++] = P[i]; b[o++] = S[i]; b[o++] = G[i]; return o; };
   return { on,
     /* due = false — черга цього бійця ще не настала: пишемо, лише якщо він щойно рушив */
     put(Q, i, b, o, due = true) { const x = Q.x[i], z = Q.z[i], y = Q.yaw[i];
       if (on[i]) { const dx = x - X[i], dz = z - Z[i], more = Q.dy[i] !== D[i] || Q.pit[i] !== P[i] || Q.pose[i] !== S[i] || Q.gear[i] !== G[i]; let hold = false;
         if (!dx && !dz && !more && y === Y[i]) { if (!due || still[i] === 2) return o; if (still[i] === 1) { still[i] = 2; return o; } still[i] = 1; } else { if (!due && still[i] !== 2) return o; hold = still[i] === 2; still[i] = 0; }
-        if (dx > -65 && dx < 64 && dz > -128 && dz < 128) { X[i] = x; Z[i] = z; Y[i] = y; b[o++] = 128 | i; b[o++] = dx + 64 << 1 | more; if (hold) b[o++] = 128; b[o++] = dz; b[o++] = y; if (more) { b[o++] = D[i] = Q.dy[i]; b[o++] = P[i] = Q.pit[i]; b[o++] = S[i] = Q.pose[i]; b[o++] = G[i] = Q.gear[i]; } return o; } }
+        if (dx > -65 && dx < 64 && dz > -128 && dz < 128) { X[i] = x; Z[i] = z; Y[i] = y; if (i > 99) { b[o++] = 228; b[o++] = i; } else b[o++] = 128 | i; b[o++] = dx + 64 << 1 | more; if (hold) b[o++] = 128; b[o++] = dz; b[o++] = y; if (more) { b[o++] = D[i] = Q.dy[i]; b[o++] = P[i] = Q.pit[i]; b[o++] = S[i] = Q.pose[i]; b[o++] = G[i] = Q.gear[i]; } return o; } }
       on[i] = 1; still[i] = 0; X[i] = x; Z[i] = z; Y[i] = y; D[i] = Q.dy[i]; P[i] = Q.pit[i]; S[i] = Q.pose[i]; G[i] = Q.gear[i]; return full(b, o, i); },
     drop(i) { const was = on[i]; on[i] = still[i] = 0; return was; },
     /* усе, що глядач уже знає, повними записами: для того, хто долучається до спільного потоку (далі йому годяться ті самі різниці) */
@@ -121,7 +121,7 @@ export function putDoors(b, o, doors) { b[o++] = 7; for (let i = 0; i < doors.le
    різниця (6 Б): 128 + id, u8 (dx + 64)·2 + ще, i8 dz, i8 dyaw, i8 dpitch, u8 hp; «ще» — dy, pose, gear (9 Б). Кути — кроками 2π/4096 від того, що сторінка вже має, тож похибка не накопичується ── */
 const KA = 16, KP = 32, TX = 4, TD = 2, TA = 91, TP = 182;                    // T* — наскільки пропущений кадр може відходити від прямої: 6 см · 10 см висоти · 0,5°, а хто не цілиться — 2° (озирається на бігу)
 export function makeHostView(N = ID) { const on = new Uint8Array(N), still = new Uint8Array(N), wait = new Uint8Array(N), at = new Int32Array(N), X = new Uint16Array(N), Z = new Uint16Array(N), D = new Uint8Array(N), Y = new Uint16Array(N), P = new Int16Array(N), S = new Uint8Array(N), G = new Uint8Array(N), H = new Uint8Array(N);
-  const full = (b, o, i) => { b[o++] = i; b[o++] = X[i]; b[o++] = X[i] >> 8; b[o++] = Z[i]; b[o++] = Z[i] >> 8; b[o++] = D[i]; b[o++] = Y[i]; b[o++] = Y[i] >> 8; b[o++] = P[i]; b[o++] = P[i] >> 8; b[o++] = S[i]; b[o++] = G[i]; b[o++] = H[i]; return o; };
+  const full = (b, o, i) => { if (i > 99) b[o++] = 100; b[o++] = i; b[o++] = X[i]; b[o++] = X[i] >> 8; b[o++] = Z[i]; b[o++] = Z[i] >> 8; b[o++] = D[i]; b[o++] = Y[i]; b[o++] = Y[i] >> 8; b[o++] = P[i]; b[o++] = P[i] >> 8; b[o++] = S[i]; b[o++] = G[i]; b[o++] = H[i]; return o; };
   const off = (v, a, b, u, t) => { v -= a + (b - a) * u; return v > t || v < -t; }, same = (Q, i) => Q.pose[i] === S[i] && Q.gear[i] === G[i] && Q.hp[i] === H[i];
   /* скільки кадрів після цього ще можна помовчати: усі пропущені лежать на прямій від надісланого до наступного, а поза, зброя, здоров'я не міняються */
   function reach(Q, i, F, n) { if (!same(Q, i)) return 0; let k = 0; while (k < n && F[k].on[i] && (k === 0 || same(F[k - 1], i))) k++; for (; k > 0; k--) { const e = F[k - 1], dx = e.x[i] - X[i], dz = e.z[i] - Z[i], ya = i16(e.yaw16[i] - Y[i]), pa = e.pit16[i] - P[i], T = e.tick - at[i]; if (dx < -64 || dx > 63 || dz < -127 || dz > 127 || ya > 2032 || ya < -2032 || pa > 4064 || pa < -4064) continue; let bad = false; const w = S[i] & 4 ? 1 : 4;
@@ -130,7 +130,7 @@ export function makeHostView(N = ID) { const on = new Uint8Array(N), still = new
     put(Q, i, b, o, F = null, n = 0) { if (!Q.on[i]) { on[i] = wait[i] = 0; return o; } const x = Q.x[i], z = Q.z[i];
       if (on[i]) { const now = wait[i] === 1; if (wait[i] && --wait[i]) return o; const dx = x - X[i], dz = z - Z[i], ya = round(i16(Q.yaw16[i] - Y[i]) / KA), pa = round((Q.pit16[i] - P[i]) / KP), more = Q.dy[i] !== D[i] || Q.pose[i] !== S[i] || Q.gear[i] !== G[i]; let hold = false;
         if (!dx && !dz && !ya && !pa && !more && Q.hp[i] === H[i]) { if (still[i]) { still[i] = 2; return o; } still[i] = 1; } else { if (F && !now && still[i] < 2) { const k = reach(Q, i, F, n); if (k) { wait[i] = k; return o; } } hold = still[i] === 2; still[i] = 0; }
-        if (dx > -65 && dx < 64 && dz > -128 && dz < 128 && ya > -128 && ya < 128 && pa > -128 && pa < 128) { at[i] = Q.tick; X[i] = x; Z[i] = z; Y[i] += ya * KA; P[i] += pa * KP; b[o++] = 128 | i; b[o++] = dx + 64 << 1 | more; if (hold) b[o++] = 128; b[o++] = dz; b[o++] = ya; b[o++] = pa; b[o++] = H[i] = Q.hp[i]; if (more) { b[o++] = D[i] = Q.dy[i]; b[o++] = S[i] = Q.pose[i]; b[o++] = G[i] = Q.gear[i]; } return o; } }
+        if (dx > -65 && dx < 64 && dz > -128 && dz < 128 && ya > -128 && ya < 128 && pa > -128 && pa < 128) { at[i] = Q.tick; X[i] = x; Z[i] = z; Y[i] += ya * KA; P[i] += pa * KP; if (i > 99) { b[o++] = 228; b[o++] = i; } else b[o++] = 128 | i; b[o++] = dx + 64 << 1 | more; if (hold) b[o++] = 128; b[o++] = dz; b[o++] = ya; b[o++] = pa; b[o++] = H[i] = Q.hp[i]; if (more) { b[o++] = D[i] = Q.dy[i]; b[o++] = S[i] = Q.pose[i]; b[o++] = G[i] = Q.gear[i]; } return o; } }
       on[i] = 1; still[i] = wait[i] = 0; at[i] = Q.tick; X[i] = x; Z[i] = z; D[i] = Q.dy[i]; Y[i] = Q.yaw16[i]; P[i] = Q.pit16[i]; S[i] = Q.pose[i]; G[i] = Q.gear[i]; H[i] = Q.hp[i]; return full(b, o, i); },
     drop(i) { on[i] = still[i] = wait[i] = 0; },
     key(b, o) { for (let i = 0; i < N; i++) if (on[i]) o = full(b, o, i); return o; } }; }
@@ -142,7 +142,7 @@ export function putPack(b, o, list) { b[o++] = 8; for (const m of list) { b[o++]
 export function eachPack(b, f) { let n = 0; for (let o = 1; o + 2 <= b.length;) { const l = b[o] | b[o + 1] << 8; o += 2; if (!l || o + l > b.length) break; f(b.subarray(o, o + l)); o += l; n++; } return n; }
 
 /* ── читач сторінки ── */
-export function makeReader(hAt, nDoors = 0) { const N = 128, f64 = () => new Float64Array(N), u8 = () => new Uint8Array(N), i32 = () => new Int32Array(N);
+export function makeReader(hAt, nDoors = 0) { const N = 256, f64 = () => new Float64Array(N), u8 = () => new Uint8Array(N), i32 = () => new Int32Array(N);
   const R = { tick: 0, prev: 0, step: 2, ack: 0, lead: 0, n: 0, ids: u8(), on: u8(), x: f64(), y: f64(), z: f64(), yaw: f64(), pitch: f64(), stance: u8(), air: u8(), aim: u8(), act: u8(), lean: new Int8Array(N), gun: u8(), helm: u8(), vest: u8(), bag: u8(), hp: u8(), at: i32(), since: i32(),
     own: { hp: 0, vest: 0, helm: 0, mag: 0, ammo: 0, act: 0, slot: 0, inside: 0, next: 0, ai: 0, boost: 0, blocked: 0, needHeal: 0 }, look: { on: 0, yaw: 0, pitch: 0 }, self: { tick: 0, yaw: 0, pitch: 0, rise: 0, hp: 0, gren: 0, smoke: 0, ammo: [0, 0, 0], heal: [0, 0, 0], gun: [0, 0, 0], mags: [0, 0, 0] }, door: new Uint8Array(nDoors), ev: new Float64Array(EMAX * EW), ne: 0, lost: 0, bad: 0 };
   for (const L of [SELF_F32, SELF_U8, SELF_I8, SELF_U16, SELF_CM]) for (const k of L) R.self[k] = 0;
@@ -166,16 +166,16 @@ export function makeReader(hAt, nDoors = 0) { const N = 128, f64 = () => new Flo
 
   function snap(b, end) { if (end < 15) return 0; const t = b[1] | b[2] << 8; advance(first ? t : R.tick + i16(t - R.tick)); R.lead = b[3] << 24 >> 24; R.step = b[4]; R.ack = b[5] | b[6] << 8; R.look.on = 0;
     const w = R.own, f = b[14]; w.hp = b[7]; w.vest = b[8] * 2; w.helm = b[9] * 2; w.mag = b[10]; w.ammo = b[11] | b[12] << 8; w.act = b[13] & 15; w.slot = b[13] >> 4; w.inside = f & 1; w.next = f >> 1 & 1; w.ai = f >> 2 & 1; w.boost = f >> 3 & 1; w.blocked = f >> 4 & 1; w.needHeal = f >> 5 & 1;
-    let o = 15; while (o < end) { const c = b[o]; if (c >= 104 && c < 128) { o = event(b, o, end); if (o < 0) return 0; continue; }
-      if (c < 100) { if (o + 10 > end || R.n >= N) return 0; X[c] = b[o + 1] | b[o + 2] << 8; Z[c] = b[o + 3] | b[o + 4] << 8; DYq[c] = b[o + 5]; R.yaw[c] = b[o + 6] / 256 * TAU; R.pitch[c] = (b[o + 7] - 127.5) / 255 * PI; pose(c, b[o + 8]); gear(c, b[o + 9]); o += 10; mark(c, R.on[c] && R.tick - R.at[c] > 14); place(c); continue; }
-      const i = c - 128; if (i < 0 || i > 99 || o + 4 > end || R.n >= N || !R.on[i]) return 0; const m = b[o + 1]; let dz = b[o + 2] << 24 >> 24, hold = false; if (dz === -128) { hold = true; o++; if (o + 4 > end) return 0; dz = b[o + 2] << 24 >> 24; }
+    let o = 15; while (o < end) { let c = b[o]; if (c >= 104 && c < 128) { o = event(b, o, end); if (o < 0) return 0; continue; } let dif = c > 127; if (c === 100 || c === 228) { if (++o >= end) return 0; c = b[o]; if (c < 100 || c >= ID) return 0; } else if (dif) c -= 128;
+      if (!dif) { if (c >= ID || o + 10 > end || R.n >= N) return 0; X[c] = b[o + 1] | b[o + 2] << 8; Z[c] = b[o + 3] | b[o + 4] << 8; DYq[c] = b[o + 5]; R.yaw[c] = b[o + 6] / 256 * TAU; R.pitch[c] = (b[o + 7] - 127.5) / 255 * PI; pose(c, b[o + 8]); gear(c, b[o + 9]); o += 10; mark(c, R.on[c] && R.tick - R.at[c] > 14); place(c); continue; }
+      const i = c; if (i >= ID || o + 4 > end || R.n >= N || !R.on[i]) return 0; const m = b[o + 1]; let dz = b[o + 2] << 24 >> 24, hold = false; if (dz === -128) { hold = true; o++; if (o + 4 > end) return 0; dz = b[o + 2] << 24 >> 24; }
       X[i] += (m >> 1) - 64; Z[i] += dz; R.yaw[i] = b[o + 3] / 256 * TAU; o += 4; if (m & 1) { if (o + 4 > end) return 0; DYq[i] = b[o]; R.pitch[i] = (b[o + 1] - 127.5) / 255 * PI; pose(i, b[o + 2]); gear(i, b[o + 3]); o += 4; } mark(i, hold); place(i); }
     return 1; }
 
   function host(b, end) { if (end < 5) return 0; advance((b[1] | b[2] << 8 | b[3] << 16 | b[4] << 24) >>> 0);
-    let o = 5; while (o < end) { const c = b[o]; if (c >= 104 && c < 128) { o = event(b, o, end); if (o < 0) return 0; continue; }
-      if (c < 100) { if (o + 13 > end || R.n >= N) return 0; X[c] = b[o + 1] | b[o + 2] << 8; Z[c] = b[o + 3] | b[o + 4] << 8; DYq[c] = b[o + 5]; YA[c] = b[o + 6] | b[o + 7] << 8; PA[c] = b[o + 8] | b[o + 9] << 8; pose(c, b[o + 10]); gear(c, b[o + 11]); R.hp[c] = b[o + 12]; o += 13; mark(c, R.on[c] && R.tick - R.at[c] > 14); R.yaw[c] = uYaw(YA[c]); R.pitch[c] = uPit(PA[c]); place(c); continue; }
-      const i = c - 128; if (i < 0 || i > 99 || o + 6 > end || R.n >= N || !R.on[i]) return 0; const m = b[o + 1]; let dz = b[o + 2] << 24 >> 24, hold = false; if (dz === -128) { hold = true; o++; if (o + 6 > end) return 0; dz = b[o + 2] << 24 >> 24; }
+    let o = 5; while (o < end) { let c = b[o]; if (c >= 104 && c < 128) { o = event(b, o, end); if (o < 0) return 0; continue; } let dif = c > 127; if (c === 100 || c === 228) { if (++o >= end) return 0; c = b[o]; if (c < 100 || c >= ID) return 0; } else if (dif) c -= 128;
+      if (!dif) { if (c >= ID || o + 13 > end || R.n >= N) return 0; X[c] = b[o + 1] | b[o + 2] << 8; Z[c] = b[o + 3] | b[o + 4] << 8; DYq[c] = b[o + 5]; YA[c] = b[o + 6] | b[o + 7] << 8; PA[c] = b[o + 8] | b[o + 9] << 8; pose(c, b[o + 10]); gear(c, b[o + 11]); R.hp[c] = b[o + 12]; o += 13; mark(c, R.on[c] && R.tick - R.at[c] > 14); R.yaw[c] = uYaw(YA[c]); R.pitch[c] = uPit(PA[c]); place(c); continue; }
+      const i = c; if (i >= ID || o + 6 > end || R.n >= N || !R.on[i]) return 0; const m = b[o + 1]; let dz = b[o + 2] << 24 >> 24, hold = false; if (dz === -128) { hold = true; o++; if (o + 6 > end) return 0; dz = b[o + 2] << 24 >> 24; }
       X[i] += (m >> 1) - 64; Z[i] += dz; YA[i] += (b[o + 3] << 24 >> 24) * KA; PA[i] += (b[o + 4] << 24 >> 24) * KP; R.hp[i] = b[o + 5]; o += 6; if (m & 1) { if (o + 3 > end) return 0; DYq[i] = b[o]; pose(i, b[o + 1]); gear(i, b[o + 2]); o += 3; } mark(i, hold); R.yaw[i] = uYaw(YA[i]); R.pitch[i] = uPit(PA[i]); place(i); }
     return 3; }
 

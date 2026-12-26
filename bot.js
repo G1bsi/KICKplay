@@ -14,6 +14,7 @@ import { createYouTubeChat } from './yt-chat.js';
 import { createTwitchChat, normTwitchChannel } from './twitch-chat.js';
 import { createKickApi } from './kick-api.js';
 import { createSevenTv } from './seventv.js';
+import { createTwitchAvatars } from './twitch-avatars.js';
 const MP_ENABLED = process.env.MP !== '0';   // мультиплеєр фіналу Батл Рояля (фіналісти грають самі); MP=0 — вимкнути
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -102,6 +103,7 @@ const TENANTS = parseStreamers().map((c, i) => ({
   stateFile: i === 0 ? STATE_FILE : path.join(STATE_DIR, 'state_' + (c.channel || 'main').replace(/[^\w-]/g, '_') + '.json'),
   players: [], accepting: false, joinCmd: '', game: null, checks: {}, blacklist: [],
   subsOnly: false,   // повзунок «Только подписчики» в панелі
+  plats: new Map(),     // нік учасника → 'kick' | 'twitch' | 'youtube': з якого чату він зареєструвався востаннє — за цим беремо аватарку (той самий нік на різних платформах — різні люди)
   twNames: new Set(),   // ніки з Twitch (малими літерами) — значок платформи, без пошуку акаунта на Kick
   ytPlayers: new Set(),   // хто з УЧАСНИКІВ зареєструвався з YouTube — для двох окремих списків і розіграшів (Kick / YouTube)
   ytNames: new Set(),   // ніки (малими літерами), що писали з YouTube — панель показує значок платформи й не шукає їх на Kick
@@ -229,9 +231,11 @@ const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS ?? 'kosteze231').split(/[,;\s
 // порожнє значення вимикає режим усім (локальне превʼю показує завжди)
 function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
 function saveState(T) {
+  { let extra = T.plats.size - T.players.length - 5000; if (extra > 0) for (const n of T.plats.keys()) { T.plats.delete(n); if (--extra <= 0) break; } }   // памʼятаємо й минулі розіграші (переможці), але не без кінця; нинішні учасники — завжди найновіші
   const state = {
     rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000), ytPlayers: [...T.ytPlayers],
     platform: T.platform || 'kick', twitchChannel: T.twitch || '', ytOn: T.ytOn !== false, twNames: [...T.twNames].slice(-5000),
+    plats: [...T.plats].map(([n, p]) => p[0] + ':' + n),   // «k:нік» / «t:нік» / «y:нік»
     savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist, raffleBlacklistRev: T.blacklistRev || 0,
     wheelConfig: T.wheel || null, wheelTs: T.wheelTs || 0,
     savedAt: new Date().toISOString()
@@ -253,6 +257,7 @@ function loadState(T) {
     T.subsOnly  = state.raffleSubsOnly === true;
     T.ytNames   = new Set(Array.isArray(state.ytNames) ? state.ytNames : []);
     T.twNames   = new Set(Array.isArray(state.twNames) ? state.twNames : []);
+    T.plats     = new Map((Array.isArray(state.plats) ? state.plats : []).map(x => [String(x).slice(2), { k: 'kick', t: 'twitch', y: 'youtube' }[String(x)[0]]]).filter(x => x[0] && x[1]));
     // старий файл без ytPlayers — визначаємо за ніками, що писали з YouTube
     T.ytPlayers = new Set(Array.isArray(state.ytPlayers) ? state.ytPlayers : T.players.filter(n => T.ytNames.has(String(n).toLowerCase())));
     T.platform  = state.platform === 'twitch' ? 'twitch' : 'kick';
@@ -402,18 +407,30 @@ function getCookie(req, name) {
 }
 
 // ── HTTP сервер ─────────────────────────────────────────────
-// ── Аватарки Kick для панелі ─────────────────────────────────
+// ── Аватарки для панелі ─────────────────────────────────────
 // У подіях чату Kick аватарки немає — беремо її з профілю (api/v1/users/<нік>,
 // поле profilepic), кешуємо і віддаємо панелі як редирект на картинку
 // (files.kick.com / s3 — <img> тягне без CORS). Запити — чергою по 3, щоб на
 // розіграші з сотнями учасників не засипати Kick. Kick іноді ріже хмарні IP —
 // тоді кеш тримає «немає» 15 хв, а панель показує кольорову літеру.
-const avatarCache = new Map();        // нік (lower) → { url|null, t }
-const avatarQueue = [];               // ніки, що чекають запиту
-const avatarWaiters = new Map();      // нік (lower) → [resolve]
+// Twitch — лише через офіційний API (twitch-avatars.js; без ключів — літера), YouTube присилає картинку разом із повідомленням.
+// Кеш — окремо на кожну платформу: однаковий нік на Kick і на Twitch — різні люди, чужу картинку показувати не можна.
+const avatarCache = new Map();        // 'платформа:нік' (lower) → { url|null, t, ttl }
+const avatarQueue = [];               // ніки Kick, що чекають запиту
+const avatarWaiters = new Map();      // 'платформа:нік' → [resolve]
 let avatarActive = 0;
+const twAvatars = createTwitchAvatars({
+  clientId: (process.env.TWITCH_CLIENT_ID || '').trim(), clientSecret: (process.env.TWITCH_CLIENT_SECRET || '').trim(),
+  // Twitch не відповів — за хвилину можна питати знову, а поки лишаємо стару картинку, якщо вона була
+  onResult: (login, url, known) => { const key = 'twitch:' + login, old = avatarCache.get(key); if (known) avatarDone(key, url); else avatarDone(key, old ? old.url : null, 60e3); },
+});
+function avatarDone(key, url, ttl) {
+  avatarCache.delete(key); if (avatarCache.size >= 20000) avatarCache.delete(avatarCache.keys().next().value);   // найдавніша
+  avatarCache.set(key, { url, t: Date.now(), ttl: ttl || (url ? 24 * 3600e3 : 15 * 60e3) });
+  (avatarWaiters.get(key) || []).forEach(fn => fn(url)); avatarWaiters.delete(key);
+}
 function avatarFetchOne(name) {
-  const key = name.toLowerCase();
+  const key = 'kick:' + name.toLowerCase();
   avatarActive++;
   const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 6000);
   fetch('https://kick.com/api/v1/users/' + encodeURIComponent(name), { signal: ac.signal, headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0' } })
@@ -422,8 +439,7 @@ function avatarFetchOne(name) {
     .catch(() => null)
     .then(url => {
       clearTimeout(to); avatarActive--;
-      avatarCache.set(key, { url, t: Date.now() });
-      (avatarWaiters.get(key) || []).forEach(fn => fn(url)); avatarWaiters.delete(key);
+      avatarDone(key, url);
       avatarPump();
     });
 }
@@ -432,25 +448,39 @@ function avatarPump() {
 }
 function avatarFresh(key) {
   const c = avatarCache.get(key);
-  if (!c) return false;
-  return Date.now() - c.t < (c.url ? 24 * 3600e3 : 15 * 60e3);
+  return !!c && Date.now() - c.t < c.ttl;
 }
-function avatarWant(name) {
-  const key = String(name || '').toLowerCase();
-  if (!/^[a-z0-9_\-.]{1,40}$/i.test(key) || avatarFresh(key)) return;
-  if (avatarQueue.some(n => n.toLowerCase() === key) || avatarWaiters.has(key)) return;
-  if (avatarCache.size > 5000) avatarCache.clear();
+function avatarWant(plat, name) {
+  const nick = String(name || '').toLowerCase(), key = plat + ':' + nick;
+  if (avatarFresh(key)) return;
+  if (plat === 'twitch') { twAvatars.want(nick); return; }
+  if (plat !== 'kick' || !/^[a-z0-9_\-.]{1,40}$/i.test(nick)) return;
+  if (avatarQueue.some(n => n.toLowerCase() === nick) || avatarWaiters.has(key)) return;
   avatarQueue.push(name); avatarPump();
 }
-function avatarGet(name, ms) {
-  const key = String(name || '').toLowerCase();
-  if (avatarFresh(key)) return Promise.resolve(avatarCache.get(key).url);
-  if (!/^[a-z0-9_\-.]{1,40}$/i.test(key)) return Promise.resolve(null);
+function avatarGet(plat, name, ms) {
+  const nick = String(name || '').toLowerCase(), key = plat + ':' + nick, c = avatarCache.get(key), was = c ? c.url : null;
+  if (avatarFresh(key) || plat === 'youtube') return Promise.resolve(was);   // YouTube перепитати нема де — лише те, що прийшло з чату
+  if (plat === 'twitch' ? !twAvatars.want(nick) : plat !== 'kick' || !/^[a-z0-9_\-.]{1,40}$/i.test(nick)) return Promise.resolve(was);
   return new Promise(res => {
     const list = avatarWaiters.get(key) || []; list.push(res); avatarWaiters.set(key, list);
-    if (!avatarQueue.some(n => n.toLowerCase() === key) && list.length === 1) { avatarQueue.push(name); avatarPump(); }
-    setTimeout(() => res(null), ms);
+    if (plat === 'kick' && !avatarQueue.some(n => n.toLowerCase() === nick) && list.length === 1) { avatarQueue.push(name); avatarPump(); }
+    setTimeout(() => res(was), ms);
   });
+}
+// чия це аватарка. Головне — звідки людина зареєструвалась у цього стрімера; далі — в якому чаті її бачили; null — не знаємо
+function platKnown(T, name) {
+  const l = String(name).toLowerCase();
+  return T.plats.get(name) || (T.ytNames.has(l) ? 'youtube' : T.twNames.has(l) ? 'twitch' : null);
+}
+// GET /api/avatar/<нік>?p=<режим панелі>  або  ?c=<кімната>: стрімер — із сесії, а на сторінці фіналіста (/play, без пароля) — з кімнати.
+// Нік невідомий (доданий рукою, з CSV) — вважаємо, що він із платформи, обраної в панелі (T.platform; p потрібен лише тоді, коли стрімера не впізнали)
+function avatarPlat(req, name) {
+  const q = new URL(req.url, 'http://x').searchParams, c = q.get('c'), p = q.get('p');
+  const T = (c && TENANTS.find(t => t.id === c)) || sessionTenant(getCookie(req, 'session')) || (TENANTS.length === 1 ? TENANTS[0] : null);
+  if (T) return platKnown(T, name) || T.platform || 'kick';
+  const all = new Set(TENANTS.map(t => platKnown(t, name)).filter(Boolean));   // чий це глядач, невідомо: у різних стрімерів той самий нік із різних платформ — краще літера, ніж чуже фото
+  return all.size > 1 ? null : [...all][0] || (p === 'twitch' ? p : 'kick');
 }
 
 // ── Інфо про глядача відносно каналу стрімера (для картки переможця) ──
@@ -553,6 +583,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({
       ok: TENANTS.every(kickOk),
       uptimeSec: Math.round(process.uptime()),
+      twitchAvatars: twAvatars.status(),   // аватарки Twitch: чи задано ключі, скільки запитів вдалося / ні
       random: rngStat,   // чи доходить до random.org (інакше розіграші йдуть на crypto)
       streamers: TENANTS.map(T => ({
         channel: T.channel || null, ok: kickOk(T), socket: T.kick.subscribed, api: kickApi.status(T.channel), state: T.kick.state, chatroom: T.chatroomId, msgs: T.kick.msgs,
@@ -609,11 +640,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // аватарки — публічні (фото з профілю Kick): їх показує й сторінка фіналіста /play без пароля
+  // аватарки — публічні (фото з профілю): їх показує й сторінка фіналіста /play без пароля. 302 на картинку або 404 (панель покаже літеру)
   if (req.url.startsWith('/api/avatar/')) {
-    const name = decodeURIComponent(req.url.slice('/api/avatar/'.length).split('?')[0]);
-    avatarGet(name, 5000).then(url => {
-      if (url) res.writeHead(302, { 'Location': url, 'Cache-Control': 'private, max-age=86400' });
+    const name = decodeURIComponent(req.url.slice('/api/avatar/'.length).split('?')[0]), plat = avatarPlat(req, name);
+    (plat ? avatarGet(plat, name, 5000) : Promise.resolve(null)).then(url => {
+      // редирект памʼятаємо недовго й окремо для кожного входу: той самий нік завтра може зареєструватись з іншої платформи
+      if (url) res.writeHead(302, { 'Location': url, 'Cache-Control': 'private, max-age=600', 'Vary': 'Cookie' });
       else res.writeHead(404, { 'Cache-Control': 'no-store' });
       res.end();
     });
@@ -649,17 +681,6 @@ const server = http.createServer((req, res) => {
   if (req.url === '/api/logout' && req.method === 'POST') {
     sessions.delete(token);
     res.writeHead(200); res.end();
-    return;
-  }
-
-  // аватарка учасника: 302 на картинку Kick або 404 (панель покаже літеру)
-  if (req.url.startsWith('/api/avatar/')) {
-    const name = decodeURIComponent(req.url.slice('/api/avatar/'.length).split('?')[0]);
-    avatarGet(name, 5000).then(url => {
-      if (url) res.writeHead(302, { 'Location': url, 'Cache-Control': 'private, max-age=86400' });
-      else res.writeHead(404, { 'Cache-Control': 'no-store' });
-      res.end();
-    });
     return;
   }
 
@@ -1485,12 +1506,14 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
   const platOk = platform === 'youtube' || platform === (T.platform || 'kick');
   // «Только подписчики» не стосується YouTube: платної підписки Kick там бути не може, тож звідти беруть участь усі (поки YouTube увімкнено)
   const subOk = platform === 'youtube' || !(T.subsOnly && subsAllowed(T)) || isSubscriber(badges);
+  if (platform === 'youtube' && avatar && T.ytPlayers.has(username)) avatarDone('youtube:' + unameL, avatar);   // після перезапуску сервера картинки YouTube забуто — беремо з наступного повідомлення
   if (T.accepting && cmdMatch && platOk && !noJoin && subOk) {
     if (!T.players.includes(username)) {
     T.players.push(username);
     if (platform === 'youtube') T.ytPlayers.add(username);
+    T.plats.delete(username); T.plats.set(username, platform);   // delete — щоб нинішні учасники стояли в кінці (saveState прибирає з початку)
     // аватар: з YouTube приходить готовий (шукати ник на Kick не можна — там може бути інша людина), для Kick — як було
-    if (avatar) avatarCache.set(username.toLowerCase(), { url: avatar, t: Date.now() }); else if (platform === 'kick') avatarWant(username);   // Twitch-ніків на Kick не шукаємо: там може бути інша людина
+    if (avatar) avatarDone(platform + ':' + unameL, avatar); else avatarWant(platform, username);   // кожен нік шукаємо лише на його платформі: на іншій може бути інша людина
     saveState(T);
     // одразу в панель (без чекання її опитування раз на 2 с — учасники з'являлися «пачками»)
     const joinMsg = JSON.stringify({ type: 'join', name: username, count: T.players.length, plat: platform });

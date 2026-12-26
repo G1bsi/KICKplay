@@ -1576,9 +1576,9 @@ function hud() {
   { const me = G.sandbox ? G.fighters[0] : G.me && G.me.alive ? G.me : null; if (me) { const nb = $('sf-tb-nade'); if (nb) nb.classList.toggle('cd', me.pnadeT > G.t); const a = $('sf-ammo'); const w = WP.cur(me), n = WP.left(me, w);
     $('sf-ammo-n').textContent = n; $('sf-ammo-r').textContent = '/ ' + (w ? me.sr : MAG); a.classList.toggle('rl', me.reload > 0); a.classList.toggle('low', n <= (w ? 1 : 6)); BR3.wpnHud($('sf-wp'), me); $('royale-shootout').classList.toggle('sf-two', !!me.sp); } }
 }
-// аватарка з Kick (/api/avatar/нік); поки вантажиться або її нема — буква на кольоровому тлі
+// аватарка (kpAvUrl у app.js); поки вантажиться або її нема — буква на кольоровому тлі
 function avatarHtml(nick) {
-  return '<span class="sf-av-l">' + esc(initials(nick)) + '</span><img alt="" loading="lazy" src="/api/avatar/' + encodeURIComponent(nick) + '" onload="if(this.naturalWidth)this.classList.add(\'ok\')" onerror="this.remove()">';
+  return '<span class="sf-av-l">' + esc(initials(nick)) + '</span><img alt="" loading="lazy" src="' + kpAvUrl(nick) + '" onload="if(this.naturalWidth)this.classList.add(\'ok\')" onerror="this.remove()">';
 }
 function renderRoster() {
   // аватарки будуються один раз на бій (без повторних запитів), далі лише оновлюються HP/кіли/порядок

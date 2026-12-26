@@ -145,7 +145,7 @@
     q('.wa-avatar').style.setProperty('--h', hue(w.name));
     q('.wa-avatar span').textContent = ((String(w.name).match(/[\p{L}\p{N}]/u) || ['?'])[0]).toUpperCase();
     const img = q('.wa-avatar img'); img.onload = () => { if (img.naturalWidth) img.classList.add('ok'); }; img.onerror = () => { img.style.display = 'none'; };
-    img.src = '/api/avatar/' + encodeURIComponent(w.name);
+    img.src = kpAvUrl(w.name);
     if (w.proof && w.proof.url) q('.wa-source').href = w.proof.url;
     const ban = q('.duo-ban'), banned = () => typeof isBlacklisted === 'function' && isBlacklisted(w.name), lbl = () => { ban.textContent = banned() ? 'В блеклисте' : 'В блеклист'; ban.classList.toggle('on', banned()); };
     lbl(); ban.onclick = () => { if (window.blToggle) blToggle(w.name); lbl(); };

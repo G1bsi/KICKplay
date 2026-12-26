@@ -21,7 +21,7 @@
     img.classList.remove('ok'); img.style.display = '';
     img.onload = () => { if (img.naturalWidth) img.classList.add('ok'); };
     img.onerror = () => { img.style.display = 'none'; };
-    img.src = '/api/avatar/' + encodeURIComponent(name);
+    img.src = kpAvUrl(name);
   }
 
   // ── кільце-таймер: плавно, а не стрибками по секунді ──

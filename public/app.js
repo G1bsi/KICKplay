@@ -469,6 +469,9 @@ const platKey = st => 'kp_plat:' + ((st && st.tenant) || ''), twKey = st => 'kp_
 function postPlatform(body) { return fetch('/api/raffle/platform', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => null); }
 // який чат зараз показуємо, і прибирання рядків іншої платформи при перемиканні
 function kpPlatNow() { return document.documentElement.classList.contains('tw') ? 'twitch' : 'kick'; }
+// адреса аватарки. Чия вона (Kick, Twitch чи YouTube) — вирішує сервер за тим, звідки людина зареєструвалась; p — режим панелі:
+// щоб після перемикання KICK / TWITCH браузер не взяв із кешу картинку тезки з іншої платформи
+function kpAvUrl(name) { return '/api/avatar/' + encodeURIComponent(name) + '?p=' + kpPlatNow(); }
 function kpChatPrune() {
   const box = document.getElementById('chat-box'), off = kpPlatNow() === 'twitch' ? 'kick' : 'twitch'; if (!box) return;
   box.querySelectorAll('.chat-msg[data-plat="' + off + '"]').forEach(el => el.remove());

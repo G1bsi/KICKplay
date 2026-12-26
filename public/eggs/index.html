@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<script src="/assets/quiet.js?v=1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Egg Guys</title>
 <!--
@@ -1868,9 +1869,11 @@ const noTags = (k, v) => typeof v === 'string' ? v.replace(/[<>"]/g, '') : v;   
 function netConnect() {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/eggs' + (NET === 'play' ? '?c=' + encodeURIComponent(qs('c')) : '')); ws.binaryType = 'arraybuffer'; N.ws = ws;
   ws.onopen = () => { $('conn').className = ''; tx(NET === 'host' ? { t: 'hello', role: 'host' } : { t: 'hello', role: 'player', token: localStorage.getItem('eggs-token-' + qs('c')) || '' }); };
-  ws.onmessage = e => inQ(() => { if (N.ws !== ws) return; if (typeof e.data === 'string') NET === 'host' ? hostMsg(JSON.parse(e.data)) : playMsg(JSON.parse(e.data, noTags)); else (NET === 'host' ? hostBin : playBin)(new DataView(e.data)); });
-  ws.onclose = e => {
-    if (N.ws !== ws || N.dead) return; const why = { 4001: 'Игра открыта в другой вкладке', 4002: 'Игра открыта в другом окне панели', 4003: 'Нет доступа — войди в панель заново' }[e.code];
+  // проксі сайту губить код закриття, тож причину сервер каже ще й повідомленням {t:'bye',c}
+  ws.onmessage = e => inQ(() => { if (N.ws !== ws) return; if (typeof e.data === 'string' && e.data.startsWith('{"t":"bye"')) { ws.onmessage = ws.onclose = null; try { ws.close(); } catch { /* ок */ } ended(JSON.parse(e.data).c); return; } if (typeof e.data === 'string') NET === 'host' ? hostMsg(JSON.parse(e.data)) : playMsg(JSON.parse(e.data, noTags)); else (NET === 'host' ? hostBin : playBin)(new DataView(e.data)); });
+  ws.onclose = e => ended(e.code);
+  const ended = code => {
+    if (N.ws !== ws || N.dead) return; const why = { 4001: 'Игра открыта в другой вкладке', 4002: 'Игра открыта в другом окне панели', 4003: 'Нет доступа — войди в панель заново' }[code];
     $('conn').textContent = why || 'Соединение…'; $('conn').className = 'on'; if (why) { N.dead = true; return; } setTimeout(netConnect, 1000 + Math.random() * 1000);
   };
 }

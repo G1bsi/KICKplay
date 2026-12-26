@@ -61,9 +61,9 @@ export function stepGun(s, inp, tick, W, Y, doors, out) {
   if (s.act === 2 && edge & 5) end(s);                                                                  // постріл чи біг кидають бинт
   if (s.act === 1 && G.id === 'shotgun' && edge & 1 && q.mag > 0) { end(s); s.trig = 1; }                // дріб досилає по одному: можна перервати пострілом
 
-  /* граната: тримати й відпустити — кидок; короткий дотик — граната в руці з дугою, кидає другий дотик або постріл, приціл ховає. actK + 4 — «дістали дотиком, чекаємо другого», + 8 — другий уже був */
-  if (s.act === 5) { const bit = (s.actK & 3) === 1 ? 1024 : 2048, held = b & bit, fresh = s.actT === s.actN; if (s.actK & 4 && edge & (bit | 1)) s.actK += 4; else if (!held && !fresh && s.actT > HAND.toss && s.actK < 4) s.actK |= 4;
-    if (slot || s.actK & 4 && edge & 2) end(s); else if (s.actT > HAND.toss || s.actT < HAND.toss || !held && !(s.actK & 4)) { s.actT--; if (s.actT === HAND.letGo) { if ((s.actK & 3) === 1) s.gren = 0; else s.smoke = 0; throwLine(s, s.actK & 3, NEW, Y, doors); out.thrown = NEW; } if (s.actT <= 0) end(s); } }
+  /* граната: тримати й відпустити — кидок; короткий дотик — граната в руці з дугою: кидає постріл, а та сама кнопка, приціл, перезарядка чи вибір зброї ховають її назад. actK + 4 — «дістали дотиком, чекаємо», + 8 — уже кидаємо */
+  if (s.act === 5) { const bit = (s.actK & 3) === 1 ? 1024 : 2048, held = b & bit, fresh = s.actT === s.actN, back = s.actK & 4 && edge & (3072 | 66) && !(edge & 1); if (s.actK & 4 && edge & 1) s.actK += 4; else if (!held && !fresh && s.actT > HAND.toss && s.actK < 4) s.actK |= 4;
+    if (slot || back) end(s); else if (s.actT > HAND.toss || s.actT < HAND.toss || !held && !(s.actK & 4)) { s.actT--; if (s.actT === HAND.letGo) { if ((s.actK & 3) === 1) s.gren = 0; else s.smoke = 0; throwLine(s, s.actK & 3, NEW, Y, doors); out.thrown = NEW; } if (s.actT <= 0) end(s); } }
   else if (s.act) { s.actT--;
     if (s.act === 6 && s.actT === s.actN >> 1 && s.slot !== s.actK) { s.slot = s.actK; s.cool = 0; s.burst = 0; s.trig = 0; s.aimT = 0; }
     if (s.actT <= 0) { if (s.act === 1) { const cal = G.cal; if (G.id === 'shotgun') { q.mag++; s.ammo[cal]--; if (q.mag < G.mag && s.ammo[cal] > 0) s.actT = s.actN; else end(s); } else { const n = Math.min(G.mag - q.mag, s.ammo[cal]); q.mag += n; s.ammo[cal] -= n; end(s); } }

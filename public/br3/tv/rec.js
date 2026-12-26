@@ -32,12 +32,12 @@ const STRIDE = (v, s) => s > 1.5 ? 1.15 : s > .5 ? 1.3 + .45 * cl(v / 2.4, 0, 1)
 const box = (bits, o, k, k0, n, w) => { let s = 0; const a = k - w, b = k + w; for (let j = a; j <= b; j++) s += bits[o + (j < k0 ? k0 : j > n ? n : j)] ? (j === a || j === b ? .5 : 1) : 0; return s / (2 * w); };
 
 export function createRec(o) { const W = o.W || o;
-  const R = makeReader(W.hAt, W.doors.length), rec = { id: null, tick: 0, edge: 0, result: null, over: -1, test: false, seed: 0, area: null, n: 0, who: [], dead: [], dieAt: new Float64Array(128), drops: [], shells: [], stages: [], smokeL: [], reader: R, ver: 0 };
+  const R = makeReader(W.hAt, W.doors.length), rec = { id: null, tick: 0, edge: 0, result: null, over: -1, test: false, seed: 0, area: null, n: 0, who: [], dead: [], dieAt: new Float64Array(256), drops: [], shells: [], stages: [], smokeL: [], reader: R, ver: 0 };
   let N = 0, CAP = 0, X, Y, Z, YA, PT, PH, ST, AM, LN, ACT, GUN, GEAR, HP, AIR, BA, BL, BS, A0, A1;                       // [id · CAP + вузол]
-  const k0 = new Int32Array(128), rn = new Int32Array(128), bn = new Int32Array(128), lt = new Int32Array(128), last = new Float64Array(128 * 6), now = new Uint8Array(128 * 8), raw = new Float64Array(128 * RN * 5);
+  const k0 = new Int32Array(256), rn = new Int32Array(256), bn = new Int32Array(256), lt = new Int32Array(256), last = new Float64Array(256 * 6), now = new Uint8Array(256 * 8), raw = new Float64Array(256 * RN * 5);
   // події: рядки по EW чисел за часом; коди HOST із core/wire.js
   let E = new Float64Array(EW * 4096), ne = 0; const ET = i => E[i * EW + EW - 1] / 30;
-  const sh = Array.from({ length: 128 }, () => ({ t: [], y: [], p: [], g: [], u: [], n: [] })), hurt = Array.from({ length: 128 }, () => []), full = Array.from({ length: 128 }, () => []), kl = Array.from({ length: 128 }, () => []), sb = Array.from({ length: 128 }, () => ({ t: [], n: [] }));      // sb — удари кулаком
+  const sh = Array.from({ length: 256 }, () => ({ t: [], y: [], p: [], g: [], u: [], n: [] })), hurt = Array.from({ length: 256 }, () => []), full = Array.from({ length: 256 }, () => []), kl = Array.from({ length: 256 }, () => []), sb = Array.from({ length: 256 }, () => ({ t: [], n: [] }));      // sb — удари кулаком
 
   function begin(m) {
     rec.id = m.id; rec.test = !!m.test; rec.seed = m.shotSeed || 0; rec.area = m.area ? { x: m.area[0], y: m.area[1], w: m.area[2], h: m.area[3] } : null; rec.result = null; rec.over = -1; rec.tick = 0; rec.edge = 0; rec.ver++; R.reset(); ne = 0;

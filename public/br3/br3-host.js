@@ -12,6 +12,8 @@
   const addTile = () => { if (typeof GAME_MODES === 'undefined' || GAME_MODES.find(m => m.id === 'br3')) return false; const old = GAME_MODES.findIndex(m => m.id === 'royale'); GAME_MODES.splice(old < 0 ? GAME_MODES.length : old, old < 0 ? 0 : 1, { id: 'br3', icon: '🎯', label: 'Батл Рояль' }); return true; };
   if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) addTile();
   window.kpBr3Allow = () => { if (addTile() && window.kpBuildModeTiles) window.kpBuildModeTiles(); };
+  // «Побегать по карте» бачить лише власник: канал g1bsi (і локальна копія сайту)
+  const owner = () => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || typeof state === 'object' && !!state && String(state.channel || '').toLowerCase() === 'g1bsi';
   const $ = id => document.getElementById(id), KEY = 'br3_cfg', MEM = 'br3_live'; let set = {};
   try { set = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* без сховища */ }
   const keep = o => { if (!o || typeof o !== 'object') return; set = { ...set, ...o }; try { localStorage.setItem(KEY, JSON.stringify(set)); } catch (e) { /* без сховища */ } };
@@ -52,7 +54,7 @@
   window.addEventListener('message', e => {
     const me = cur, d = e.data; if (e.origin !== location.origin || !me || e.source !== me.fr.contentWindow || !d) return;
     switch (d.br3) {
-      case 'ready': me.ready = true; clearTimeout(me.wd); me.fr.contentWindow.focus(); post(me, { br3: 'init', set: { ...set }, only: me.side || null, main: KPDuo.plat('main') }); break;
+      case 'ready': me.ready = true; clearTimeout(me.wd); me.fr.contentWindow.focus(); post(me, { br3: 'init', set: { ...set }, only: me.side || null, main: KPDuo.plat('main'), run: owner() }); break;
       case 'set': keep(d.set); break;
       case 'live': if (phase !== 'done' || !d.on) phase = d.on ? 'racing' : 'idle'; break;                              // поки пишуть клітинки, панель живе як завжди
       case 'winner': win(me, d); break;

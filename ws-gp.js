@@ -36,7 +36,8 @@
      finish{a,pos} flag{a} winner{a} (перша ЖИВА людина) off{a} spin{a} hit{a,q}
      contact{a,b,q} (зіткнення: a — хто наздоганяв, q — швидкість зближення, м/с) crash{a,by?} (розбита, by — хто вибив) out{a,by?,why:'crash'|'idle',k} (k — скільки лишилось)
    Зіткнення рахує лише сервер (createCrash у drive.js): удар одразу змінює машину тут, сторінка дізнається про нього з [4] і плавно доганяє.
-   Хто вибув — позаду всіх, хто їде. Вибули всі люди — заїзд закінчується, перемагає той із них, хто проїхав найдалі.
+   З 26.12.2026 ніхто не вибуває (crash і out лишились у форматі, але не стаються). Усі люди стоять STUCK с — заїзд закінчується, перемагає той із них, хто проїхав найдалі.
+   Після прапора чекаємо GRACE с, а поки хтось із людей ще їде — до GRACE_MAX.
    ══════════════════════════════════════════════════════════════ */
 import { WebSocketServer } from 'ws';
 import crypto from 'crypto';
@@ -50,7 +51,7 @@ const LOST_MS = 3000;                 // мовчить стільки — ве�
 const LOOP_MS = 20, STALL_MS = 120;   // крок циклу; процес стояв довше — спершу хай прочитаються сокети, що накопичились
 const FREEZE = 900;                   // тактів: сервер завмер на 15 с — таку гонку вже не наздогнати
 const NEAR = 7, CAR = 19, FR = 19, FRN = 128, HIST = 240;   // сусідів щознімка; байтів на машину; кадрів у кільці машини; кадрів для ведучого, що перезайшов
-const GRACE = 30, COOL = 20, LAP_MAX = 180, ALL_OUT = 6, BLAME = 6;                 // с: після прапора · ще показуємо після підсумку · найдовше коло
+const GRACE = 30, GRACE_MAX = 90, STUCK = 20, COOL = 20, LAP_MAX = 180, ALL_OUT = 6, BLAME = 6;                 // с: після прапора · ще показуємо після підсумку · найдовше коло
 const PRACTICE_MAX = 10 * 60 * HZ;    // забута практика не має ганяти трафік вічно
 const AUTO_PACE = 0.85, COOL_PACE = 0.6;
 const XS_MAX = [40, 40, 20], XS_LEAK = [0.12, 0.35, 0.3];    // «зайва» допомога від сусідів (понад те, що бачить сервер): запас і стік за такт (буксир, поштовх, притримування), у частках повної шкали
@@ -114,7 +115,7 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
   const allowed = (r, plat) => !r.only || (r.only === 'yt') === (plat === 'youtube');
   function bind(r, ws, nick, plat, token) {
     const k = key(nick); let p = r.players.get(k);
-    if (p && p.ws && p.ws !== ws) { const old = p.ws; p.ws = null; old._p = null; try { old.close(4001, 'rebound'); } catch { /* ок */ } }
+    if (p && p.ws && p.ws !== ws) { const old = p.ws; p.ws = null; old._p = null; try { send(old, { t: 'bye', c: 4001 }); old.close(4001, 'rebound'); } catch { /* ок */ } }
     if (!p) r.players.set(k, p = { id: r.nextId++, key: k, nick: String(nick).slice(0, 40), plat, ws: null, seat: null, load: 0, stAt: 0 });
     p.ws = ws; p.load = 0; p.plat = plat; ws._p = p; dropCode(r, ws);
     if (!p.seat) { const q = r.seats.find(x => !x.bot && x.key === k); if (q) { p.seat = q; q.p = p; } }
@@ -316,8 +317,9 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
 
   // ── один такт однієї машини ──
   function look(s, k) { for (const c of s.cars) if (c.live) { const a = c.car, o = c.o; o.S = a.S + a.v * (k - a.tick) / HZ; o.d = a.d; o.v = a.v; o.fin = a.fin; o.bot = c.q.bot || !(c.own || c.drove); } }   // де всі будуть на такт k; порожнє місце під автопілотом для ботів — теж бот
+  const rides = (c, t) => t - c.goT < STUCK && t - c.gas < STUCK;
   function tick(s, c, u) {
-    const a = c.car, k = a.tick, S0 = a.S, cr = a.cross; W.D.step(a, u); if (a.tick !== k + 1) a.tick = k + 1; c.us = u.steer; c.fl |= a.flg; s.cr.put(c.i, a);
+    const a = c.car, k = a.tick, S0 = a.S, cr = a.cross; W.D.step(a, u); if (a.tick !== k + 1) a.tick = k + 1; c.us = u.steer; if (u.thr > 0) c.gas = k / HZ; c.fl |= a.flg; s.cr.put(c.i, a);
     if (a.dead > 0 !== c.dd) { c.dd = a.dead > 0; if (c.dd && s.race) later(s, { t: k / HZ, type: 'crash', a: c.i, by: blame(c, k), c }); } if (a.out > 0 && !c.gone) { c.gone = true; later(s, { t: k / HZ, type: 'out', a: c.i, by: c.dd ? blame(c, k) : undefined, why: c.dd ? 'crash' : 'idle', c }); relist(s); }
     if (S0 < 0 && a.S >= 0 && !c.l0) c.l0 = k + S0 / (S0 - a.S);     // перший перетин лінії: звідси міряємо перше коло практики
     if (a.cross !== cr) { const m = Math.floor(a.top / W.L), x = { t: a.cross / HZ, i: c.i, m, time: (s.race || m > 1 || !c.l0 ? a.lapT : a.cross - c.l0) / HZ, ok: c.q.bot || c.autoN < a.lapT * 0.1 }; c.autoN = 0; let j = s.cross.length; while (j && s.cross[j - 1].t > x.t) j--; s.cross.splice(j, 0, x); }
@@ -434,8 +436,11 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
     }
     if (!s.race) return;
     for (const c of C) while (c.fS[q] >= c.mk * 25 && c.mk < s.PM) { s.pt[c.i * s.PM + c.mk] = t - (c.fS[q] - c.mk * 25) / Math.max(5, c.fV[q]); c.mk++; }   // коли хто проїхав кожні 25 м — звідси відставання
+    // хто з людей ще їде: за STUCK секунд просунувся хоч на 50 м і хоч раз натиснув газ (без газу машина ще довго котиться)
+    let going = false; for (const c of C) { if (!(c.goS > c.fS[q] - 50) || c.goT === undefined) { if (c.goT === undefined) c.gas = Math.max(c.gas || 0, t); c.goS = c.fS[q]; c.goT = t; } if (!c.place && !c.outAt && c.own && alive(c) && rides(c, t)) going = true; }
+    const hum = C.filter(c => !c.place && !c.outAt && alive(c)); s.noHum = s.win >= 0 || !hum.length || hum.some(c => rides(c, t)) ? 0 : s.noHum || t;   // усі люди стоять — не чекаємо
     overtakes(s, q, t);
-    if (!s.over && (s.done + s.outs >= n || (s.noHum && t >= s.noHum + ALL_OUT) || (s.flag && t >= s.flag + GRACE) || t >= s.cap)) result(r, s, f);
+    if (!s.over && (s.done + s.outs >= n || (s.noHum && t >= s.noHum + ALL_OUT) || (s.flag && t >= s.flag + (going ? GRACE_MAX : GRACE)) || t >= s.cap)) result(r, s, f);
   }
   function result(r, s, f) {
     s.over = true; for (const i of s.od) if (!s.cars[i].place) s.order.push(i);
@@ -521,9 +526,9 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
       if (!m || typeof m.t !== 'string') return;
       if (m.t === 'hello' && !r) {
         if (m.role === 'host') {
-          const id = hostRoom(req); if (!id) { try { ws.close(4003, 'unauthorized'); } catch { /* ок */ } return; }
+          const id = hostRoom(req); if (!id) { try { send(ws, { t: 'bye', c: 4003 }); ws.close(4003, 'unauthorized'); } catch { /* ок */ } return; }
           const q = room(id); ws._role = 'host'; ws._room = q;
-          if (q.host && q.host !== ws) { const old = q.host; q.host = null; try { old.close(4002, 'taken'); } catch { /* ок */ } }   // ведучий один: остання відкрита сторінка
+          if (q.host && q.host !== ws) { const old = q.host; q.host = null; try { send(old, { t: 'bye', c: 4002 }); old.close(4002, 'taken'); } catch { /* ок */ } }   // ведучий один: остання відкрита сторінка
           q.host = ws; q.hostGoneAt = 0; safe(q, () => hosted(q, ws)); return;
         }
         const q = room(playerRoom(req)); ws._role = 'player'; ws._room = q; q.socks.add(ws);

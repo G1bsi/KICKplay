@@ -22,8 +22,8 @@
    Характер керування (числа TSH … LATV) — з гри про боліди «apex-formula-2026» (Apache-2.0, https://github.com/ahacker-1/apex-formula-2026, js/vehicleDynamics.js):
    шина тримає й за межею, ніс слухається керма — момент веде обертання до дуги, яку просить кермо, але не більше, ніж дозволяє зчеплення, а боковий знос гасне.
    Після удару це на мить вимикається, тож розвернути машину можна.
-   Аварії: dF — переднє крило (менше зчеплення спереду), dS — підвіска (тягне вбік, менше тяги); dS = 1 — машина мертва (dead), котиться й зупиняється.
-   Гонка: хто стоїть (мертвий — 2,5 с, живий — 9 с), той вибув (out). У практиці машину за мить лагодять.
+   Удари машину не псують (рішення власника 26.12.2026): dF і dS — лише слід щойно пропущеного удару для іскор і уламків у fx.js, він тане за мить; на їзду впливає тільки stun — коротка втрата зчеплення.
+   Гонка: ніхто не вибуває, стояти можна скільки завгодно.
    Акумулятор (ers 0…1): кнопка дає +15 % тяги, заряджається на гальмуванні.
    Осі й знаки — як у track.js: d, steer, r, k, beta > 0 — ліворуч; beta — кут носа відносно напрямку руху.
    ══════════════════════════════════════════════════════════════ */
@@ -43,7 +43,7 @@ const CASTER = 0.7, DMAX = 0.36, DSL = 0.062, TOW = 0.17, PUSH = 24, HOLD = 30, 
 const GTOP = [0, 26, 36, 46, 56, 65.5, 75, 85.5, 101];
 export const F_SPIN = 1, F_LOCK = 2, F_DIRT = 4, F_OFF = 8, F_TOW = 16, F_FIN = 32, F_SLIDE = 64, F_WALL = 128;
 export const EASY = 20 * 60;                                                    // перші 20 с після старту всі їдуть купою — удари ламають удвічі слабше
-export const OUT_DEAD = 150, OUT_IDLE = 540;                                          // тактів стояти до вибування: розбита машина · ціла
+const DS_MAX = 0.5;                                                                  // підвіска ламається щонайбільше наполовину: розбити машину зовсім не можна, доїжджають усі (рішення власника 26.12.2026)
 const ERS_P = 0.15, ERS_USE = 1 / (60 * 7), ERS_GET = 1 / (60 * 9), BL = 2.72, BW = 0.98;     // надбавка тяги, витрата й заряд за такт; пів довжини й пів ширини машини
 
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -93,7 +93,7 @@ export function createCrash(D, n) {
   const M = 128, P = new Float64Array(n * M * 6), K = new Int32Array(n * M).fill(-1), G = new Uint8Array(n * M), pk = new Int32Array(n * n).fill(-1), A = {}, B = {};
   const get = (i, k, o) => { const h = i * M + (k & (M - 1)); if (K[h] !== k || G[h]) return false; const q = h * 6; o.x = P[q]; o.z = P[q + 1]; o.yaw = P[q + 2]; o.vx = P[q + 3]; o.vz = P[q + 4]; o.r = P[q + 5]; return true; };
   return {
-    put(i, c) { const h = i * M + (c.tick & (M - 1)), q = h * 6; K[h] = c.tick; G[h] = c.lock > 0 || c.out > 0 || c.tick <= c.go || (!c.laps && c.idle > 120) || c.fin > 0 ? 1 : 0; P[q] = c.x; P[q + 1] = c.z; P[q + 2] = c.yaw; P[q + 3] = c.vx; P[q + 4] = c.vz; P[q + 5] = c.r; },
+    put(i, c) { const h = i * M + (c.tick & (M - 1)), q = h * 6; K[h] = c.tick; G[h] = c.lock > 0 || c.out > 0 || c.tick <= c.go || c.idle > 120 || c.fin > 0 ? 1 : 0; P[q] = c.x; P[q + 1] = c.z; P[q + 2] = c.yaw; P[q + 3] = c.vx; P[q + 4] = c.vz; P[q + 5] = c.r; },
     // C — [{ i, car, live, ai }]; ai — бот (боти один одного бережуть); onHit(a, b, vn, такт)
     run(C, onHit) {
       for (let a = 0; a < n; a++) { const p = C[a]; if (!p.live || p.car.out > 0) continue; for (let b = a + 1; b < n; b++) {
@@ -137,7 +137,7 @@ export function createDrive(T, o9 = {}) {   // o9.plain — рівний асф�
   // ── пошкодження: f — крило, s — підвіска (додати), side — куди потім тягне ──
   const a9 = x => x < 0 ? -x : x;
   function harm(c, f, s, side) {
-    if (c.fin > 0 || c.dead > 0) return; if (f > 0) c.dF = c.dF + f > 1 ? 1 : c.dF + f; if (s > 0) { c.dS = c.dS + s > 1 ? 1 : c.dS + s; c.pull = side; if (c.dS >= 1) c.dead = c.tick; }
+    if (c.fin > 0 || c.dead > 0) return; if (f > 0) c.dF = c.dF + f > 1 ? 1 : c.dF + f; if (s > 0) { c.dS = c.dS + s > DS_MAX ? DS_MAX : c.dS + s; c.pull = side; }
   }
   // ── зіткнення: a, b — { x, z, yaw, vx, vz, r } на ОДНУ мить. Прямокутники 5,44 × 1,96, теорема про розділювальну вісь; маси рівні ──
   const HR = { vn: 0, nx: 0, nz: 0, pen: 0, a: { vx: 0, vz: 0, r: 0, x: 0, z: 0, l: 0, w: 0 }, b: { vx: 0, vz: 0, r: 0, x: 0, z: 0, l: 0, w: 0 } }, CX = new Float64Array(4), CZ = new Float64Array(4);
@@ -172,7 +172,7 @@ export function createDrive(T, o9 = {}) {   // o9.plain — рівний асф�
     // педалі й кермо мають хід: миттєвих стрибків немає
     c.thr += clamp((frz ? 0 : tT) - c.thr, -0.28, 0.2); c.brk += clamp((frz ? 0 : tB) - c.brk, -0.3, 0.24); c.tow += (tw - c.tow) * 0.12;
     let x = c.x, z = c.z, vx = c.vx, vz = c.vz, yaw = c.yaw, r = c.r, i = c.i; sc(yaw); let sy = SN, cy = CS, u = vx * sy + vz * cy, w = vx * cy - vz * sy;
-    const v0 = Math.sqrt(vx * vx + vz * vz), G0 = aLat(u), dm = Math.min(DMAX, WB * G0 / Math.max(u * u, 40) + DSL); { const cb = u > 8 && c.beta * r > 0 ? clamp(c.beta, -0.5, 0.5) * CASTER * sm(0.02, 0.09, c.beta < 0 ? -c.beta : c.beta) : 0, e = (frz ? 0 : tS) * dm - cb - c.steer; c.steer += clamp(e * 0.42, -dm * 0.17, dm * 0.17); } const dl = c.steer + c.pull * c.dS * 0.018, sd = dl * (1 - dl * dl / 6), cd = 1 - dl * dl * 0.5;
+    const v0 = Math.sqrt(vx * vx + vz * vz), G0 = aLat(u), dm = Math.min(DMAX, WB * G0 / Math.max(u * u, 40) + DSL); { const cb = u > 8 && c.beta * r > 0 ? clamp(c.beta, -0.5, 0.5) * CASTER * sm(0.02, 0.09, c.beta < 0 ? -c.beta : c.beta) : 0, e = (frz ? 0 : tS) * dm - cb - c.steer; c.steer += clamp(e * 0.42, -dm * 0.17, dm * 0.17); } const dl = c.steer, sd = dl * (1 - dl * dl / 6), cd = 1 - dl * dl * 0.5;
 
     // покриття під кожним колесом
     const pt = psi[i] + kap[i] * (c.s - i * ds); sc(yaw - pt); const sr = SN, cr = CS, d0 = c.d, ad = d0 < 0 ? -d0 : d0; let m0 = 1, m1 = 1, m2 = 1, m3 = 1, dg = 0, dy = 0, off = 0, mf = 1, mr = 1;   // колеса: 0 — переднє ліве, 1 — переднє праве, 2 — заднє ліве, 3 — заднє праве
@@ -185,10 +185,10 @@ export function createDrive(T, o9 = {}) {   // o9.plain — рівний асф�
     }
     if (c.dirt > 0) { const g = 1 - 0.07 * c.dirt; if (!off) { mf *= g; mr *= g; } c.dirt = c.dirt > 0.011 ? c.dirt - 0.011 : 0; if (c.dirt > 0.05) fl |= F_DIRT; }
 
-    // пошкодження й перші миті після удару
-    if (c.dF > 0) mf *= 1 - 0.2 * c.dF; if (c.dS > 0) { mf *= 1 - 0.1 * c.dS; mr *= 1 - 0.12 * c.dS; } let sb = 0.3 + 0.7 * stab; if (c.stun > 0) { const g = c.stun > 30 ? 1 : c.stun / 30; mf *= 1 - 0.22 * g; mr *= 1 - 0.34 * g; sb *= 1 - g; c.stun -= 1; } sb *= 14 * IZ / 1.62;
+    // слід удару тане за мить, їзді не шкодить; перші миті після удару машина слизька
+    if (c.dF > 0) c.dF = c.dF > 0.02 ? c.dF - 0.02 : 0; if (c.dS > 0) c.dS = c.dS > 0.02 ? c.dS - 0.02 : 0; let sb = 0.3 + 0.7 * stab; if (c.stun > 0) { const g = c.stun > 30 ? 1 : c.stun / 30; mf *= 1 - 0.22 * g; mr *= 1 - 0.34 * g; sb *= 1 - g; c.stun -= 1; } sb *= 14 * IZ / 1.62;
     // акумулятор
-    const er = (q.ers | 0) & 1 && c.ers > 0 && c.thr > 0.5 && u > 8 && !frz; if (er) c.ers = c.ers > ERS_USE ? c.ers - ERS_USE : 0; else if (c.ers < 1) { c.ers += c.brk > 0.1 && u > 15 ? c.brk * ERS_GET : ERS_GET * 0.12; if (c.ers > 1) c.ers = 1; } const PE = PW * (er ? 1 + ERS_P : 1) * (1 - 0.3 * c.dS);
+    const er = (q.ers | 0) & 1 && c.ers > 0 && c.thr > 0.5 && u > 8 && !frz; if (er) c.ers = c.ers > ERS_USE ? c.ers - ERS_USE : 0; else if (c.ers < 1) { c.ers += c.brk > 0.1 && u > 15 ? c.brk * ERS_GET : ERS_GET * 0.12; if (c.ers > 1) c.ers = 1; } const PE = PW * (er ? 1 + ERS_P : 1);
     // вага на колесах: стоячи, від притиску й та, що перейшла (з запізненням підвіски); звідси — межа зчеплення кожного
     const u2 = u * u, N9 = G9 + CL * u2, NF = 0.5 * (G9 * SFR + CL * AF * u2 - KX * c.ax), NR = 0.5 * N9 - NF, tf = c.ay * KY * 2 * RBAL, tr = c.ay * KY * 2 * (1 - RBAL);
     const n0 = NF - tf > 0.05 ? NF - tf : 0.05, n1 = NF + tf > 0.05 ? NF + tf : 0.05, n2 = NR - tr > 0.05 ? NR - tr : 0.05, n3 = NR + tr > 0.05 ? NR + tr : 0.05;
@@ -253,10 +253,10 @@ export function createDrive(T, o9 = {}) {   // o9.plain — рівний асф�
     if (c.fin > 0) fl |= F_FIN;
     // застряг або їде назад — через 2,5 с допомога сама попросить повернути на дорогу
     { const pt2 = psi[c.i]; sc(c.yaw - pt2); if ((va < 2.6 && !frz) || (CS < -0.1 && va < 12) || c.S < c.top - 25) c.bad++; else c.bad = c.bad > 4 ? c.bad - 4 : 0; }
-    // не їде — вибуває; у практиці (laps = 0) — нова машина на тому самому місці
+    // ніхто не вибуває: хто довго стоїть — лишається на трасі прозорим для інших (див. G у сліді вище) і може поїхати далі
     if (tick > c.go + 120 && !(c.fin > 0) && !frz) {
       if (va < 1.6 || (va < 9 && c.thr < 0.1)) c.idle += 1; else c.idle = c.idle > 3 ? c.idle - 3 : 0;
-      if (c.laps > 0) { if (c.idle > (dead ? OUT_DEAD : OUT_IDLE) || (dead && tick - c.dead > 600)) c.out = tick; } else if (dead && c.idle > 60) { put(c, c.S - 3, clamp(c.d, -4, 4), RESET_V); c.lock = 130; c.dF = c.dS = c.pull = c.dead = c.stun = c.idle = 0; }
+      if (dead && c.idle > 60) { put(c, c.S - 3, clamp(c.d, -4, 4), RESET_V); c.lock = 130; c.dF = c.dS = c.pull = c.dead = c.stun = c.idle = 0; }
     }
     c.flg = fl;
     if (!(c.x * 0 === 0 && c.z * 0 === 0 && c.vx * 0 === 0 && c.vz * 0 === 0 && c.yaw * 0 === 0 && c.r * 0 === 0 && c.S * 0 === 0) || va > 140 || c.r > 14 || c.r < -14) { const S = c.top * 0 === 0 ? c.top - 3 : 0; for (const k of FLD) if (!(c[k] * 0 === 0)) c[k] = 0; put(c, S, 0, RESET_V); c.lock = 130; }   // зламане число не вб'є гонку

@@ -8,7 +8,7 @@
    R.push(t, подія) і R.events(t, cb)                події чекають свого моменту: постріл видно тоді, коли видно стрільця
    Нічого не створює під час гри: кільця й черга мають сталий розмір. */
 import { GUNS, HEAL, MOVE, FIST } from '../core/rules.js'; import { HAND } from '../core/guns.js'; import { stepPhase } from './bodycam.js';
-const { floor, min, max, abs, sin, cos, exp, sqrt, PI } = Math, TAU = PI * 2, wrap = a => a - TAU * floor((a + PI) / TAU), KR = 12, F = 14, NP = 100;
+const { floor, min, max, abs, sin, cos, exp, sqrt, PI } = Math, TAU = PI * 2, wrap = a => a - TAU * floor((a + PI) / TAU), KR = 12, F = 14, NP = 256;
 const ACT_T = [1, 0, 0, MOVE.vault / 30, MOVE.window / 30, (HAND.pull + HAND.toss) / 30, 14 / 30, HAND.pick / 30], COCK = HAND.pull / (HAND.pull + HAND.toss), OUT = 1 - HAND.letGo / (HAND.pull + HAND.toss);     // скільки триває дія, с (перезарядка, лікування, зміна зброї — нижче); частки кидка: рука відведена й чекає · граната вилітає
 export const BODY_LIFE = 3;                                                                 // тіло зникає через 3 с, лишається сумка
 export function createRemote({ ahead = .15 } = {}) {

@@ -12,6 +12,7 @@
    Двійкові повідомлення (little-endian):
      суддя → реле  [1][u32 такт][u8 n] n×REC [u8 wl][світ] [u8 k] k×([u16 id][OWN]);  [3]… — події плиток, усім без змін
      реле → гравець [1][u32 такт][u8 n] n×REC [u8 wl][світ] [u8 0|1][OWN]
+     гравець → реле, реле → суддя [4][u32 такт] — «знімок дійшов» (за цим видно забитий канал)
      гравець → реле [2]… (натискання);  реле → суддя [2] ([u16 id][u8 довжина][дані])…
    ══════════════════════════════════════════════════════════════ */
 import { WebSocketServer } from 'ws';
@@ -24,6 +25,12 @@ const CODE_TTL_MS = 20 * 60 * 1000;
 const HOST_GRACE_MS = 15000;         // сторінку судді перезавантажили — стільки чекаємо, перш ніж закрити гру
 const MAX_PLAYERS = 400;             // грають до 100, решта дивиться й голосує
 
+// скільки знімків у дорозі: сторінка підтверджує кожен третій [4][u32 такт]. Найстаріший не дійшов на 240 мс довше, ніж звичайно, — канал забитий, нові не шлемо
+// (bufferedAmount цього не бачить: перші сотні КБ ховаються в буферах системи й проксі, а це вже секунди відставання)
+const sent = (ws, u, now) => { const q = ws._q || (ws._q = []); ws._at = now; q.push(u, now); if (q.length > 400) q.splice(0, 2); };
+const acked = (ws, u, now) => { const q = ws._q; if (!q) return; for (let i = 0; i < q.length; i += 2) if (q[i] === u) { const d = now - q[i + 1]; ws._rt = !(ws._rt <= d) ? d : ws._rt + (d - ws._rt) * .02; q.splice(0, i + 2); return; } };
+const busy = (ws, now) => ws.bufferedAmount > 48 * 1024 || ws._rt >= 0 && ws._q.length > 0 && now - ws._q[1] > Math.min(ws._rt, 400) + 240 && now - ws._at < 1000;
+
 // ключ у посиланні /play?k=…: кожна гра має свій, тож за старим посиланням зайти наперед і зайняти місце не можна
 const ABC = 'abcdefghjkmnpqrstuvwxyz23456789', newKey = () => Array.from({ length: 5 }, () => ABC[crypto.randomInt(ABC.length)]).join(''), isKey = k => typeof k === 'string' && /^[a-z0-9]{5}$/.test(k);
 
@@ -32,7 +39,7 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
   const rooms = new Map();
   const room = id => {
     id = String(id || 'main').toLowerCase(); let r = rooms.get(id);
-    if (!r) rooms.set(id, r = { id, open: false, only: null, key: '', over: false, host: null, hostGoneAt: 0, players: new Map(), tokens: new Map(), codes: new Map(), plats: new Map(), ver: 1, nextId: 1, vote: 0, voted: new Set(), snap: 0, inbox: [], out: 0 });
+    if (!r) rooms.set(id, r = { id, open: false, only: null, key: '', over: false, host: null, hostGoneAt: 0, players: new Map(), tokens: new Map(), codes: new Map(), plats: new Map(), ver: 1, nextId: 1, vote: 0, voted: new Map(), snap: 0, inbox: [], out: 0 });
     return r;
   };
   server.on('upgrade', (req, socket, head) => {
@@ -42,6 +49,8 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
 
   const raw = (ws, d) => { if (ws && ws.readyState === 1) { try { ws.send(d); } catch { /* сокет помер */ } } };
   const send = (ws, o) => raw(ws, JSON.stringify(o));
+  // проксі сайту (Render, Cloudflare) не передає браузеру код закриття: сторінка бачить 1005, думає «пропав звʼязок», зʼєднується знову й виганяє сусідню вкладку. Тому причину спершу кажемо повідомленням
+  const bye = (ws, c, why) => { send(ws, { t: 'bye', c }); try { ws.close(c, why); } catch { /* ок */ } };
   const key = n => String(n || '').trim().toLowerCase();
   const online = p => !!(p.ws && p.ws.readyState === 1);
   const toPlayers = (r, s) => { for (const p of r.players.values()) raw(p.ws, s); };
@@ -57,7 +66,7 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
   const dropCode = (r, ws) => { if (ws._code) { r.codes.delete(ws._code); ws._code = null; } };
   function bind(r, ws, nick, token) {
     const k = key(nick); let p = r.players.get(k);
-    if (p && p.ws && p.ws !== ws) { const old = p.ws; p.ws = null; old._p = null; try { old.close(4001, 'rebound'); } catch { /* ок */ } }
+    if (p && p.ws && p.ws !== ws) { const old = p.ws; p.ws = null; old._p = null; bye(old, 4001, 'rebound'); }
     if (!p) r.players.set(k, p = { id: r.nextId++, nick: String(nick), ws: null, view: 255 });
     p.ws = ws; p.view = 255; ws._p = p; dropCode(r, ws);
     send(ws, { t: 'bound', id: p.id, nick: p.nick, token });
@@ -87,12 +96,12 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
     if (!on) { r.players.clear(); r.inbox.length = 0; }
   }
 
-  // чат: «!1234» — вхід у гру; поки йде голосування — ще й «1», «2» чи «3» (один голос від ніка)
+  // чат: «!1234» — вхід у гру. У новій грі голосують лише на своїй сторінці (клік по картинці); у старій — ще й «1», «2» чи «3» у чат
   function chatCode(roomId, nick, content, platform) {
     const r = rooms.get(String(roomId || 'main').toLowerCase());
     if (!r || !r.open || !nick) return false;
     const tx = String(content || '').trim();
-    if (r.vote && /^[1-9]$/.test(tx) && +tx <= r.vote) { vote(r, nick, +tx - 1); return false; }
+    if (r.ver !== 2 && r.vote && /^[1-9]$/.test(tx) && +tx <= r.vote) { vote(r, nick, +tx - 1); return false; }
     const m = r.codes.size && tx.match(/!\s?(\d{4})(?!\d)/), c = m && r.codes.get(m[1]); if (!c) return false;
     if (!c.ws || c.ws.readyState !== 1) { r.codes.delete(m[1]); return false; }
     if (isBanned && isBanned(r.id, nick)) { send(c.ws, { t: 'denied', nick: String(nick) }); return false; }
@@ -102,7 +111,8 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
     const token = crypto.randomBytes(16).toString('hex'); r.tokens.set(token, String(nick));
     c.ws._token = token; bind(r, c.ws, nick, token); return true;
   }
-  function vote(r, nick, c) { const k = key(nick); if (r.voted.has(k) || r.voted.size > 20000) return; r.voted.add(k); send(r.host, { t: 'v', c }); }
+  // один голос від ніка; поки час іде, у новій грі його можна змінити: p — за що був попередній
+  function vote(r, nick, c) { const k = key(nick), p = r.voted.get(k); if (p === c || p !== undefined && r.ver !== 2 || r.voted.size > 20000) return; r.voted.set(k, c); send(r.host, p === undefined ? { t: 'v', c } : { t: 'v', c, p }); }
 
   function onHost(r, m) {
     switch (m.t) {
@@ -115,7 +125,7 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
       case 'over': r.over = true; return;          // переможець уже є: навіть якщо сторінку стрімера перезавантажать, далі буде нова гра з новим посиланням
       case 'close': openRoom(r, false); return;
       case 'all': if (m.m) toPlayers(r, JSON.stringify(m.m)); return;
-      case 'to': for (const p of r.players.values()) if (p.id === m.id) { send(p.ws, m.m); return; } return;
+      case 'to': for (const p of r.players.values()) if (p.id === m.id) { const v = m.m && m.m.t === 'vote' ? r.voted.get(key(p.nick)) : undefined; send(p.ws, v === undefined ? m.m : { ...m.m, my: v }); return; } return;
       case 'vote': r.vote = Math.max(0, Math.min(9, m.n | 0)); r.voted.clear(); return;
       default:
     }
@@ -129,16 +139,18 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
     const wl = b[wo], po = wo + 1 + wl; if (b.length < po + 1) return;
     const own = new Map(), k = b[po]; if (b.length < po + 1 + k * (2 + OWN)) return;
     for (let i = 0; i < k; i++) { const o = po + 1 + i * (2 + OWN); own.set(b.readUInt16LE(o), o + 2); }
-    const s = r.snap++, xs = new Int16Array(n), zs = new Int16Array(n), at = new Int16Array(256).fill(-1);
+    const now = Date.now(), u = b.readUInt32LE(1); { const a = Buffer.allocUnsafe(5); a[0] = 4; a.writeUInt32LE(u, 1); raw(r.host, a); }
+    const s = r.snap++, xs = new Int16Array(n), zs = new Int16Array(n), at = new Int16Array(256).fill(-1), dd = new Float64Array(n), ss = new Float64Array(n);
     for (let i = 0; i < n; i++) { const o = 6 + i * REC; xs[i] = b.readInt16LE(o + 1); zs[i] = b.readInt16LE(o + 5); at[b[o]] = i; }
     buf2.clear();
     for (const p of r.players.values()) {
-      if (!online(p) || p.ws.bufferedAmount > 48 * 1024) continue;   // повільний канал — знімок пропускаємо, наступний однаково свіжіший
+      if (!online(p) || busy(p.ws, now)) continue;   // повільний канал — знімок пропускаємо, наступний однаково свіжіший
       const c = at[p.view]; let ids = null, bk = null;
       if (n > NEAR + 6) {
-        const a = Array.from({ length: n }, (_, i) => i);
-        if (c >= 0) { const d = a.map(i => (xs[i] - xs[c]) ** 2 + (zs[i] - zs[c]) ** 2); a.sort((i, j) => d[i] - d[j]); }
-        ids = a.filter((i, q) => q < NEAR || (q < NEAR + MID ? (i + s) % 3 === 0 : (i + s) % 6 === 0)); bk = c + '';
+        bk = c; if (!buf2.has(bk)) {
+          for (let i = 0; i < n; i++) dd[i] = c < 0 ? i : (xs[i] - xs[c]) ** 2 + (zs[i] - zs[c]) ** 2;
+          ss.set(dd); ss.sort(); const a = ss[NEAR - 1], m = ss[Math.min(n, NEAR + MID) - 1]; ids = []; for (let i = 0; i < n; i++) if (dd[i] <= a || (i + s) % (dd[i] <= m ? 3 : 6) === 0) ids.push(i);
+        }
       } else bk = 'all';
       let body = buf2.get(bk);
       if (!body) {
@@ -148,7 +160,7 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
       }
       const oo = own.get(p.id), msg = Buffer.allocUnsafe(body.length + 1 + (oo ? OWN : 0));
       body.copy(msg, 0); msg[body.length] = oo ? 1 : 0; if (oo) b.copy(msg, body.length + 1, oo, oo + OWN);
-      r.out += msg.length; raw(p.ws, msg);
+      r.out += msg.length; raw(p.ws, msg); sent(p.ws, u, now);
     }
   }
 
@@ -162,6 +174,7 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
       if (isBinary) {
         if (!r) return;
         if (ws._role === 'host') { if (ws !== r.host) return; if (data[0] === 1) fan(r, data); else if (data[0] === 3) { for (const p of r.players.values()) if (online(p)) { r.out += data.length; raw(p.ws, data); } } }
+        else if (data[0] === 4 && data.length === 5) acked(ws, data.readUInt32LE(1), now);
         else if (ws._p && data[0] === 2 && data.length < 250) { const h = Buffer.allocUnsafe(3); h.writeUInt16LE(ws._p.id, 0); h[2] = data.length; r.inbox.push(h, data); }
         return;
       }
@@ -169,9 +182,9 @@ export function createEggsRelay({ server, hostRoom, playerRoom, isBanned }) {
       if (!m || typeof m.t !== 'string') return;
       if (m.t === 'hello' && !r) {
         if (m.role === 'host') {
-          const id = hostRoom(req); if (!id) { try { ws.close(4003, 'unauthorized'); } catch { /* ок */ } return; }
+          const id = hostRoom(req); if (!id) { bye(ws, 4003, 'unauthorized'); return; }
           const q = room(id); ws._role = 'host'; ws._room = q;
-          if (q.host && q.host !== ws) { const old = q.host; q.host = null; try { old.close(4002, 'taken'); } catch { /* ок */ } }   // суддя один: остання відкрита сторінка
+          if (q.host && q.host !== ws) { const old = q.host; q.host = null; bye(old, 4002, 'taken'); }   // суддя один: остання відкрита сторінка
           q.host = ws; q.hostGoneAt = 0; send(ws, { t: 'hosted', room: q.id, k: q.open ? q.key : '', list: list(q) }); return;
         }
         const q = room(playerRoom(req)); ws._role = 'player'; ws._room = q;

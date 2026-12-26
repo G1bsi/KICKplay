@@ -16,7 +16,7 @@
   // ── аватарки: той самий ендпоінт, що й у списку учасників (браузер уже має їх у кеші) ──
   const AV = new Map();
   function avatar(name) {
-    const k = String(name).toLowerCase();
+    const k = kpPlatNow() + ':' + String(name).toLowerCase();   // KICK і TWITCH — окремо: тезки на різних платформах — різні люди
     let a = AV.get(k);
     if (!a) {
       a = { img: new Image(), ok: false }; a.img.decoding = 'async';
@@ -26,7 +26,7 @@
         // великий оригінал відеокарта приймала б посеред кадру — зменшуємо до потрібного у фоні
         (window.createImageBitmap ? createImageBitmap(a.img, { resizeWidth: 192, resizeHeight: 192, resizeQuality: 'high' }).then(b => { a.pic = b; }, plain) : plain()).then(() => { a.ok = true; });
       };
-      a.img.src = '/api/avatar/' + encodeURIComponent(name);
+      a.img.src = kpAvUrl(name);
       AV.set(k, a);
     }
     return a;

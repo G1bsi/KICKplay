@@ -16,12 +16,13 @@ async function people() { if (Q.has('bots')) return Array.from({ length: +Q.get(
 // ── мережа: реле /ws/eggs ──
 const addBots = Q.has('fill');      // лише для перевірок: добрати ботами до 40
 let ws = null, shut = false, room = 'main', key = '', renew = false, listAt = 0; const tell = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }, low = s => String(s).toLowerCase();
-const H = NET ? createHost({ send: d => { if (ws && ws.readyState === 1 && (typeof d === 'string' || ws.bufferedAmount < 1e6)) ws.send(d); }, onList: () => { if (!listAt) listAt = setTimeout(() => { listAt = 0; people2(); }, 300); } }) : null;
+const H = NET ? createHost({ send: d => { if (ws && ws.readyState === 1 && (typeof d === 'string' || ws.bufferedAmount < 2.5e5)) ws.send(d); }, onList: () => { if (!listAt) listAt = setTimeout(() => { listAt = 0; people2(); }, 300); } }) : null;
 const joined = () => H ? H.live : [], alive = n => joined().some(p => low(p.nick) === low(n)), url = () => location.origin + '/play?' + (room !== 'main' ? 'c=' + encodeURIComponent(room) + '&' : '') + 'k=' + key;      // черга — хто раніше написав код
 function link() {
   if (shut) return; const w = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/eggs'); w.binaryType = 'arraybuffer'; w.onopen = () => tell({ t: 'hello', role: 'host' });
-  w.onmessage = e => { if (w !== ws) return; if (typeof e.data !== 'string') return H.bin(e.data); const m = JSON.parse(e.data); if (m.t === 'hosted') { room = m.room || 'main'; H.json(m); if (!winner) enter(); people2(); } else if (m.t === 'key') { key = m.k; if (m.fresh) { renew = false; H.P.clear(); } ticket(); people2(); } else H.json(m); };
-  w.onclose = e => { if (w !== ws || shut) return; if (e.code === 4002) { shut = true; run++; E2.SH = null; card('Игра открыта в другом окне', '', [['Вернуть сюда', 'go', () => { shut = false; link(); lobby(); }]]); return; } if (e.code === 4003) { shut = true; card('Нужен вход', 'Обнови страницу сайта и войди заново', []); return; } setTimeout(link, 1200); };
+  w.onmessage = e => { if (w !== ws) return; if (typeof e.data !== 'string') return H.bin(e.data); const m = JSON.parse(e.data); if (m.t === 'bye') { w.onmessage = w.onclose = null; try { w.close(); } catch { /* ок */ } ended(m.c); return; } if (m.t === 'hosted') { room = m.room || 'main'; H.json(m); if (!winner) enter(); people2(); } else if (m.t === 'key') { key = m.k; if (m.fresh) { renew = false; H.P.clear(); } ticket(); people2(); } else H.json(m); };
+  w.onclose = e => { if (w === ws) ended(e.code); };
+  const ended = code => { if (shut) return; if (code === 4002) { shut = true; run++; E2.SH = null; card('Игра открыта в другом окне', '', [['Вернуть сюда', 'go', () => { shut = false; link(); lobby(); }]]); return; } if (code === 4003) { shut = true; card('Нужен вход', 'Обнови страницу сайта и войди заново', []); return; } setTimeout(link, 1200); };
 }
 // у кожної гри своє посилання: ключ видає реле. again — нова гра: попередні учасники виходять, старе посилання більше не пускає
 function enter(again) { if (again) { renew = true; key = ''; ticket(); } tell({ t: 'open', only: Q.get('only') || null, v: 2, k: key, fresh: renew }); }
@@ -54,9 +55,9 @@ function pass(L) {      // хто йде далі
   if (!P.length) P.push(...G.eggs.map((e, i) => i).sort((a, b) => G.eggs[b].best - G.eggs[a].best).slice(0, G.need)); return P.map(i => L[i]);
 }
 // голосування: три картинки, 12 секунд; без голосів — навмання
-const B = createVote({ onPick: c => { if (H) H.pick(c); else { solo[c]++; B.counts(solo); } }, onSound: (k, v) => A.play(k, v || .7) }); let solo = [];
+const B = createVote({ onPick: (c, was) => { if (H) H.pick(c, was); else { if (solo[was] > 0) solo[was]--; solo[c]++; B.counts(solo); } }, onSound: (k, v) => A.play(k, v || .7) }); let solo = [];
 async function choice(id, L) {
-  for (const k of ['tm', 'ps', 'who']) $(k).hidden = true; big('', ''); const ids = L.map(l => l.id); voting = true; solo = ids.map(() => 0); B.open(ids, POLL, POLL, H ? 'Напиши 1, 2 или 3 в чат' : 'Нажми на картинку'); if (H) H.vote(ids, POLL, n => B.counts(n)); await wait(POLL); if (id !== run) return null;
+  for (const k of ['tm', 'ps', 'who']) $(k).hidden = true; big('', ''); const ids = L.map(l => l.id); voting = true; pad.release(); solo = ids.map(() => 0); B.open(ids, POLL, POLL, H ? '' : 'Нажми на картинку'); if (H) H.vote(ids, POLL, n => B.counts(n)); await wait(POLL); if (id !== run) return null;
   let w; if (H) w = H.voted(); else { const m = Math.max(...solo), T = ids.map((_, i) => i).filter(i => solo[i] === m); w = T[rnd(T.length)]; } B.done(w); await wait(1700); if (id !== run) return null; await wipe(true); voting = false; B.close(); return L[w];
 }
 async function show() {
@@ -102,7 +103,7 @@ function live2(now, lob) {      // прожити такти до «зараз»
   while (acc >= 1 / 60) { acc -= 1 / 60; for (const e of G.eggs) keep(e); if (me >= 0 && G.eggs[me].st < 9) { const k = pad.key(); G.input(me, k.x, k.z, 0, k.b); } else pad.idle(); const net = H && !lob && H.G === G; if (net) H.before(); G.step(); if (net) H.after(); if (!lob) A.events(G.events, me, CAM); if (lob && G.phase === 'over') G.phase = 'run'; for (const e of G.eggs) if (Math.abs(e.x - e.px) + Math.abs(e.y - e.py) + Math.abs(e.z - e.pz) > 3) keep(e); }
 }
 // сховану вкладку браузер не малює, а гра в глядачів має йти: такти підганяє годинник з окремого потоку
-if (NET) { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'], { type: 'text/javascript' }))); w.onmessage = () => { const n = performance.now(); if (G && E2.SH && n - last > 40) live2(n, voting); }; }
+if (NET) { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'], { type: 'text/javascript' }))); w.onmessage = () => { const n = performance.now(); if (G && E2.SH && n - last > 20) live2(n, voting); }; }
 function loop(now) {
   requestAnimationFrame(loop); const dt = Math.min(.1, (now - was) / 1000 || 0); was = now; if (!G) { last = now; return; } const lob = !E2.SH && !winner || voting; live2(now, lob);
   pad.step(dt, own() ? G.eggs[me] : null); const a = acc * 60, cam = CAM = camera(dt, a, now); S.resize(Math.min(devicePixelRatio || 1, touch ? 1.6 : 2)); if (document.body.classList.contains('own') !== own()) document.body.classList.toggle('own', own()); S.frame({ t: G.t + a / 60, a, cam, focus: cam.f, list: G.eggs, dt }); tags.draw(G.eggs, S.vp, a, { hot: manual || race() ? eye : -1, show: winner ? eye : -1 }); if (lob || winner) return;

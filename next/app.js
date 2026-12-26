@@ -508,6 +508,9 @@ const platKey = st => 'kp_plat:' + ((st && st.tenant) || ''), twKey = st => 'kp_
 function postPlatform(body) { return fetch('/api/raffle/platform', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => null); }
 // який чат зараз показуємо, і прибирання рядків іншої платформи при перемиканні
 function kpPlatNow() { return document.documentElement.classList.contains('tw') ? 'twitch' : 'kick'; }
+// адреса аватарки. Чия вона (Kick, Twitch чи YouTube) — вирішує сервер за тим, звідки людина зареєструвалась; p — режим панелі:
+// щоб після перемикання KICK / TWITCH браузер не взяв із кешу картинку тезки з іншої платформи
+function kpAvUrl(name) { return '/api/avatar/' + encodeURIComponent(name) + '?p=' + kpPlatNow(); }
 function kpChatPrune() {
   const box = document.getElementById('chat-box'), off = kpPlatNow() === 'twitch' ? 'kick' : 'twitch'; if (!box) return;
   box.querySelectorAll('.chat-msg[data-plat="' + off + '"]').forEach(el => el.remove());
@@ -826,7 +829,10 @@ function kpLater(mode) {
     document.body.appendChild(s);
   }));
 }
+// режим відкрито: щось іде або видно вікно гри
+const kpGameOn = () => phase !== 'idle' || [...document.querySelectorAll('[id$="-overlay"]')].some(e => { const r = e.getBoundingClientRect(); return r.width > innerWidth * 0.6 && r.height > innerHeight * 0.6 && getComputedStyle(e).visibility !== 'hidden'; });
 async function startGame() {
+  if (window.KPFull) KPFull.panel(kpGameOn);   // на весь екран, поки йде гра (full.js)
   if (gameMode === 'dnd' && typeof startDnd !== 'function') {
     try { await kpLater('dnd'); } catch (e) { return alert('Режим не загрузился — проверьте интернет и нажмите СТАРТ ещё раз.'); }
     if (gameMode !== 'dnd' || phase !== 'idle') return;   // поки їхало, вибрали інше

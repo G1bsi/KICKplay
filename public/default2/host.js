@@ -44,7 +44,7 @@
     if (game && !game.dead) { game.lanes(lanes); return game; }
     const my = root, m = await load(); if (my !== root) return null;
     const x = document.createElement('button'); x.type = 'button'; x.title = 'Закрыть'; x.textContent = 'Закрыть'; x.setAttribute('onclick', 'closeRouletteOverlay()');       // за onclick хрестик знаходить kpconfirm.js і перепитує
-    game = m.openDrums({ root, lanes, covered, close: x, url: n => '/api/avatar/' + encodeURIComponent(n) + '?img=1', onLayout: () => { for (const k of ['--beam', '--foot']) ov.style.setProperty(k, my.style.getPropertyValue(k)); } });
+    game = m.openDrums({ root, lanes, covered, close: x, url: n => kpAvUrl(n) + '&img=1', onLayout: () => { for (const k of ['--beam', '--foot']) ov.style.setProperty(k, my.style.getPropertyValue(k)); } });
     await game.ready; return my === root ? game : null;
   }
   function drop() { if (game) game.close(); game = null; if (root) root.remove(); root = null; $('roulette-overlay').classList.remove('df2on'); $('roulette-overlay-hint').classList.remove('df2-quiet'); }

@@ -3,7 +3,7 @@
 
    createPilotHud(root, { T, n, laps, cast, you, touch, tGo? }) → { update(t, st), notice(text, kind), resize(), destroy() }
      st = { kind, car: {v, gear, rpm, S, lap, flg…}, order: [i…] (від першого до останнього), gapF, gapB, aheadI, behindI, best, last, cur, lit 0…5, go, cars: [{x, z, i, S?}…], wrong, help: {brake}, ping, fps?, left?, result?,
-            ers 0…1 | null (заряд бусту), boost, out (вибув), watch (за ким дивимось) }; car.dF, car.dS, car.pull, car.dead — пошкодження
+            ers 0…1 | null (заряд бусту), boost, out (вибув), watch (за ким дивимось) }
        result = { order: [i…], times: [с від нульового такту | null — за номером машини], bestI? };  cars[].S (необов'язково) — тоді розриви видно в усіх рядках, а не лише в сусідів
      tGo — мить старту в секундах того ж t (якщо не дали, запам'ятовуємо, коли st.go стало true): потрібна лише для часу гонки на фінішній картці
      notice kind: 'info' | 'good' | 'warn' | 'bad' | 'net' (слабкий зв'язок — маленька позначка під картою)
@@ -30,10 +30,8 @@ export function createPilotHud(root, { T, n = 0, laps = 3, cast = [], you = 0, t
   // ── праворуч угорі: карта, зв'язок ──
   const rt = el('ph-m', H), cv = document.createElement('canvas'), cx = cv.getContext('2d'), bg = document.createElement('canvas'); rt.append(bg, cv); const net = wp(el('ph-net', H, 'Слабая связь'));
   // ── низ посередині: швидкість, передача, оберти, допомога з гальмом ──
-  const sp = el('ph-s', H), hb = wp(el('ph-hb', sp, 'ТОРМОЗ')), rv = el('ph-rv', sp), rc = el('', rv, null, 'i'), sv = tx(sp, 'v'), su = el('', sp, 'км/ч', 'i'), sg = tx(sp, 'g'); let rx = -1, ex = -1, dk = '';
+  const sp = el('ph-s', H), hb = wp(el('ph-hb', sp, 'ТОРМОЗ')), rv = el('ph-rv', sp), rc = el('', rv, null, 'i'), sv = tx(sp, 'v'), su = el('', sp, 'км/ч', 'i'), sg = tx(sp, 'g'); let rx = -1, ex = -1;
   const eb = { e: el('ph-eb', sp) }, ec = el('', eb.e, null, 'i'); el('', eb.e, 'БУСТ', 'b');
-  // схема машини: з'являється, коли щось зламано; червоніє те, що пошкоджено
-  const dm = wp(el('ph-dm', H)); dm.e.innerHTML = '<svg viewBox="0 0 40 84"><path data-k="wl" d="M4 5h15v7H4z"/><path data-k="wr" d="M21 5h15v7H21z"/><path d="M17 13h6l3 26 4 10v16l-5 9H15l-5-9V49l4-10zM8 75h24v5H8z"/><path data-k="fl" d="M3 18h8v16H3z"/><path data-k="fr" d="M29 18h8v16h-8z"/><path data-k="rl" d="M2 55h9v18H2z"/><path data-k="rr" d="M29 55h9v18h-9z"/></svg>'; const dp = {}; for (const q of dm.e.querySelectorAll('[data-k]')) dp[q.dataset.k] = q; const hue = x => x < 0.08 ? '#c9d0d5' : x < 0.4 ? '#f3c623' : x < 0.75 ? '#ff8a1f' : '#ff2a1c';
   const wt = wp(el('ph-wt', H)), wtN = tx(wt.e, ''); el('', wt.e, touch ? 'коснись экрана: другая машина' : '← →  другая машина', 'i');
   // ── середина вгорі: повідомлення, світлофор, «ВПЕРЁД!», «РАЗВЕРНИСЬ» ──
   const top = el('ph-c', H), nt = wp(el('ph-nt', top)), nT = tx(nt.e, ''), lp = wp(el('ph-lp', top)), lL = tx(lp.e, '', 'i'), lV = tx(lp.e, ''), lD = tx(lp.e, '', 'em'); const mid = el('ph-k', H), lt = wp(el('ph-lt', mid)), lamp = [0, 1, 2, 3, 4].map(() => wp(el('', lt.e, null, 'i'))), go = wp(el('ph-go d', mid, 'ВПЕРЁД!')), wr = wp(el('ph-wr', mid)); wr.e.innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 21V9a5.500 5.500 0 0 1 11 0v5h3.500L16 20.500 10.500 14H14V9a1.500 1.500 0 0 0-3 0v12z"/></svg>'; el('', wr.e, 'РАЗВЕРНИСЬ', 'b');
@@ -79,7 +77,7 @@ export function createPilotHud(root, { T, n = 0, laps = 3, cast = [], you = 0, t
     if (p !== pos) { put(pN, '' + (p + 1)); if (pos >= 0 && (!race || go.v || st.go)) { if (flash) flash.cancel(); flash = pb.e.animate([{ background: p < pos ? accent : '#d8382b' }, { background: p < pos ? accent : '#d8382b', offset: 0.45 }, {}], 900); } pos = p; rowsAt = -9; }
     if (clk - rowsAt >= 0.25) { rowsAt = clk; if (race && O.length) table(st, p, st.go && !fin); if (race) { put(lapT, 'КРУГ ' + lap + '/' + laps); cls(pr, 'fin', lap === laps && laps > 1); } else { put(lapT, 'ПРАКТИКА'); put(pv[0], good(st.best) ? fTime(st.best) : '—'); put(pv[1], good(st.last) ? fTime(st.last) : '—'); } H.classList.toggle('prac', !race); }
     if (clk - spT >= 0.085) { spT = clk; put(sv, '' + Math.round(Math.abs(c.v || 0) * 3.6)); put(sg, c.gear > 0 ? '' + c.gear : c.gear < 0 ? 'R' : 'N'); const s = fin ? '' : race ? (good(st.cur) ? fTime(st.cur, 1) : '') : st.left != null ? 'ещё ' + fTime(Math.max(0, Math.ceil(st.left)), 0) : ''; put(curT, s); if (!race) put(pv[2], good(st.cur) ? fTime(st.cur, 1) : '—'); }
-    { const e = st.ers == null ? 1 : st.ers; if (Math.abs(e - ex) > 0.008) { ex = e; ec.style.transform = 'scaleX(' + e.toFixed(3) + ')'; cls(eb, 'low', e < 0.05); } cls(eb, 'go', st.boost); const f = c.dF || 0, q = c.dS || 0, k = [f.toFixed(1), q.toFixed(1), c.pull].join(); if (k !== dk) { dk = k; const L = c.pull > 0; dp.wl.style.fill = hue(L || f > 0.8 ? f : f * 0.5); dp.wr.style.fill = hue(!L || f > 0.8 ? f : f * 0.5); dp.fl.style.fill = hue(L ? q : 0); dp.fr.style.fill = hue(L ? 0 : q); dp.rl.style.fill = hue(L ? q * 0.6 : 0); dp.rr.style.fill = hue(L ? 0 : q * 0.6); } tog(dm, (f > 0.08 || q > 0.08) && !fin && !st.watch); }
+    { const e = st.ers == null ? 1 : st.ers; if (Math.abs(e - ex) > 0.008) { ex = e; ec.style.transform = 'scaleX(' + e.toFixed(3) + ')'; cls(eb, 'low', e < 0.05); } cls(eb, 'go', st.boost); }
     const x = 1 - cl(c.rpm || 0, 0, 1); if (Math.abs(x - rx) > 0.012) { rx = x; rc.style.transform = 'scaleX(' + x.toFixed(3) + ')'; }
     { const h = st.help && st.help.brake || 0; if (h > 0.12) helpT = clk + 0.25; tog(hb, helpT > clk && !fin); }
     // старт

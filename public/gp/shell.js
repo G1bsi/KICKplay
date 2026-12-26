@@ -51,13 +51,13 @@ function connect() {
   if (off || ws) return; const q = ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws/gp'); q.binaryType = 'arraybuffer'; heard = clock(); tries++;
   q.onopen = () => { raw({ t: 'hello', role: 'host' }); };
   q.onmessage = e => {
-    if (ws !== q) return; heard = clock(); if (typeof e.data !== 'string') return frames(e.data); let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (ws !== q) return; heard = clock(); if (typeof e.data !== 'string') return frames(e.data); let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m && m.t === 'bye') { q.close(); q.onclose({ code: m.c }); return; }   // причина закриття: код сокета через Cloudflare не доходить
     if (m.t === 'pong') { const t = clock(), r = t - m.c; if (r >= 0 && r < 4000) { pongs.push([r, m.s + r / 2 - t]); if (pongs.length > 10) pongs.shift(); aim = pongs.reduce((a, b) => (b[0] < a[0] ? b : a))[1]; if (shift === null || Math.abs(aim - shift) > 400) shift = aim; } return; }
     try { message(m); } catch (x) { console.error('[gp]', m.t, x); }
   };
   q.onclose = e => {
     if (ws !== q) return; ws = null; up = false; if (off) return;
-    if (e.code === 4002) { off = true; return box('Открыто в другом окне', 'Эту гонку уже показывает другая страница.', 'Вернуть сюда', () => { off = false; $('err').hidden = true; connect(); }); }
+    if (e.code === 4002) { off = true; if (game) game.setVolume(0); return box('Открыто в другом окне', 'Эту гонку уже показывает другая страница.', 'Вернуть сюда', () => { off = false; $('err').hidden = true; sound(); connect(); }); }
     if (e.code === 4003) { off = true; return box('Нужен вход в панель', 'Сессия закончилась. Обновите панель, войдите заново и откройте гонку ещё раз.', '', null); }
     nextAt = clock() + Math.min(4000, 250 * 1.7 ** Math.min(tries, 6)); $('net').hidden = false;
   };

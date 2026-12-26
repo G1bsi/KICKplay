@@ -5,7 +5,7 @@ import { makeLobby, minutes, zoneName, inZone } from '../core/lobby.js';
 const NAMES = ['ночной_гость', 'Лёха77', 'marmelad', 'Каштан', 'zebra_x', 'дядя_Коля', 'Пломбир', 'sosed', 'Чайка', 'Fenix', 'барсук', 'mango_ua', 'Серый', 'Капитан', 'yozhik', 'Пират', 'Марсель', 'kompot', 'Туман', 'Вьюга', 'ракушка', 'Гном', 'dynamo_1', 'Сова', 'pelmen', 'Кедр', 'северный', 'Шмель', 'luna', 'Арбуз'];
 let live = null;   // таймери попередньої карти: нова карта їх гасить
 export function soloLobby({ el, btn, box, info, map, bots, get, set, cells, go }) {
-  if (live) live.stop(); const L = makeLobby(), T = new Set(), later = (f, ms) => { const t = setTimeout(() => { T.delete(t); f(); }, ms); T.add(t); }, C = new Uint8Array(100), im = map.im; let busy = false, meOut = false, off = false;
+  if (live) live.stop(); const L = makeLobby(), T = new Set(), later = (f, ms) => { const t = setTimeout(() => { T.delete(t); f(); }, ms); T.add(t); }, C = new Uint16Array(100), im = map.im; let busy = false, meOut = false, off = false;
   const place = (e, z) => { e.style.left = z.x * 10 + '%'; e.style.top = z.y * 10 + '%'; e.style.width = z.w * 10 + '%'; e.style.height = z.h * 10 + '%'; }, zn = el('div', 'zn', null, im), rd = el('div', 'rd', null, im); place(zn, L.zone);
   const W = el('div', 'who lb', null, info), num = el('b', '', '0', W), cap = el('span', '', 'в игре', W), msg = el('p', 'lbm', 'Чат пишет клетки. Сузь зону или начинай бой сразу.', info), row = el('div', 'lbr', null, box);
   const bz = btn(row, 'Сузить зону', narrow, 'sec'), br = btn(row, 'Ракеты', strike, 'sec'), g = btn(box, 'Начать бой', () => { if (g.disabled) return; stop(); go(); }); g.id = 'go'; const hint = el('p', 'lbh', '', box);

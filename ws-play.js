@@ -84,7 +84,7 @@ export function createPlayRelay({ server, hostRoom, playerRoom }) {
     const old = r.bound.get(key);
     if (old && old.ws && old.ws !== ws) {
       old.ws._nickKey = null;   // щоб close старого сокета не зняв НОВУ привʼязку
-      try { old.ws.close(4001, 'rebound'); } catch { /* ок */ }
+      try { send(old.ws, { t: 'bye', c: 4001 }); old.ws.close(4001, 'rebound'); } catch { /* ок */ }
     }
     r.bound.set(key, { ws, nick: String(nick), token });
     ws._role = 'player'; ws._nickKey = key;

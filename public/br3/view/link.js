@@ -5,7 +5,7 @@
    Обидві перевірено в гонці (public/gp/pilot-net.js), тут — без машин і траси. */
 /* WIRE — версія мови сервера, та сама, що VER у core/wire.js (сам файл легкій сторінці ні до чого); збіг стереже tools/br3_test_view.mjs net */
 const L0 = typeof location === 'undefined' ? null : location;
-export const LOCAL = !L0 || /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)$/.test(L0.hostname), VER = '20261226g', WIRE = 2, ASSET_BASE = '/assets/br3/';
+export const LOCAL = !L0 || /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)$/.test(L0.hostname), VER = '20261226p', WIRE = 3, ASSET_BASE = '/assets/br3/';
 export const asset = p => (p[0] === '/' ? p : ASSET_BASE + p) + (LOCAL ? '' : (p.includes('?') ? '&v=' : '?v=') + VER);
 const { min, max, abs } = Math, cl = (x, a, b) => x < a ? a : x > b ? b : x;
 
@@ -17,7 +17,7 @@ export function createLink({ url, hello, onJson, onBin, onUp = () => {}, lag = 0
   function open() {
     clearTimeout(timer); if (dead || (ws && ws.readyState < 2)) return; let w; try { w = new Socket(url()); } catch { again(); return; } ws = w; w.binaryType = 'arraybuffer'; born = now();
     w.onopen = () => { if (ws !== w) return; seen = now(); up = true; onUp(true, 0); send(hello()); };
-    w.onmessage = e => { const d = e.data; stat.in += typeof d === 'string' ? d.length : d.byteLength; stat.msgs++; inp(() => { if (ws !== w) return; seen = now(); tries = 0; if (typeof d === 'string') { let m; try { m = JSON.parse(d); } catch { return; } onJson(m); } else onBin(d); }); };
+    w.onmessage = e => { const d = e.data; stat.in += typeof d === 'string' ? d.length : d.byteLength; stat.msgs++; inp(() => { if (ws !== w) return; seen = now(); tries = 0; if (typeof d === 'string') { let m; try { m = JSON.parse(d); } catch { return; } if (m && m.t === 'bye') { w.onclose = w.onmessage = w.onopen = null; try { w.close(); } catch { /* ок */ } lost(m.c); return; } onJson(m); } else onBin(d); }); };
     w.onclose = e => { if (ws === w) lost(e.code); };
   }
   function lost(code) { ws = null; up = false; if (code === 4001 || code === 4003) dead = true; onUp(false, code); if (!dead) again(); }

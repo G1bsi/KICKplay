@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════
    tv/tools.js — пульт стрімера під час бою. Плаский рядок унизу: з'являється від руху миші, сам ховається (глядачі бачать цю сторінку), H ховає його зовсім.
-   const T = createTools({ root, on })     on = { cam(режим), next(±1), pause(), shell(), crate(), fast(), play(), stop(), nicks(), vol(0…1), sheet(), follow(id), kick(id), full(), leave() | null }
-     T.set({ cam, nick, paused, phase, nicks, vol, used: { shell, crate }, mine })     показати стан;   T.show(bool)   T.poke()   T.hidden (bool, H)   T.list(рядки | null)   T.isList
+   const T = createTools({ root, on })     on = { cam(режим), next(±1), shell(), crate(), fast(), stop(), nicks(), vol(0…1), sheet(), follow(id), kick(id), full(), leave() | null }
+     T.set({ cam, nick, paused, phase, nicks, vol, used: { shell, crate } })     показати стан;   T.show(bool)   T.poke()   T.hidden (bool, H)   T.list(рядки | null)   T.isList
    createSheet({ root, conf, on })         налаштування: один плаский аркуш на мапу й на бій; кожна зміна — on(ключ, значення)
    ══════════════════════════════════════════════════════════════ */
 import { el } from './mapscreen.js';
@@ -13,7 +13,7 @@ export function createTools({ root, on }) {
   const box = el('div', 'tl', null, root), L = el('div', 'tl-l', null, box), R = el('div', 'tl-r', null, box), cams = {}; let vis = false, off = false, dead = 0, held = false, st = {}, stopT = 0, over = false;
   const b = (p, t, title, f, c = '') => { const e = el('button', c, t, p); if (title) e.title = title; e.onclick = () => { e.blur(); f(e); poke(); }; return e; };
   const seg = el('div', 'sg', null, L); for (const [k, t] of CAMS) cams[k] = b(seg, t, '', () => on.cam(k)); const w = el('div', 'nx', null, L); b(w, '‹', 'Предыдущий (Q)', () => on.next(-1)); const nick = b(w, '', 'Все бойцы', () => on.list(), 'nk'); b(w, '›', 'Следующий (E)', () => on.next(1));
-  const shell = b(R, 'Обстрел', 'Один раз за бой: выбери место на карте', () => on.shell()), crate = b(R, 'Ящик', 'Один раз за бой: выбери клетку на карте', () => on.crate()), fast = b(R, 'Сжать круг', 'Круг начнёт сжиматься сейчас', () => on.fast()), play = b(R, 'Играть самому', '', () => on.play()), pause = b(R, 'Пауза', 'Пробел', () => on.pause());
+  const shell = b(R, 'Обстрел', 'Один раз за бой: выбери место на карте', () => on.shell()), crate = b(R, 'Ящик', 'Один раз за бой: выбери клетку на карте', () => on.crate()), fast = b(R, 'Сжать круг', 'Круг начнёт сжиматься сейчас', () => on.fast());
   const stop = b(R, 'Остановить', '', e => { if (performance.now() - stopT < 3000) { stopT = 0; e.textContent = 'Остановить'; e.classList.remove('sure'); on.stop(); } else { stopT = performance.now(); e.textContent = 'Точно?'; e.classList.add('sure'); setTimeout(() => { e.textContent = 'Остановить'; e.classList.remove('sure'); }, 3000); } });
   const snd = b(R, '', 'Звук (M)', () => on.mute(), 'ic'), vol = el('input', '', null, R); vol.type = 'range'; vol.min = 0; vol.max = 100; vol.setAttribute('aria-label', 'Громкость'); vol.oninput = () => { on.vol(vol.value / 100); poke(); }; const gear = b(R, '', 'Настройки', () => on.sheet(), 'ic'); gear.innerHTML = GEAR; b(R, '', 'На весь экран', () => on.full(), 'ic').innerHTML = FULL; if (on.leave) b(R, '', 'Закрыть игру', () => on.leave(), 'ic').innerHTML = CLOSE;
   box.onpointerenter = () => { over = true; }; box.onpointerleave = () => { over = false; poke(); };
@@ -27,13 +27,13 @@ export function createTools({ root, on }) {
   const api = { el: box, get hidden() { return off; }, poke, get isList() { return !list.hidden; }, get on() { return box.classList.contains('on'); },
     toggle() { off = !off; if (off) list.hidden = true; else poke(); apply(); return off; }, show(v) { vis = v; if (!v) list.hidden = true; apply(); }, hold(v) { held = v; apply(); },
     list(rows) { if (rows) fill(rows); list.hidden = !rows; apply(); },
-    set(s) { st = { ...st, ...s }; for (const k in cams) cams[k].classList.toggle('on', st.cam === k); nick.textContent = st.nick || 'Все бойцы'; pause.textContent = st.paused ? 'Продолжить' : 'Пауза'; pause.classList.toggle('on', !!st.paused); const f = st.phase === 'fight', u = st.used || {}; shell.hidden = !!u.small; crate.hidden = !!u.small; shell.disabled = !f || !!u.shell; crate.disabled = !f || !!u.crate; shell.classList.toggle('on', st.pick === 'shell'); crate.classList.toggle('on', st.pick === 'crate'); fast.disabled = !f; play.hidden = !st.mine; pause.disabled = !/drop|fight|paused/.test(st.phase); stop.hidden = !/drop|fight|paused/.test(st.phase); snd.innerHTML = st.vol > 0 ? SND : MUTE; if (document.activeElement !== vol) vol.value = Math.round((st.vol || 0) * 100); vol.style.setProperty('--v', vol.value + '%'); },
+    set(s) { st = { ...st, ...s }; for (const k in cams) cams[k].classList.toggle('on', st.cam === k); nick.textContent = st.nick || 'Все бойцы'; const f = st.phase === 'fight', u = st.used || {}; shell.hidden = !!u.small; crate.hidden = !!u.small; shell.disabled = !f || !!u.shell; crate.disabled = !f || !!u.crate; shell.classList.toggle('on', st.pick === 'shell'); crate.classList.toggle('on', st.pick === 'crate'); fast.disabled = !f; stop.hidden = !/drop|fight|paused/.test(st.phase); snd.innerHTML = st.vol > 0 ? SND : MUTE; if (document.activeElement !== vol) vol.value = Math.round((st.vol || 0) * 100); vol.style.setProperty('--v', vol.value + '%'); },
     dispose() { clearInterval(timer); box.remove(); list.remove(); } };
   return api;
 }
 
 const ROWS = [
-  ['bots', 'Боты на карте', 'С никами участников розыгрыша, пока сами они не зашли', [[0, 'Нет'], [30, '30'], [60, '60'], [100, '100']]],
+  ['bots', 'Боты на карте', 'С никами участников розыгрыша, пока сами они не зашли', [[0, 'Нет'], [30, '30'], [60, '60'], [100, '100'], [200, '200']]],
   ['timer', 'Таймер начала', 'От «Финала» до боя', [[0, 'Нет'], [60, '1 мин'], [120, '2 мин'], [180, '3 мин']]],
   ['auto', 'Когда все зашли', '', [[false, 'Жду кнопку'], [true, 'Начинать']]],
   ['tempo', 'Темп боя', '', [[.8, 'Быстрый'], [1, 'Обычный'], [1.2, 'Долгий']]],
@@ -44,7 +44,7 @@ const ROWS = [
 export function createSheet({ root, conf, on }) {
   const back = el('div', 'st', null, root), s = el('section', '', null, back), h = el('header', '', null, s); back.hidden = true; el('b', '', 'Настройки', h); const x = el('button', '', '×', h); x.setAttribute('aria-label', 'Закрыть'); x.onclick = () => api.open(false); back.onclick = e => { if (e.target === back) api.open(false); }; const seg = new Map();
   for (const [k, t, d, o] of ROWS) { const r = el('div', 'r', null, s), q = el('div', '', null, r); el('span', '', t, q); if (d) el('small', '', d, q); const g = el('div', 'sg', null, r); seg.set(k, o.map(([v, n]) => { const e = el('button', '', n, g); e.onclick = () => { e.blur(); conf[k] = v; paint(); on(k, v); }; return [v, e]; })); }
-  { const r = el('div', 'r', null, s), q = el('div', '', null, r); el('span', '', 'Громкость', q); const v = el('input', '', null, r); v.type = 'range'; v.min = 0; v.max = 100; v.setAttribute('aria-label', 'Громкость'); v.oninput = () => { v.style.setProperty('--v', v.value + '%'); on('vol', v.value / 100); }; seg.vol = v; } const keys = el('p', '', 'Клавиши в бою: V камера, Q и E боец, F свободная камера, пробел пауза, M звук, H спрятать кнопки', s); keys.className = 'k';
+  { const r = el('div', 'r', null, s), q = el('div', '', null, r); el('span', '', 'Громкость', q); const v = el('input', '', null, r); v.type = 'range'; v.min = 0; v.max = 100; v.setAttribute('aria-label', 'Громкость'); v.oninput = () => { v.style.setProperty('--v', v.value + '%'); on('vol', v.value / 100); }; seg.vol = v; } const keys = el('p', '', 'Клавиши в бою: V камера, Q и E боец, F свободная камера, M звук, H спрятать кнопки', s); keys.className = 'k';
   const paint = () => { for (const [k, L] of seg) for (const [v, e] of L) e.classList.toggle('on', conf[k] === v); seg.vol.value = Math.round(conf.vol * 100); seg.vol.style.setProperty('--v', seg.vol.value + '%'); };
   const api = { open(v = true) { if (v) paint(); back.hidden = !v; }, get isOpen() { return !back.hidden; } }; return api;
 }

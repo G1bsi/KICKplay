@@ -68,7 +68,8 @@ export async function createGame({ canvas, hud, quality = 'auto', progress = () 
     const sd = demoSeed = seed || (Math.random() * 1e6 | 0) + 1, on = () => my === demoJob && !dead, rec = await soft(simulate(T, { n: MAXC, laps, seed: sd }), on); if (!rec) return null; const cast = castPilots(rec, shuffle(NAMES.slice(), rng(sd)).map(nick => ({ nick })), sd); await nap(); const pose = buildPose(T, rec); await nap(); const dir = await soft(direct({ T, rec, pose, mounts, seed: sd }), on); if (!dir) return null; const fx = newFx(stage, rec, pose, true); await soft(fx.build(), on); return on() ? { rec, pose, dir, cast, laps, fx } : null;
   }
   function airDemo(d) { S = null; gone = false; box.textContent = ''; box.style.opacity = ''; stage.setCast(d.cast); use(programme(stage, { rec: d.rec, pose: d.pose, dir: d.dir, cast: d.cast, hud: null, ctx, sound: !!ctx, fx: d.fx })); w = 0; P.demo = { laps: d.laps }; }
-  async function demo(o) { next = null; const my = ++demoJob; if (S) { gone = true; box.style.opacity = 0; } const d = await makeDemo(o, my); if (!d || my !== demoJob || dead) return false; airDemo(d); return true; }
+  // закритий заїзд замовкає одразу, хоч його картинка ще стоїть, доки рахується показовий
+  async function demo(o) { next = null; const my = ++demoJob; if (S) { gone = true; box.style.opacity = 0; if (P && P.snd) P.snd.destroy(); } const d = await makeDemo(o, my); if (!d || my !== demoJob || dead) return false; airDemo(d); return true; }
   // ── живий заїзд ──
   function session(m, { pool = 0 } = {}) {
     demoJob++; next = null; gone = false; box.style.opacity = ''; const hz = 30, n = m.cast.length, race = m.kind === 'race', base = m.base || 0, rec = createLiveRec(T, { n, laps: m.laps, kind: m.kind, tOn: (m.tOn || []).map(k => k / 60), tGo: (m.tGo || 0) / 60, hz, base, seed: m.id || 1 });

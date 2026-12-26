@@ -32,7 +32,7 @@ export function createLink({ url, hello, onJson, onBin, onUp = () => {}, lag = 0
   function open() {
     clearTimeout(timer); if (dead || (ws && ws.readyState < 2)) return; let w; try { w = new WebSocket(url()); } catch (e) { again(); return; } ws = w; w.binaryType = 'arraybuffer'; born = now();
     w.onopen = () => { if (ws !== w) return; seen = now(); up = true; onUp(true); send(hello()); };
-    w.onmessage = e => inp(() => { if (ws !== w) return; seen = now(); tries = 0; if (typeof e.data === 'string') { let m; try { m = JSON.parse(e.data); } catch (x) { return; } onJson(m); } else onBin(new DataView(e.data)); });
+    w.onmessage = e => inp(() => { if (ws !== w) return; seen = now(); tries = 0; if (typeof e.data === 'string') { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m && m.t === 'bye') { w.onclose = w.onmessage = w.onopen = null; try { w.close(); } catch (x) { /* ок */ } lost(m.c); return; } onJson(m); } else onBin(new DataView(e.data)); });
     w.onclose = e => { if (ws === w) lost(e.code); };
   }
   function lost(code) { ws = null; up = false; if (code === 4001) dead = true; onUp(false, code); if (!dead) again(); }

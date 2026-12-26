@@ -14,7 +14,7 @@ import { createRig } from './rig.js'; import { ITEMS, fingers } from './items.js
 import { readG, levels, geometry, share } from './gmesh.js';
 import { readClips } from './clips.js';
 import { PAL, OUTFIT_GLSL } from './outfits.js'; import { createOwnBody, ownIndex, weave } from './ownbody.js';
-const T3 = window.THREE, { min, max, hypot, floor } = Math, WT = 64, CAP = 128, META = NB * 2, RS = 20;
+const T3 = window.THREE, { min, max, hypot, floor } = Math, WT = 64, CAP = 256, META = NB * 2, RS = 20;
 
 const HEAD = `uniform highp sampler2D uBones;
 vec3 qr(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -97,7 +97,7 @@ export async function createSoldiers(ctx) {
   function advance(V, view) {
     t0 = performance.now(); frame++; const n = min(V.n | 0, CAP - 1), Rw = V.rows, ids = V.ids, dt = V.dt || 0, map = view.map, eyes = V.mode === 'eyes', K = 1.8 * view.pxPerRad, k0 = phone ? K / 6 : lim[0] / view.lod ** .5, k1 = phone ? K / 22 : lim[1] / view.lod ** .5; nl = 0; stats.posed = 0; pic.forEach(begin); arms.forEach(begin); more.forEach(begin); begin(fade); begin(body); clock += dt; let hi = -1;
     for (let r = 0; r < n; r++) {
-      const o = r * RS, s = ids ? ids[r] & 127 : r, c = s * RS, x = Rw[o], y = Rw[o + 1], z = Rw[o + 2]; slotOf[r] = s; for (let k = 0; k < RS; k++) RC[c + k] = Rw[o + k]; const back = seen[s] !== frame - 1; seen[s] = frame; list[nl++] = s; if (s > hi) hi = s; if (back) { rig.reset(s); acc[s] = 0; lod[s] = -1; }
+      const o = r * RS, s = ids ? ids[r] & 255 : r, c = s * RS, x = Rw[o], y = Rw[o + 1], z = Rw[o + 2]; slotOf[r] = s; for (let k = 0; k < RS; k++) RC[c + k] = Rw[o + k]; const back = seen[s] !== frame - 1; seen[s] = frame; list[nl++] = s; if (s > hi) hi = s; if (back) { rig.reset(s); acc[s] = 0; lod[s] = -1; }
       const d = max(.3, hypot(x - view.x, y + .9 - view.y, z - view.z)), px = K / d, dead = RC[c + 17], vis = !map && inside(view.planes, x, y + .8, z, 1.35), own = eyes && s === V.selfId; dist[s] = d; acc[s] += dt;
       // рівень: за висотою на екрані, з запасом, щоб не смикався на межі
       let l = lod[s]; if (l < 0) l = px > k0 ? 0 : px > k1 ? 1 : 2; else { if (l > 0 && px > k0 * 1.08) l = 0; else if (l === 0 && px < k0 * .92) l = 1; if (l === 2 && px > k1 * 1.08) l = 1; else if (l === 1 && px < k1 * .92) l = 2; } lod[s] = l;

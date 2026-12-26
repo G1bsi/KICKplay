@@ -24,8 +24,11 @@ export function ensurePoints(W) { if (W.points.some(p => p.b >= 0)) return W.poi
 const hallOf = e => { for (const o of e.open) if ((o.type === 'D' || o.type === 'A') && o.k === 0 && (o.a === '.' || o.b === '.')) return { r: o.a === '.' ? o.b : o.a, x: o.x, z: o.z }; return null; };
 const pickW = (R, T) => { let a = 0; for (const k in T) a += T[k]; let q = R() * a; for (const k in T) { q -= T[k]; if (q < 0) return k; } return Object.keys(T)[0]; };
 
+/* зброя, якої ще ніхто не брав: до повного магазину лежить ще один у запас (30/30). Запас віддається раз, першому, хто підняв */
+export const fresh = k => { const q = gunItem(k); q.spare = GUNS[k].mag; return q; };
+const spare = (s, q) => { if (!q || !q.spare) return; const c = GUNS[q.g].cal; s.ammo[c] += Math.max(0, Math.min(q.spare, AMMO.cap[s.bag][c] - s.ammo[c])); q.spare = 0; };
 export function rollLoot(W, seed, perCell) { ensurePoints(W); const R = rng(Math.imul(seed | 0, 0x85EBCA6B) ^ 0x10075EED), P = W.points, out = [], used = new Uint8Array(P.length), cell = p => cellIdx(p.x, p.z), long = new Uint8Array(100), all = new Uint8Array(100);
-  const put = (i, k, n = 1, gun = null) => { used[i] = 1; const it = { id: i, k, n, on: true }; if (isGun(k)) it.gun = gun || gunItem(k); out.push(it); const c = cell(P[i]); all[c]++; if (isLong(k)) long[c]++; return it; };
+  const put = (i, k, n = 1, gun = null) => { used[i] = 1; const it = { id: i, k, n, on: true }; if (isGun(k)) it.gun = gun || fresh(k); out.push(it); const c = cell(P[i]); all[c]++; if (isLong(k)) long[c]++; return it; };
   const gunK = () => K[pickW(R, LOOT.gun)], pack = g => { const c = GUNS[g].cal; return [K['ammo' + c], AMMO.pack[c]]; };
   const near = (L, i) => { let b = -1, bd = 1e9; for (const j of L) { if (used[j]) continue; const dx = P[j].x - P[i].x, dy = (P[j].y - P[i].y) * 3, dz = P[j].z - P[i].z, d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; b = j; } } return b; };
   const some = guns => { let k = pickW(R, LOOT.rest), n = 1; if (k === 'ammo') { const g = guns.length && R() < .65 ? guns[Math.floor(R() * guns.length)] : gunK(), q = pack(g); return [q[0], q[1]]; } return [K[k], n]; };
@@ -56,7 +59,7 @@ export function canTake(s, k, item = null) { if (k <= 0) return 0; if (k === 1) 
   if (k <= 15) { const l = k - 12, p = item && item.p !== undefined ? item.p : WEARH[l]; return l > s.helm || (l === s.helm && p > s.helmP + 5) ? 1 : 0; } if (k <= 17) { const l = k - 14, p = item && item.p !== undefined ? item.p : WEAR[l]; return l > s.vest || (l === s.vest && p > s.vestP + 5) ? 1 : 0; } if (k <= 19) return k - 17 > s.bag ? 1 : 0;
   if (k <= 23) return spot(s, ITEMS[k]) ? 1 : 0; if (k === 24) return s.gren ? 0 : 1; if (k === 25) return s.smoke ? 0 : 1;
   if (k === 26 && item && item.bag) { for (const b of item.bag) if (canTake(s, b.k, b) === 1) return 1; return 0; } return 0; }
-export function take(s, it) { const k = it.k, c = canTake(s, k, it), drop = []; if (!c) return null; let n = it.n || 1;
+export function take(s, it) { const k = it.k, c = canTake(s, k, it), drop = []; if (!c) return null; let n = it.n || 1; spare(s, it.gun);
   if (k === 1) { s.guns[2] = it.gun || gunItem(1); }
   else if (k <= 6) { let i = !s.guns[0] ? 0 : !s.guns[1] ? 1 : s.slot < 2 ? s.slot : gunWorth(s.guns[0]) <= gunWorth(s.guns[1]) ? 0 : 1; const old = s.guns[i]; if (old) drop.push({ k: old.g, n: 1, gun: old }); s.guns[i] = it.gun || gunItem(k); return { n: 1, drop, slot: i }; }
   else if (k <= 9) { const q = k - 7, room = AMMO.cap[s.bag][q] - s.ammo[q]; n = Math.min(n, room); s.ammo[q] += n; }

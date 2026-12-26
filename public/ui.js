@@ -120,7 +120,7 @@
   const AV = new Map();
   // нові фото вантажаться по черзі: не більше 3 одночасно, лише для видимих рядків і не під час гри —
   // десятки запитів разом займали всі з'єднання, і модель режиму чекала в черзі
-  const avUrl = n => '/api/avatar/' + encodeURIComponent(n), avBusy = new Set();
+  const avUrl = kpAvUrl, avKey = n => kpPlatNow() + ':' + n.toLowerCase(), avBusy = new Set();
   let avT = 0;
   function avLater(ms) { if (!avT) avT = setTimeout(avPump, ms); }
   function avPump() {
@@ -130,7 +130,7 @@
     const b = box.getBoundingClientRect();
     for (const img of box.querySelectorAll('img.p-img[data-n]')) {
       if (avBusy.size >= 3) return;
-      const name = img.dataset.n, key = name.toLowerCase(), st = AV.get(key);
+      const name = img.dataset.n, key = avKey(name), st = AV.get(key);
       if (st === 'none') { img.remove(); continue; }
       if (st === 'ok') { delete img.dataset.n; img.src = avUrl(name); img.classList.add('ok'); continue; }
       if (avBusy.has(key)) continue;
@@ -153,7 +153,7 @@
       av.style.setProperty('--h', hueOf(name.toLowerCase()));
       // справжня аватарка Kick (сервер віддає редирект на картинку); літера лишається під нею,
       // якщо фото немає або воно не вантажиться
-      const key = name.toLowerCase(), st = AV.get(key);
+      const key = avKey(name), st = AV.get(key);
       if (st !== 'none') {
         const img = document.createElement('img');
         img.className = 'p-img'; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
