@@ -5,7 +5,7 @@
    Обидві перевірено в гонці (public/gp/pilot-net.js), тут — без машин і траси. */
 /* WIRE — версія мови сервера, та сама, що VER у core/wire.js (сам файл легкій сторінці ні до чого); збіг стереже tools/br3_test_view.mjs net */
 const L0 = typeof location === 'undefined' ? null : location;
-export const LOCAL = !L0 || /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)$/.test(L0.hostname), VER = '20261226r', WIRE = 3, ASSET_BASE = '/assets/br3/';
+export const LOCAL = !L0 || /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)$/.test(L0.hostname), VER = '20261226s', WIRE = 3, ASSET_BASE = '/assets/br3/';
 export const asset = p => (p[0] === '/' ? p : ASSET_BASE + p) + (LOCAL ? '' : (p.includes('?') ? '&v=' : '?v=') + VER);
 const { min, max, abs } = Math, cl = (x, a, b) => x < a ? a : x > b ? b : x;
 
