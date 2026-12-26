@@ -311,10 +311,14 @@ function renderAccount(st) {
   bar.insertBefore(b, bl || null);
 }
 
+let kpList = null;   // повний список, як на сервері: далі сервер шле лише нових (?have=)
 async function loadState() {
-  const res = await fetch('/api/raffle/state');
+  const had = kpList, res = await fetch('/api/raffle/state' + (had && had.rev ? '?have=' + had.all.length + '&rev=' + had.rev : ''));
   if (res.status === 401) { location.reload(); return; }
-  state = await res.json();
+  const got = await res.json();
+  if (got.from) { if (!kpList || kpList.rev !== got.rev || kpList.all.length < got.from) return; got.participants = kpList.all.slice(0, got.from).concat(got.participants); }   // список тим часом очищено — наступне опитування візьме свіжий
+  if (got.rev) kpList = { rev: got.rev, all: got.participants.slice() };
+  state = got;
   // блеклист (blacklist.js): синхронізація з сервером і фільтр заблокованих учасників
   if (typeof blApply === 'function') blApply(state);
   renderAccount(state);

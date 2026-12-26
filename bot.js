@@ -230,6 +230,22 @@ const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS ?? 'kosteze231').split(/[,;\s
 // «Колесо стрима» (і вкладки «Розыгрыш / Другое» в панелі) — лише для каналу kosteze231 (рішення власника 26.12.2026: тестовим каналам теж не показуємо); інший список — змінною WHEEL_CHANNELS на Render,
 // порожнє значення вимикає режим усім (локальне превʼю показує завжди)
 function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
+/* Великий розіграш (десятки тисяч людей): пошук ніка — через Set, а файл стану пишемо не на кожного нового учасника, а раз на пару секунд.
+   T.players лише росте або замінюється новим масивом, тож Set досить доповнювати хвостом; listRev — «той самий список» для панелі (?have=) */
+function sendJson(req, res, body) {   // великий список стискаємо: 50 тисяч ніків — це майже мегабайт
+  const h = { 'Content-Type': 'application/json' };
+  if (body.length < 4096 || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) { res.writeHead(200, h); res.end(body); return; }
+  zlib.gzip(body, { level: 4 }, (e, z) => { if (!e) h['Content-Encoding'] = 'gzip'; res.writeHead(200, h); res.end(e ? body : z); });
+}
+function hasPlayer(T, name) {
+  let s = T._ps;
+  if (!s || s.arr !== T.players || s.n > T.players.length) s = T._ps = { arr: T.players, n: 0, set: new Set(), rev: Math.random().toString(36).slice(2, 10) };
+  while (s.n < T.players.length) s.set.add(T.players[s.n++]);
+  return s.set.has(name);
+}
+const listRev = T => { hasPlayer(T, ''); return T._ps.rev; };
+function saveSoon(T) { if (!T._saveT) T._saveT = setTimeout(() => { T._saveT = 0; saveState(T); }, 2000); }
+process.on('SIGTERM', () => { for (const T of TENANTS) if (T._saveT) saveState(T); process.exit(0); });   // перезапуск на Render: дописуємо тих, хто зайшов за останні секунди
 function saveState(T) {
   { let extra = T.plats.size - T.players.length - 5000; if (extra > 0) for (const n of T.plats.keys()) { T.plats.delete(n); if (--extra <= 0) break; } }   // памʼятаємо й минулі розіграші (переможці), але не без кінця; нинішні учасники — завжди найновіші
   const state = {
@@ -241,7 +257,7 @@ function saveState(T) {
     savedAt: new Date().toISOString()
   };
   try {
-    fs.writeFileSync(T.stateFile, JSON.stringify(state, null, 2), 'utf8');
+    fs.writeFileSync(T.stateFile, JSON.stringify(state), 'utf8');
   } catch (e) {
     console.error(`[STATE ${T.id}] Ошибка сохранения:`, e.message);
   }
@@ -698,9 +714,11 @@ const server = http.createServer((req, res) => {
   }
 
   // ── Розіграш (Cash Hunt) API ────────────────────────────────
-  if (req.url === '/api/raffle/state') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
+  if (req.url.split('?')[0] === '/api/raffle/state') {
+    // панель питає раз на 2 с і каже, скільки учасників уже має (?have=N&rev=…): шлемо лише нових. Без цього — весь список, як і було
+    const q = new URLSearchParams(req.url.split('?')[1] || ''), rev = listRev(T), have = +q.get('have'), part = q.get('rev') === rev && have >= 0 && have <= T.players.length, from = part ? have : 0;
+    sendJson(req, res, JSON.stringify({
+      rev, from,
       tenant: T.id,
       channel: T.channel || null,
       joinCmd: T.joinCmd,
@@ -712,8 +730,8 @@ const server = http.createServer((req, res) => {
       multistream: !!T.youtube,   // Kick + YouTube: панель показує значки платформ (лише таким стрімерам, напр. zloyn)
       ytNames: T.youtube ? [...T.ytNames] : [],
       ytPlayers: T.youtube ? T.players.filter(n => T.ytPlayers.has(n)) : [],   // учасники з YouTube — окремий список у панелі
-      platform: T.platform || 'kick', twNames: [...T.twNames],   // хто з учасників / переможців із YouTube
-      participants: T.players,
+      platform: T.platform || 'kick', twNames: part ? [...T.twNames].slice(-500) : [...T.twNames],   // хто з учасників / переможців із YouTube
+      participants: from ? T.players.slice(from) : T.players,
       count: T.players.length,
       game: T.game,
       savedWinners: T.savedWinners,
@@ -957,7 +975,7 @@ const server = http.createServer((req, res) => {
         const { name } = JSON.parse(body);
         const trimmed = (name || '').trim();
         if (!trimmed) { res.writeHead(400); res.end(JSON.stringify({ error: 'Введите имя' })); return; }
-        if (T.players.includes(trimmed)) { res.writeHead(200); res.end(JSON.stringify({ error: 'Уже в списке' })); return; }
+        if (hasPlayer(T, trimmed)) { res.writeHead(200); res.end(JSON.stringify({ error: 'Уже в списке' })); return; }
         T.players.push(trimmed);
         saveState(T);
         console.log(`[РОЗІГРАШ +тест] ${trimmed} (${T.players.length})`);
@@ -980,7 +998,7 @@ const server = http.createServer((req, res) => {
           let name;
           do {
             name = 'Тестер' + Math.floor(Math.random() * 100000);
-          } while (T.players.includes(name));
+          } while (hasPlayer(T, name));
           T.players.push(name);
           added++;
         }
@@ -1508,17 +1526,17 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
   const subOk = platform === 'youtube' || !(T.subsOnly && subsAllowed(T)) || isOwner || isSubscriber(badges);   // на себе стрімер не підписаний
   if (platform === 'youtube' && avatar && T.ytPlayers.has(username)) avatarDone('youtube:' + unameL, avatar);   // після перезапуску сервера картинки YouTube забуто — беремо з наступного повідомлення
   if (T.accepting && cmdMatch && platOk && subOk) {
-    if (!T.players.includes(username)) {
+    if (!hasPlayer(T, username)) {
     T.players.push(username);
     if (platform === 'youtube') T.ytPlayers.add(username);
     T.plats.delete(username); T.plats.set(username, platform);   // delete — щоб нинішні учасники стояли в кінці (saveState прибирає з початку)
     // аватар: з YouTube приходить готовий (шукати ник на Kick не можна — там може бути інша людина), для Kick — як було
     if (avatar) avatarDone(platform + ':' + unameL, avatar); else avatarWant(platform, username);   // кожен нік шукаємо лише на його платформі: на іншій може бути інша людина
-    saveState(T);
+    saveSoon(T);
     // одразу в панель (без чекання її опитування раз на 2 с — учасники з'являлися «пачками»)
     const joinMsg = JSON.stringify({ type: 'join', name: username, count: T.players.length, plat: platform });
     T.chatClients.forEach(c => c.write(`data: ${joinMsg}\n\n`));
-    console.log(`[РОЗІГРАШ + ${T.id}] ${username} (${T.players.length})`);
+    if (T.players.length < 300 || T.players.length % 100 === 0) console.log(`[РОЗІГРАШ + ${T.id}] ${username} (${T.players.length})`);
     }
   }
 }
