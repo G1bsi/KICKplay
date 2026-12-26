@@ -6,7 +6,9 @@ import http from 'http';
 import crypto from 'crypto';
 import zlib from 'zlib';
 import { createPlayRelay } from './ws-play.js';
-import { createRunRelay } from './ws-run.js';
+import { createEggsRelay } from './ws-eggs.js';
+import { createGpRelay } from './ws-gp.js';
+import { createBr3Relay } from './ws-br3.js';
 import { createGuessBook, normCmd } from './guesses.js';
 import { createYouTubeChat } from './yt-chat.js';
 import { createTwitchChat, normTwitchChannel } from './twitch-chat.js';
@@ -77,9 +79,15 @@ var YT_DEFAULTS = Object.fromEntries((process.env.YOUTUBE_CHANNELS ?? 'zloyn=@ZL
 // Повзунок є лише в каналів зі списку SUBS_CHANNELS (за замовчуванням zloyn; інший список — змінною на Render, як WHEEL_CHANNELS).
 const SUBS_CHANNELS = (process.env.SUBS_CHANNELS ?? 'zloyn').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 const subsAllowed = T => SUBS_CHANNELS.includes(String(T.channel || '').toLowerCase());
+// Тестовий профіль: каналам зі списку TEST_CHANNELS (за замовчуванням g1bsi — канал власника; порожнє значення вимикає) відкриті ВСІ режими:
+// «Крейзи», «Колесо стрима» і нові — Egg Guys та Гран-при. Самі канал і пароль, як і в інших стрімерів, задаються в STREAMERS.
+const TEST_CHANNELS = (process.env.TEST_CHANNELS ?? 'g1bsi').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+const isTestChannel = T => TEST_CHANNELS.includes(String(T.channel || '').toLowerCase());
+// Нові режими (Egg Guys, Гран-при) на сайті бачить лише тестовий профіль; NEW_MODES=all на Render відкриває їх усім стрімерам. На локалці видні завжди.
+const newModesAllowed = T => isTestChannel(T) || (process.env.NEW_MODES || '').trim().toLowerCase() === 'all';
 // Режим «Крейзи» на сайті — лише для каналів зі списку STAKE_CHANNELS (за замовчуванням stanislaw89; інший список — змінною на Render, через кому); на локалці він видний завжди.
 const STAKE_CHANNELS = (process.env.STAKE_CHANNELS ?? 'stanislaw89').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
-const stakeAllowed = T => STAKE_CHANNELS.includes(String(T.channel || '').toLowerCase());
+const stakeAllowed = T => isTestChannel(T) || STAKE_CHANNELS.includes(String(T.channel || '').toLowerCase());
 const isSubscriber = badges => Array.isArray(badges) && badges.some(b => b && /^(subscriber|founder)$/i.test(String(b.type || '')));
 function newKickState() {
   return { state: 'init', subscribed: false, msgs: 0, lastMsgAt: 0, lastError: '', reconnects: 0, since: Date.now() };
@@ -216,9 +224,9 @@ function isValidSession(token) { return !!sessionTenant(token); }
 
 // ── Збереження стану (кожен стрімер — свій файл) ────────────
 const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS ?? 'kosteze231').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
-// «Колесо стрима» (і вкладки «Розыгрыш / Другое» в панелі) — лише для каналу kosteze231; інший список — змінною WHEEL_CHANNELS на Render,
+// «Колесо стрима» (і вкладки «Розыгрыш / Другое» в панелі) — лише для каналу kosteze231 й тестового профілю; інший список — змінною WHEEL_CHANNELS на Render,
 // порожнє значення вимикає режим усім (локальне превʼю показує завжди)
-function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
+function wheelEnabled(T) { return isTestChannel(T) || WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
 function saveState(T) {
   const state = {
     rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000), ytPlayers: [...T.ytPlayers],
@@ -270,6 +278,10 @@ setInterval(() => { for (const T of TENANTS) if (T.players.length > 0) saveState
 // DEV=1: перечитується з диска на кожен запит — правка CSS → F5 в OBS,
 //        без рестарту процесу, без реконекту до Kick і без втрати активної гри.
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// Нова версія сайту — поки лише для тестового профілю (newModesAllowed). У теці next/ лежать тільки ті файли зі старих, які в новій версії інші;
+// решта береться з public/. Усе, що новій версії потрібно, вона просить за адресою /next/… (адреси /assets/ у її файлах сервер переписує сам),
+// тому в решти стрімерів не міняється нічого, і кеші двох версій не змішуються. Відкрити всім: NEW_MODES=all або перенести next/ у public/.
+const NEXT_DIR = path.join(__dirname, 'next');
 // `npm run dev` або `node bot.js --dev` — прапорець працює і на Windows,
 // де інлайнове DEV=1 перед командою не задається.
 const DEV = !!process.env.DEV || process.argv.includes('--dev');
@@ -286,6 +298,7 @@ const MIME = {
   '.jpg':  'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.gif':  'image/gif',
   '.woff2':'font/woff2',
   '.mp3':  'audio/mpeg',
@@ -295,18 +308,19 @@ const MIME = {
 
 // Медіа з довгим кешем (див. маршрут /assets/): міняється рідко, а на хостингу
 // кожна зайва перевірка — окремий round-trip перед стартом режиму
-const MEDIA_RE = /\.(webp|png|jpe?g|gif|svg|ico|glb|mp3|woff2?)$/i;
+const MEDIA_RE = /\.(webp|avif|png|jpe?g|gif|svg|ico|glb|mp3|woff2?)$/i;
 
 const assetCache = new Map();
 
-function loadAsset(name) {
-  const file = path.resolve(PUBLIC_DIR, name);
-  if (file !== PUBLIC_DIR && !file.startsWith(PUBLIC_DIR + path.sep)) return null; // не випускаємо за межі public/
+function loadAsset(name, dir = PUBLIC_DIR, fix = null) {
+  const file = path.resolve(dir, name);
+  if (!file.startsWith(dir + path.sep)) return null; // не випускаємо за межі теки
   let buf;
   try {
     if (!fs.statSync(file).isFile()) return null;
     buf = fs.readFileSync(file);
   } catch { return null; }
+  if (fix) buf = fix(buf);
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
   const etag = '"' + crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16) + '"';
   // gzip лишаємо лише коли він реально менший: webp/mp3 уже стиснуті, і
@@ -320,6 +334,16 @@ function getAsset(name) {
   if (DEV) return loadAsset(name);
   if (!assetCache.has(name)) assetCache.set(name, loadAsset(name));
   return assetCache.get(name);
+}
+// файл нової версії: свій із next/ або спільний із public/ (той самий буфер, без копії в пам'яті, якщо переписувати нічого)
+const nextCache = new Map(), TEXT_RE = /\.(html|css|js|mjs|json)$/i;
+const toNext = buf => buf.includes('/assets/') ? Buffer.from(buf.toString('utf8').replaceAll('/assets/', '/next/')) : buf;
+function getNext(name) {
+  if (!DEV && nextCache.has(name)) return nextCache.get(name);
+  const text = TEXT_RE.test(name); let a = loadAsset(name, NEXT_DIR, text ? toNext : null);
+  if (!a) { a = getAsset(name); if (a && text && a.buf.includes('/assets/')) a = loadAsset(name, PUBLIC_DIR, toNext); }
+  if (!DEV && a) nextCache.set(name, a);
+  return a;
 }
 
 // адреса сайту для robots.txt / sitemap.xml (інший домен — змінною SITE_URL на Render)
@@ -335,8 +359,8 @@ const CONTACT = (() => {
   return { url: v, label };
 })();
 // Віддає файл із public/. cacheControl: 'no-cache' для HTML, 'immutable' для /assets/*?v=
-function sendAsset(req, res, name, cacheControl) {
-  const a = getAsset(name);
+function sendAsset(req, res, name, cacheControl, next = false) {
+  const a = next ? getNext(name) : getAsset(name);
   if (!a) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('404');
@@ -458,42 +482,48 @@ function userInfoGet(T, name) {
     });
 }
 
+const MAX_BODY = 8 * 1048576;   // жоден запит панелі не буває більшим; без межі одне тіло могло з'їсти всю пам'ять процесу, спільного для всіх стрімерів
 const server = http.createServer((req, res) => {
+  // зіпсована адреса («/assets/%»): decodeURIComponent нижче кинув би виняток і поклав увесь процес разом з усіма стрімерами
+  try { decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); res.end(); return; }
+  if (req.method === 'POST') { let got = 0; req.on('data', d => { if ((got += d.length) > MAX_BODY) req.destroy(); }); }
 
   // Статика — ДО перевірки сесії. Інакше при протухлій сесії гейт віддає login.html
   // зі статусом 200 і Content-Type text/html замість CSS/JS, і панель рендериться
   // голим HTML прямо в ефірі.
   if (req.url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
-  if (req.url.startsWith('/assets/')) {
+  if (req.url.startsWith('/assets/') || req.url.startsWith('/next/')) {
+    const next = req.url.startsWith('/next/');
     const [rawPath, query] = req.url.split('?');
-    const name = decodeURIComponent(rawPath.slice('/assets/'.length));
+    const name = decodeURIComponent(rawPath.slice(next ? 6 : '/assets/'.length));
     // Медіа (картинки, моделі, звуки) кешуємо на тиждень: з 'no-cache' браузер
     // перепитував КОЖЕН файл, і бій на 80 моделях витрачав ~13 кіл RTT на самі
     // лише 304-і. Код (js/css/html) лишається no-cache — він міняється щодеплою
     sendAsset(req, res, name, /(^|&)v=/.test(query || '')
       ? 'public, max-age=31536000, immutable'
-      : (MEDIA_RE.test(name) ? 'public, max-age=604800' : 'no-cache'));
+      : (MEDIA_RE.test(name) ? 'public, max-age=604800' : 'no-cache'), next);
     return;
   }
 
   // Сторінка гравця — публічна, БЕЗ сесійного гейта: глядачі заходять
   // з телефонів без пароля; привʼязка до ніка йде через код у чаті
-  // Одне посилання на все: поки в каналі йде «Забег» — тут сторінка забігу, інакше — фінал Батл Рояля
+  // Одне посилання на все: поки в каналі йде Egg Guys, Гран-при або новий Батл Рояль — тут сторінка цієї гри, інакше — фінал старого Батл Рояля
   if (MP_ENABLED && (req.url === '/play' || req.url === '/play/' || req.url.startsWith('/play?'))) {
-    sendAsset(req, res, runRelay.isOpen(urlRoom(req)) ? 'run.html' : 'play.html', 'no-cache');
+    const g = liveGame(req); sendAsset(req, res, g === 'br3' ? 'br3/play.html' : g === 'gp' ? 'gp/pilot.html' : g === 'eggs' ? (eggsRelay.ver(urlRoom(req)) === 2 ? 'eggs2/play.html' : 'eggs/index.html') : 'play.html', 'no-cache', !!g);
     return;
   }
   // яку гру зараз показувати за посиланням /play (сторінки перепитують і перезавантажуються, коли гра змінилась)
   if (req.url.startsWith('/api/live?') || req.url === '/api/live') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ run: MP_ENABLED && runRelay.isOpen(urlRoom(req)) }));
+    const g = liveGame(req);
+    res.end(JSON.stringify({ run: !!g, eggs: g === 'eggs', gp: g === 'gp', br3: g === 'br3' }));   // run — «є інша гра, перезавантажся»
     return;
   }
   // Для пошуковиків (Google / Яндекс): robots.txt і sitemap.xml — публічні, до сесійного гейта.
   // Індексується лише стартова сторінка, API й сторінки гравців — ні.
   if (req.url === '/robots.txt') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
-    res.end('User-agent: *\nDisallow: /api/\nDisallow: /play\nDisallow: /run\nSitemap: ' + SITE_URL + '/sitemap.xml\n');
+    res.end('User-agent: *\nDisallow: /api/\nDisallow: /play\nDisallow: /eggs\nDisallow: /gp\nDisallow: /br3\nSitemap: ' + SITE_URL + '/sitemap.xml\n');
     return;
   }
   if (req.url === '/sitemap.xml') {
@@ -508,11 +538,9 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // «Ледоход» — забіг для всіх глядачів, теж без пароля (вхід — кодом «!1234» у чаті)
-  if (MP_ENABLED && (req.url === '/run' || req.url === '/run/' || req.url.startsWith('/run?'))) {
-    sendAsset(req, res, 'run.html', 'no-cache');
-    return;
-  }
+  if (MP_ENABLED && /^\/eggs\/?(\?|$)/.test(req.url)) { sendAsset(req, res, 'eggs/index.html', 'no-cache', true); return; }   // Egg Guys напряму
+  if (MP_ENABLED && /^\/gp\/?(\?|$)/.test(req.url)) { sendAsset(req, res, 'gp/pilot.html', 'no-cache', true); return; }   // Гран-при напряму
+  if (MP_ENABLED && /^\/br3\/?(\?|$)/.test(req.url)) { sendAsset(req, res, 'br3/play.html', 'no-cache', true); return; }   // Батл Рояль 3 напряму (сторінка стріму /br3/show — нижче, лише з паролем)
 
   // Повідомлення чату від офіційного API Kick (kick-api.js): без пароля, але з перевіркою підпису Kick
   if (req.url.split('?')[0] === '/kick/webhook') { kickApi.handle(req, res); return; }
@@ -658,6 +686,7 @@ const server = http.createServer((req, res) => {
       subsOnly: !!T.subsOnly && subsAllowed(T),
       subsAllowed: subsAllowed(T),
       stakeAllowed: stakeAllowed(T),   // плитка «Крейзи» (STAKE_CHANNELS)
+      newModes: newModesAllowed(T),   // плитки Egg Guys і Гран-при (TEST_CHANNELS / NEW_MODES)
       multistream: !!T.youtube,   // Kick + YouTube: панель показує значки платформ (лише таким стрімерам, напр. zloyn)
       ytNames: T.youtube ? [...T.ytNames] : [],
       ytPlayers: T.youtube ? T.players.filter(n => T.ytPlayers.has(n)) : [],   // учасники з YouTube — окремий список у панелі
@@ -839,7 +868,8 @@ const server = http.createServer((req, res) => {
   // задає інший список каналів (без змінної — лише kosteze231; порожня — нікому)
   if (req.url === '/api/wheel' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ enabled: wheelEnabled(T), config: wheelEnabled(T) ? (T.wheel || null) : null, ts: T.wheelTs || 0 }));
+    res.end(JSON.stringify({ enabled: wheelEnabled(T), config: wheelEnabled(T) ? (T.wheel || null) : null, ts: T.wheelTs || 0,
+      tenant: T.id, legacy: WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()) }));   // legacy — чи може це бути власник старої, спільної на весь браузер копії (wheel.js)
     return;
   }
   if (req.url === '/api/wheel' && req.method === 'POST') {
@@ -949,10 +979,11 @@ const server = http.createServer((req, res) => {
         const { names } = JSON.parse(body);
         if (!Array.isArray(names)) { res.writeHead(400); res.end(JSON.stringify({ error: 'invalid' })); return; }
         let added = 0;
+        const have = new Set(T.players);   // без повного перебору списку на кожен нік: великий файл інакше зупиняв сервер на секунди
         names.forEach(name => {
           const n = String(name).trim().slice(0, 64);
-          if (n && !T.players.includes(n)) {
-            T.players.push(n);
+          if (n && !have.has(n) && T.players.length < 20000) {
+            have.add(n); T.players.push(n);
             added++;
           }
         });
@@ -1125,7 +1156,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  sendAsset(req, res, 'index.html', 'no-cache');
+  if (MP_ENABLED && /^\/br3\/show\/?(\?|$)/.test(req.url)) { sendAsset(req, res, 'br3/index.html', 'no-cache', true); return; }   // Батл Рояль 3: сторінка стріму (у панелі — в iframe, в OBS — окремо; сесія вже перевірена)
+  sendAsset(req, res, 'index.html', 'no-cache', newModesAllowed(T));   // тестовий профіль — нова версія панелі (next/), решта — та сама, що й була
 });
 
 /* ── Мультиплеєр перестрілки: реле /ws/play на ТОМУ Ж http-сервері ──
@@ -1141,13 +1173,38 @@ const playRelay = MP_ENABLED ? createPlayRelay({
   hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T ? T.id : null; },
   playerRoom: (req) => { try { return new URL(req.url, 'http://x').searchParams.get('c') || TENANTS[0].id; } catch { return TENANTS[0].id; } },
 }) : { chatCode: () => false };
-// «Забег»: те саме, але в гру пускаємо всіх, крім блеклисту
-const runRelay = MP_ENABLED ? createRunRelay({
+// Egg Guys: гру рахує сторінка стрімера, глядачі заходять тим самим кодом «!1234»
+const eggsRelay = MP_ENABLED ? createEggsRelay({
   server,
-  hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T ? T.id : null; },
+  hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T && newModesAllowed(T) ? T.id : null; },
   playerRoom: urlRoom,
   isBanned: (room, nick) => { const T = TENANTS.find(t => t.id === room); return !!(T && isBanned(T, nick)); },
 }) : { chatCode: () => false, isOpen: () => false };
+// Гран-при: онлайн-гонку рахує сервер, машинами керують глядачі (той самий вхід кодом із чату)
+const gpRelay = MP_ENABLED ? createGpRelay({
+  server,
+  hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T && newModesAllowed(T) ? T.id : null; },
+  playerRoom: urlRoom,
+  isBanned: (room, nick) => { const T = TENANTS.find(t => t.id === room); return !!(T && isBanned(T, nick)); },
+}) : { chatCode: () => false, isOpen: () => false, hasHost: () => false };
+// Батл Рояль 3: чат пише клітинки, бій рахує сервер (матч завантажується лише тоді, коли стрімер відкрив режим). Відкрити може лише той, кому дозволено нові режими
+const br3Relay = MP_ENABLED ? createBr3Relay({
+  server,
+  hostRoom: (req) => { const T = sessionTenant(getCookie(req, 'session')); return T && newModesAllowed(T) ? T.id : null; },
+  playerRoom: urlRoom,
+  isBanned: (room, nick) => { const T = TENANTS.find(t => t.id === room); return !!(T && isBanned(T, nick)); },
+  ignore: (room, nick) => CHAT_BOTS.has(String(nick || '').toLowerCase()),
+}) : { chatCode: () => false, isOpen: () => false, hasHost: () => false, stats: () => null };
+// яка гра зараз відкрита в каналі; дві одразу бувають лише 15 с після закриття вкладки — тоді вирішує, де ще є ведучий
+function liveGame(req) { const id = urlRoom(req), e = eggsRelay.isOpen(id), g = gpRelay.isOpen(id); if (br3Relay.isOpen(id) && (br3Relay.hasHost(id) || !(e || g))) return 'br3'; return g && (!e || gpRelay.hasHost(id)) ? 'gp' : e ? 'eggs' : ''; }
+
+// WebSocket на невідому адресу (стара сторінка, сканер) — закриваємо самі: інакше сокет лишається без обробника помилок,
+// і перший же обрив з'єднання (ECONNRESET) валить увесь процес
+const WS_PATHS = new Set(MP_ENABLED ? ['/ws/play', '/ws/eggs', '/ws/gp', '/ws/br3'] : []);
+server.on('upgrade', (req, socket) => {
+  socket.on('error', () => { /* клієнт обірвав з'єднання */ });
+  if (!WS_PATHS.has((req.url || '').split('?')[0])) socket.destroy();
+});
 
 // ── Справжня випадковість: random.org (з фолбеком на crypto) ──
 // Чому: розіграш має бути перевірюваним для глядачів — random.org видає
@@ -1379,7 +1436,7 @@ function joinCmdMatch(text, cmd) {
   if (!c) return String(text).trim().startsWith(String(cmd).trim());   // слово з самих «!»
   return t.startsWith(c) && !/^[\p{L}\p{N}\p{M}_]/u.test(t.slice(c.length));
 }
-// ── одне повідомлення чату (Kick або YouTube): панель, коди /play і /run, прогнози, відповідь переможця, реєстрація ──
+// ── одне повідомлення чату (Kick або YouTube): панель, коди /play і Egg Guys, прогнози, відповідь переможця, реєстрація ──
 function handleChat(T, { username, content, color, badges, avatar, platform = 'kick', noJoin = false }) {
   // Відправляємо повідомлення у кастомний чат на фронтенді
   // у режимі TWITCH чат Kick у панелі не показуємо, у режимі KICK — чат Twitch (YouTube — як і було, за своїм тумблером)
@@ -1390,7 +1447,9 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
   // Привʼязка гравця перестрілки: у повідомленні є 4-значний код зі
   // сторінки гравця → реле привʼязує його сокет до цього ніка
   try { playRelay.chatCode(T.id, username, content); } catch (e) { /* реле не валить чат */ }
-  try { runRelay.chatCode(T.id, username, content, platform); } catch (e) { /* реле не валить чат */ }
+  try { eggsRelay.chatCode(T.id, username, content, platform); } catch (e) { /* реле не валить чат */ }
+  try { gpRelay.chatCode(T.id, username, content, platform); } catch (e) { /* реле не валить чат */ }
+  try { br3Relay.chatCode(T.id, username, content, platform); } catch (e) { /* реле не валить чат */ }
 
   // Прогноз для віджета трекера: «!даст 15000» (чат-ботів не слухаємо)
   try { if (!CHAT_BOTS.has(username.toLowerCase())) T.guesses.note(username, content); } catch (e) { /* не валить чат */ }
@@ -1450,8 +1509,8 @@ function startYouTube(T) {
   T.yt = createYouTubeChat({
     handle: T.youtube, keys: YT_KEYS,
     // як часто опитувати: 2 — йде реєстрація або чекаємо відповідь переможця; 1 — відкрита панель; 0 — панель закрита
-    // читаємо YouTube лише під час набору або коли чекаємо відповідь переможця — інакше квота не витрачається
-    busy: () => T.ytOn === false ? 0 : (T.accepting || Object.values(T.checks).some(c => c && c.active)) ? 2 : 0,   // вимкнено тумблером — спить
+    // читаємо YouTube лише під час набору, поки відкрито гру для глядачів (вхід кодом із чату) або коли чекаємо відповідь переможця — інакше квота не витрачається
+    busy: () => T.ytOn === false ? 0 : (T.accepting || eggsRelay.isOpen(T.id) || gpRelay.isOpen(T.id) || br3Relay.isOpen(T.id) || Object.values(T.checks).some(c => c && c.active)) ? 2 : 0,   // вимкнено тумблером — спить
     onMessage: m => {
       if (T.ytOn === false) return;   // вимкнено тумблером у «Связь»
       const badges = [YT_BADGE];

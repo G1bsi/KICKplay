@@ -1,0 +1,107 @@
+/* plinko2.css — «Плинко», нова версія: панель ставки, підсумок і кнопки поверх сцени.
+   Пласко: темне тло, кістяний білий. Напівпрозорих переходів навмисно немає: шар із opacity поверх WebGL Chrome збирає посеред гри. */
+.p2 {
+  --bone: #f2ede3; --ink: #0c0a09; --coal: #14110f; --line: #3a332d; --dim: #a79e91; --font: 'Oswald', 'Bahnschrift SemiCondensed', 'Arial Narrow', system-ui, sans-serif;
+  position: absolute; inset: 0; overflow: hidden; contain: strict; isolation: isolate; background: #060505; color: var(--bone);
+  font: 500 16px/1.2 var(--font); letter-spacing: 0; text-transform: none; text-align: left; -webkit-user-select: none; user-select: none;
+}
+.p2 b, .p2 i { font: inherit; font-style: normal; }
+.p2-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.p2-lane { position: absolute; overflow: hidden; pointer-events: none; }
+/* телефон, поля одне над одним: балка з ніком не завжди в кадрі — тоді нік висить у кутку поля */
+.p2-who { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; gap: 7px; max-width: calc(100% - 16px); box-sizing: border-box; padding: 4px 9px 5px 8px; border-radius: 4px; background: rgba(12, 10, 9, .92); font: 600 17px/1.2 var(--font); white-space: nowrap; visibility: hidden; transform: translateY(-140%); transition: transform .24s cubic-bezier(.2, .9, .3, 1), visibility 0s .24s; }
+.p2-who.on { visibility: visible; transform: none; transition: transform .24s cubic-bezier(.2, .9, .3, 1); }
+.p2-who svg { width: 20px; height: 15px; flex: none; }
+.p2-who span { overflow: hidden; text-overflow: ellipsis; }
+
+/* аватарка лежить на балці поруч із ніком: місце щокадру ставить сцена */
+.p2-av { position: absolute; left: 0; top: 0; width: 64px; height: 64px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; transform-origin: 0 0; will-change: transform; visibility: hidden; background: hsl(var(--h, 30) 34% 34%); }
+.p2-av.on { visibility: visible; }
+.p2-av span { font: 600 36px/1 var(--font); color: #fff; }
+.p2-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; visibility: hidden; }
+.p2-av img.ok { visibility: inherit; }
+
+/* ── підсумок ── */
+.p2-res { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); display: grid; justify-items: center; visibility: hidden; text-align: center; white-space: nowrap; }
+.p2-res.on { visibility: visible; animation: p2res .34s cubic-bezier(.2, .9, .25, 1); }
+.p2-res > * { background: var(--bone); color: var(--ink); }
+.p2-res i { font-weight: 600; font-size: clamp(18px, 3.7vh, 46px); line-height: 1.25; padding: .12em .7em .16em; background: rgba(12, 10, 9, .92); color: var(--bone); }
+.p2-res b { font-weight: 700; font-size: clamp(44px, 13vh, 170px); line-height: 1.04; padding: .02em .3em .06em; }
+.p2-res span { font-weight: 500; font-size: clamp(15px, 2.7vh, 34px); line-height: 1.2; padding: .22em .8em .3em; background: rgba(12, 10, 9, .92); color: #d9d1c4; }
+.p2-duo .p2-res b { font-size: clamp(30px, 10vh, 130px); }
+.p2-res.p2-dbl b { background: #e2a72b; }
+.p2-stack .p2-res { top: 42%; }
+.p2-stack .p2-res b { font-size: clamp(30px, 7vh, 72px); }
+.p2-stack .p2-res i { font-size: clamp(16px, 2.6vh, 24px); }
+.p2-stack .p2-res span { font-size: clamp(14px, 2.1vh, 20px); }
+@keyframes p2res { from { transform: translate(-50%, -50%) scale(.72); } }
+
+/* ── панель ставки ── */
+.p2-side { position: absolute; right: clamp(14px, 3vw, 60px); top: 50%; width: clamp(184px, 14.5vw, 300px); transform: translateY(-50%); display: grid; gap: clamp(8px, 1.4vh, 16px); transition: transform .35s cubic-bezier(.3, .9, .3, 1); }
+.p2-duo .p2-side { right: auto; left: 50%; width: clamp(150px, 12.6vw, 260px); transform: translate(-50%, -50%); }
+.p2-side.off { transform: translate(140%, -50%); visibility: hidden; transition: transform .3s ease-in, visibility 0s .3s; }
+.p2-duo .p2-side.off { transform: translate(-50%, 130vh); }
+.p2-panel { display: grid; gap: clamp(8px, 1.3vh, 14px); padding: clamp(12px, 1.7vh, 20px); background: var(--coal); border-radius: 4px; }
+.p2-panel label { display: grid; gap: 5px; min-width: 0; font: 500 clamp(12px, 1.7vh, 17px)/1.1 var(--font); letter-spacing: .02em; text-transform: none; color: var(--dim); }
+.p2-panel input {
+  box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: .24em .3em .3em; border: 0; border-bottom: 2px solid var(--line); border-radius: 0; outline: none; text-align: center;
+  background: #0b0908; color: var(--bone); font: 600 clamp(18px, 3vh, 34px)/1.15 var(--font); font-variant-numeric: lining-nums; box-shadow: none;
+}
+.p2-panel .p2-bet input { font-size: clamp(24px, 4.6vh, 52px); }
+.p2-panel input:focus { border-color: var(--bone); box-shadow: none; }
+.p2-range { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.p2-panel p { margin: 0; min-height: 1.2em; font: 500 clamp(12px, 1.8vh, 18px)/1.2 var(--font); color: var(--dim); text-align: center; }
+.p2 :is(.p2-mix, .p2-go, .p2-after button) {
+  display: inline-flex; align-items: center; justify-content: center; gap: .55em; width: 100%; min-width: 0; margin: 0; padding: .56em .7em .62em; border: 0; border-radius: 4px; cursor: pointer; box-shadow: none; text-shadow: none; transform: none;
+  font: 600 clamp(15px, 2.2vh, 24px)/1.15 var(--font); letter-spacing: .01em; text-transform: none; white-space: nowrap; color: var(--bone); background: #2a2420; transition: background-color .12s;
+}
+.p2 :is(.p2-mix, .p2-go, .p2-after button) svg { width: 1.15em; height: 1.15em; margin: 0; flex: none; }
+.p2 .p2-mix { font-size: clamp(13px, 1.9vh, 20px); font-weight: 500; }
+.p2 .p2-mix:hover:not(:disabled) { background: #3a322c; }
+.p2 .p2-mix:disabled { color: #6d655b; cursor: default; }
+.p2 :is(.p2-go, .p2-after button:first-child) { color: var(--ink); background: var(--bone); }
+.p2 .p2-go { font-size: clamp(17px, 2.9vh, 34px); }
+.p2 :is(.p2-go, .p2-after button:first-child):hover { background: #fff; }
+.p2 .p2-go[hidden] { display: inline-flex; visibility: hidden; }
+.p2 .p2-after button:not(:first-child) { background: var(--coal); }
+.p2 .p2-after button:not(:first-child):hover { background: #2a2420; }
+.p2-after { display: grid; gap: 10px; }
+.p2-x { position: absolute; z-index: 1; right: clamp(10px, 1.3vw, 24px); top: clamp(10px, 1.3vw, 24px); width: 42px; height: 42px; margin: 0; padding: 0; border: 0; border-radius: 4px; cursor: pointer; color: #cfc7ba; background: var(--coal); font-size: 0; }
+.p2-x::before, .p2-x::after { content: ''; position: absolute; left: 11px; right: 11px; top: 20px; height: 2px; background: currentColor; transform: rotate(45deg); }
+.p2-x::after { transform: rotate(-45deg); }
+.p2-x:hover { color: var(--bone); background: #2a2420; }
+.p2-duo:not(.p2-low) .p2-x { right: auto; left: calc(50% - 21px); }          /* два поля: у проміжку, бо в кутку лежав би на балці з ніком */
+
+/* вузьке вікно: панель — смугою знизу */
+.p2-low .p2-side, .p2-low.p2-duo .p2-side { left: 0; right: 0; top: auto; bottom: 0; width: auto; transform: none; padding: 10px 12px 12px; gap: 8px; background: var(--coal); }
+.p2-low .p2-side.off, .p2-low.p2-duo .p2-side.off { transform: translateY(110%); }
+.p2-low .p2-panel { grid-template-columns: 1fr 1.5fr 1fr; align-items: end; padding: 0; gap: 8px 10px; }
+.p2-low .p2-panel :is(input, .p2-bet input) { font-size: 20px; }
+.p2-low .p2-panel p { grid-column: 1 / 3; text-align: left; grid-row: 2; align-self: center; }
+.p2-low .p2-mix { grid-column: 3; padding: .5em .3em; }
+.p2-low .p2-mix svg { display: none; }
+.p2-low .p2-mix span { font-size: 15px; }
+.p2-low .p2-after { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+
+.p2-wait { position: absolute; left: 50%; top: 50%; width: 120px; height: 2px; margin-left: -60px; overflow: hidden; background: #221d19; visibility: hidden; animation: p2show 0s linear .4s forwards; }
+.p2-wait::after { content: ''; position: absolute; inset: 0; width: 40%; background: var(--bone); animation: p2run 1s linear infinite; }
+@keyframes p2show { to { visibility: visible; } }
+@keyframes p2run { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+
+/* репетиція (plinko2.js, drill) */
+.p2-drill { position: fixed; z-index: 2147483000; background: none; opacity: .01; pointer-events: none; }
+.p2-drill * { pointer-events: none !important; }
+
+/* на сайті: вікно нового режиму має той самий id, що й старе (кнопка ×2 і підтвердження виходу шукають його) */
+#plinko-overlay.p2on { padding: 0; background: #060505; }
+/* кнопка ×2 сайту — під хрестиком: унизу вона лежала на табличках, щойно камера наближалась; у вузькому вікні — вгору ліворуч */
+body:has(#plinko-overlay.p2on.visible) #kp-speed { right: clamp(10px, 1.3vw, 24px); bottom: auto; top: calc(clamp(10px, 1.3vw, 24px) + 54px); }
+body:has(#plinko-overlay.p2on.visible .p2-duo:not(.p2-low)) #kp-speed { right: auto; left: calc(50% - 43px); }
+@media (max-height: 560px) {   /* низьке вікно: під хрестиком стоїть панель ставки */
+  body:has(#plinko-overlay.p2on.visible) #kp-speed { right: calc(clamp(10px, 1.3vw, 24px) + 52px); top: clamp(10px, 1.3vw, 24px); }
+  body:has(#plinko-overlay.p2on.visible .p2-duo:not(.p2-low)) #kp-speed { top: auto; bottom: 10px; }
+  body:has(#plinko-overlay.p2on.visible .p2-duo.p2-free:not(.p2-low)) #kp-speed { bottom: auto; top: calc(clamp(10px, 1.3vw, 24px) + 50px); }      /* шарики летять, панелі нема: унизу кнопка лежала б на іксах */
+}
+body:has(#plinko-overlay.p2on.visible .p2-low) #kp-speed { right: auto; left: 10px; bottom: auto; top: 10px; }
+/* телефон: сторінка сайту під режимом ширша за екран (плашка чату) — поки гра відкрита, не даємо їй розсувати вікно */
+@media (max-width: 900px) { html:has(#plinko-overlay.p2on.visible) { overflow: hidden; } }

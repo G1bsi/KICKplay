@@ -1,0 +1,2355 @@
+  /* ══════════════════════════════════════════════════════════
+     Ігрові екрани й оверлеї панелі (Cash Hunt, рулетка, гонка,
+     револьвер, оголошення переможця, чат-гра…). Каркас панелі —
+     у shell.css, палітра і шкали — у tokens.css.
+     Легасі-псевдоніми лишаються: старі імена змінних ще живуть
+     у секціях мініігор нижче.
+     ══════════════════════════════════════════════════════════ */
+  :root {
+    --kick:         var(--accent);
+    --kick-dark:    var(--accent-dim);
+    --bg-main:      var(--bg);
+    --panel-bg:     var(--surface-1);
+    --panel-border: var(--border);
+    --text-main:    var(--text);
+    --gold:         var(--winner);
+    --red:          var(--danger);
+  }
+
+  /* каркас панелі (база, топбар, картки, поля, кнопки, учасники, чат, переможці) — у shell.css */
+
+/* ── Сітка Cash Hunt ─────────────────────── */
+  /* Панельні hint/progress (стрічка слотів у головній картці) */
+  #hint {
+    text-align: center; font-size: var(--fs-sm); color: var(--text-muted);
+    margin: 8px 0 4px; font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    min-height: 18px; flex-shrink: 0;
+  }
+  #hint b { color: var(--accent); font-size: var(--fs-md); }
+  #progress {
+    text-align: center; font-size: var(--fs-sm); color: var(--text-muted);
+    margin-bottom: 8px; font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    min-height: 18px; flex-shrink: 0;
+  }
+  #progress b { color: var(--accent); font-weight: var(--fw-bold); }
+
+  /* «Фізичний борд» Cash Hunt — товста темна рама з шатром
+     жовтих лампочок по периметру, як борд Crazy Time.
+     Базова геометрія (#cashhunt-area: position/width/flex/gap)
+     задається в секції оверлеїв нижче — тут лише «корпус». */
+  #cashhunt-area {
+    padding: 32px;
+    border-radius: var(--r-xl);
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-3), var(--bloom-accent);
+  }
+  /* Ряди лампочок: чотири смуги точок, кожна прив'язана до свого
+     краю рами — стабільно за будь-якого розміру борда. */
+  #cashhunt-area::before {
+    content: '';
+    position: absolute; inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image:
+      radial-gradient(circle at center, var(--accent-hi) 0 2px, var(--accent) 2px 3.5px, rgba(var(--accent-rgb), 0.30) 3.5px 6.5px, transparent 7px),
+      radial-gradient(circle at center, var(--accent-hi) 0 2px, var(--accent) 2px 3.5px, rgba(var(--accent-rgb), 0.30) 3.5px 6.5px, transparent 7px),
+      radial-gradient(circle at center, var(--accent-hi) 0 2px, var(--accent) 2px 3.5px, rgba(var(--accent-rgb), 0.30) 3.5px 6.5px, transparent 7px),
+      radial-gradient(circle at center, var(--accent-hi) 0 2px, var(--accent) 2px 3.5px, rgba(var(--accent-rgb), 0.30) 3.5px 6.5px, transparent 7px);
+    background-size: 24px 24px;
+    background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+    background-position: left 4px top 4px, left 4px bottom 4px, left 4px top 4px, right 4px top 4px;
+    animation: chLampGlow 1.8s var(--ease-in-out) infinite alternate;
+  }
+  @keyframes chLampGlow {
+    from { opacity: 0.7; }
+    to   { opacity: 1; }
+  }
+  /* Заглиблення ігрового поля всередині рами (решта стилів
+     #cashhunt-grid-wrap — у секції оверлеїв) */
+  #cashhunt-grid-wrap { box-shadow: inset 0 0 42px rgba(0,0,0,0.55); }
+
+  .grid {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    padding: 4px;
+  }
+
+  .cell {
+    aspect-ratio: 1;
+    width: 100%;
+    position: relative;
+    cursor: pointer;
+    perspective: 800px;
+    user-select: none; -webkit-user-select: none;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .cell-inner {
+    width: 100%; height: 100%;
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform var(--t-slow) var(--ease-spring);
+    user-select: none; -webkit-user-select: none;
+  }
+  .cell.flipped .cell-inner { transform: rotateY(180deg); }
+  .cell-face {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: var(--r-md);
+    backface-visibility: hidden;
+    font-family: var(--font-ui);
+    font-weight: var(--fw-black);
+    text-align: center;
+    overflow: hidden;
+    padding: 2px;
+    user-select: none; -webkit-user-select: none;
+    pointer-events: none;
+  }
+  /* Лицьова сторона — чорний тайл зі стікером */
+  .cell-front {
+    background: linear-gradient(160deg, var(--surface-3), var(--surface-2) 60%);
+    border: 1px solid var(--border-strong);
+    color: var(--accent);
+    font-size: 24px;
+    box-shadow: var(--shadow-1);
+    transition: border-color var(--t-fast), box-shadow var(--t-fast), transform var(--t-fast);
+  }
+  .cell-front:hover {
+    border-color: rgba(var(--accent-rgb), 0.5);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.5), 0 0 14px rgba(var(--accent-rgb), 0.18);
+  }
+  /* Зворот — нік учасника, моноширинний, контрастний */
+  .cell-back {
+    transform: rotateY(180deg);
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    font-weight: var(--fw-bold);
+    font-size: 12px;
+    line-height: 1.25;
+    word-break: break-word;
+    box-shadow: inset 0 0 18px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+  .cell.selected .cell-front {
+    border-color: var(--accent);
+    background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.22), rgba(var(--accent-rgb), 0.07) 60%), var(--surface-2);
+    box-shadow: var(--glow-accent), inset 0 0 0 1px rgba(var(--accent-rgb), 0.35);
+    transform: translateY(-2px) scale(1.04);
+  }
+  /* Кульмінація: переможна клітинка — жовта заливка, чорний текст */
+  .cell.winner .cell-back {
+    background: var(--accent-fill);
+    border-color: var(--accent-hi);
+    color: var(--on-accent);
+    font-weight: var(--fw-black);
+    font-size: 14px;
+    animation: winnerGlow 1s var(--ease-in-out) infinite alternate;
+  }
+  @keyframes winnerGlow {
+    from { box-shadow: var(--glow-accent); }
+    to   { box-shadow: var(--glow-accent-strong); }
+  }
+  .cell.revealed { cursor: default; }
+  .selecting .cell:not(.selected):hover .cell-inner { transform: scale(1.05); }
+  .selecting .cell { cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .selecting .cell.selected { cursor: pointer; user-select: none; -webkit-user-select: none; }
+  /* Прибираємо прицільний курсор та будь-яке виділення тексту у клітинках */
+  .selecting * { user-select: none !important; -webkit-user-select: none !important; outline: none !important; }
+  /* В режимі вибору клітинок — знімаємо паддінг/скрол з box,
+     щоб fitGridColumns рахував точну площу і клітинки не обрізались */
+  .box.selecting { padding: 6px; overflow: hidden; }
+
+  /* Мішень у клітинці — згенерований спрайт.
+     Фон спрайтів непрозоро-чорний, тому лицьова сторона клітинки
+     теж майже чорна — квадрат зливається з тайлом. */
+  .cell-target {
+    width: 88%; height: 88%;
+    object-fit: contain;
+    pointer-events: none;
+    border-radius: var(--r-sm);
+  }
+  .cell-front { background: var(--bg); }
+  .cell.selected .cell-front { background: var(--bg); }
+
+  /* ── Пушка Cash Hunt ─────────────────────────
+     Мінімалістична турель під бордом: чорна основа, жовтий ствол.
+     Кут прицілювання задає JS через --aim, довжину лазера — --laser-len. */
+  /* Гармата — згенеровані спрайти в стилі табла (cannon-barrel/base.png):
+     чорний глянець із золотом. Ствол крутиться навколо казенної кулі,
+     що сидить у «колисці» лафета (лафет малюється ПОВЕРХ ствола) */
+  #cannon {
+    position: relative;
+    height: 78px;
+    margin-top: 0;   /* кожен зайвий піксель колонки — мінус кнопкам знизу */
+    display: flex; flex-direction: column; align-items: center;
+    flex-shrink: 0;
+    pointer-events: none;
+  }
+  #cannon-base {
+    position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 116px; height: 52px;
+    background: url('/assets/cannon-base.webp') center bottom / contain no-repeat;
+    border: none; border-radius: 0; box-shadow: none;
+    z-index: 3;
+  }
+  #cannon-base::before, #cannon-base::after { content: none; }
+
+  #cannon-barrel {
+    position: absolute; bottom: 30px; left: 50%;
+    width: 27px; height: 72px;
+    margin-left: -13.5px;
+    transform-origin: 50% 100%;   /* pivot = центр казенної кулі внизу спрайта */
+    transform: rotate(var(--aim, 0deg));
+    transition: transform 0.42s var(--ease-out);
+    background: url('/assets/cannon-barrel.webp') center / contain no-repeat;
+    border-radius: 0; box-shadow: none;
+    filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), 0.18));
+    z-index: 2;
+  }
+  /* живий супровід курсора: коротший перехід, ніж у «важкого» довороту
+     на ціль (0.42s лишається для лока після вибору і пострілу) */
+  #cannon.tracking #cannon-barrel,
+  #cannon.tracking #cannon-laser { transition: transform 0.1s linear; }
+  /* Розкриття переможної клітинки: зростання → повільний перекид →
+     лишається збільшеною над сусідами (fill forwards перекриває .flipped) */
+  #cashhunt-grid .cell.winner-reveal { z-index: 5; }
+  #cashhunt-grid .cell.winner-reveal .cell-inner {
+    animation: chWinFlip 1.25s var(--ease-spring) forwards;
+  }
+  @keyframes chWinFlip {
+    0%   { transform: rotateY(0) scale(1); }
+    38%  { transform: rotateY(0) scale(1.3); }
+    100% { transform: rotateY(180deg) scale(1.34); }
+  }
+  #cashhunt-grid .cell.winner-reveal .cell-back {
+    box-shadow: 0 0 0 2px var(--accent), 0 0 34px 10px rgba(var(--accent-rgb), 0.5);
+  }
+  /* мітка влучання: клітинка, в яку щойно вистрілила гармата */
+  #cashhunt-grid .cell.shot {
+    z-index: 2;
+    animation: chShotPulse 0.8s var(--ease-in-out) infinite alternate;
+  }
+  @keyframes chShotPulse {
+    from { box-shadow: 0 0 0 2px var(--accent), 0 0 10px 2px rgba(var(--accent-rgb), 0.35); }
+    to   { box-shadow: 0 0 0 3px var(--accent-hi), 0 0 26px 8px rgba(var(--accent-rgb), 0.7); }
+  }
+  /* сам «блок дула» намальований у спрайті — елемент лишається якорем спалаху */
+  #cannon-muzzle {
+    position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+    width: 27px; height: 8px;
+    background: none; border: none;
+  }
+  /* Спалах пострілу на дулі */
+  #cannon.firing #cannon-barrel { animation: cannonRecoil 0.30s var(--ease-out); }
+  @keyframes cannonRecoil {
+    0%   { transform: rotate(var(--aim, 0deg)) translateY(0); }
+    25%  { transform: rotate(var(--aim, 0deg)) translateY(9px); }
+    100% { transform: rotate(var(--aim, 0deg)) translateY(0); }
+  }
+  #cannon.firing #cannon-muzzle::after {
+    content: ''; position: absolute; left: 50%; top: -26px; transform: translateX(-50%);
+    width: 34px; height: 34px; border-radius: 50%;
+    background: radial-gradient(circle, #fff 0%, var(--accent-hi) 35%, var(--accent) 60%, transparent 75%);
+    mix-blend-mode: screen;
+    animation: cannonFlash 0.25s ease-out forwards;
+  }
+  @keyframes cannonFlash {
+    0%   { opacity: 0; transform: translateX(-50%) scale(0.4); }
+    30%  { opacity: 1; transform: translateX(-50%) scale(1.15); }
+    100% { opacity: 0; transform: translateX(-50%) scale(0.8); }
+  }
+
+  /* Лазер-приціл: пунктирна жовта лінія від дула до цілі */
+  #cannon-laser {
+    position: absolute; bottom: 30px; left: 50%;   /* якір = pivot ствола */
+    width: 2px; height: var(--laser-len, 0px);
+    margin-left: -1px;
+    transform-origin: 50% 100%;
+    transform: rotate(var(--aim, 0deg));
+    transition: transform 0.42s var(--ease-out), height 0.42s var(--ease-out);
+    background: repeating-linear-gradient(
+      to top,
+      rgba(var(--accent-rgb), 0.85) 0 6px,
+      transparent 6px 12px);
+    opacity: 0;
+    z-index: 1;
+  }
+  #cannon.aiming #cannon-laser { opacity: 0.55; }
+
+  /* Влучання: клітинка здригається і спалахує жовтим */
+  .cell.hit .cell-inner { animation: cellHit 0.4s var(--ease-out); }
+  @keyframes cellHit {
+    0%   { transform: scale(1); }
+    30%  { transform: scale(0.86); box-shadow: 0 0 0 3px var(--accent), var(--glow-accent-strong); }
+    100% { transform: scale(1); }
+  }
+/* ── Гонка & Рулетка (Оверлеї) ───────────────────────────── */
+  /* Повноекранні оверлеї для глядачів: глибокий чорний скрим з легким
+     жовтим bloom зверху, один акцент, моно-ніки. Рулетка — кейс-опенінг:
+     чорна капсула-трек, жовтий променевий вказівник по центру. */
+  #race-overlay, #roulette-overlay, #cashhunt-overlay {
+    position: fixed; inset: 0; z-index: var(--z-overlay);
+    background:
+      radial-gradient(120% 60% at 50% -10%, rgba(var(--accent-rgb), 0.06), transparent 60%),
+      linear-gradient(rgba(8,8,10,0.92), rgba(8,8,10,0.92));
+    display: none;
+    flex-direction: column; align-items: center; justify-content: center;
+    gap: 16px;
+    backdrop-filter: blur(10px);
+  }
+  #race-overlay.visible, #roulette-overlay.visible, #cashhunt-overlay.visible { display: flex; }
+
+  #race-overlay-hint, #roulette-overlay-hint {
+    font-family: var(--font-ui);
+    font-size: var(--fs-xl); font-weight: 800; color: var(--accent);
+    letter-spacing: 2px; text-transform: uppercase;
+    text-shadow: 0 0 18px rgba(var(--accent-rgb), 0.35);
+  }
+
+  /* display:flex вмикає JS інлайном — CSS дає лише геометрію проміжків */
+  #race-overlay-controls, #roulette-overlay-controls { display: flex; gap: 10px; }
+
+  /* Cash Hunt overlay */
+  #cashhunt-area {
+    position: relative;
+    width: min(98vw, 1400px);
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  /* Ховаємо системний курсор в оверлеї під час вибору (заміняємо на кастомний прицільний) */
+  #cashhunt-overlay.selecting-mode { cursor: none; }
+  #cashhunt-overlay.selecting-mode * { cursor: none !important; }
+
+  /* ── Кастомний приціл (DOM, генерується в app.js) ─────────
+     Позиція left/top ставиться з mousemove; сам елемент центрується
+     і масштабується через transform, тому transition тільки на ньому */
+  #cashhunt-crosshair {
+    position: fixed; top: 0; left: 0;
+    width: 52px; height: 52px;
+    pointer-events: none;
+    z-index: 9999;
+    display: none;
+    transform: translate(-50%, -50%);
+    transition: transform 0.16s ease-out;
+    filter: drop-shadow(0 0 9px rgba(255, 217, 61, 0.55));
+  }
+  #cashhunt-crosshair.on { display: block; }
+  /* «Захоплення цілі» над клітинкою — приціл стискається */
+  #cashhunt-crosshair.locked { transform: translate(-50%, -50%) scale(0.76); }
+
+  #cashhunt-crosshair .xh-ring {
+    position: absolute; inset: 9px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 10px rgba(255, 217, 61, 0.65), inset 0 0 8px rgba(255, 217, 61, 0.35);
+    animation: xh-pulse 1.6s ease-in-out infinite;
+  }
+  /* Насічки на 4 сторони; контейнер повільно обертається */
+  #cashhunt-crosshair .xh-ticks {
+    position: absolute; inset: 0;
+    animation: xh-spin 6s linear infinite;
+  }
+  #cashhunt-crosshair .xh-ticks i {
+    position: absolute;
+    width: 2.5px; height: 8px;
+    background: var(--accent);
+    border-radius: 2px;
+    box-shadow: 0 0 6px rgba(255, 217, 61, 0.8);
+  }
+  #cashhunt-crosshair .xh-ticks i:nth-child(1) { top: 0;    left: 50%; transform: translateX(-50%); }
+  #cashhunt-crosshair .xh-ticks i:nth-child(2) { bottom: 0; left: 50%; transform: translateX(-50%); }
+  #cashhunt-crosshair .xh-ticks i:nth-child(3) { left: 0;   top: 50%;  transform: translateY(-50%) rotate(90deg); }
+  #cashhunt-crosshair .xh-ticks i:nth-child(4) { right: 0;  top: 50%;  transform: translateY(-50%) rotate(90deg); }
+  #cashhunt-crosshair .xh-dot {
+    position: absolute; top: 50%; left: 50%;
+    width: 5px; height: 5px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px 2px rgba(255, 217, 61, 0.9);
+  }
+  @keyframes xh-spin { to { transform: rotate(360deg); } }
+  @keyframes xh-pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.55; }
+  }
+  /* підказку прибрано з макета («ВЫБЕРИТЕ N ЯЧЕЕК…» затуляла кнопки при
+     100% зумі); JS далі пише в елемент — він просто прихований */
+  #cashhunt-hint { display: none; }
+  /* рядок «Найдено победителей…» прибраний із макета — JS-очистки
+     елемента лишаються, він просто прихований */
+  #cashhunt-progress-overlay { display: none; }
+  #cashhunt-grid-wrap {
+    background: rgba(0,0,0,0.45); border: 1px solid var(--border); border-radius: var(--r-lg);
+    overflow: hidden; flex: 1;
+    max-height: 75vh;
+    padding: 6px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: var(--shadow-2);
+  }
+  #cashhunt-controls {
+    display: flex; gap: 12px; justify-content: center; flex-shrink: 0;
+  }
+
+  #race-track-area {
+    width: min(98vw, 1560px);
+    aspect-ratio: 12 / 7;
+    max-height: 85vh;
+    position: relative;
+    background: #000;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-xl);
+    overflow: hidden;
+    box-shadow: var(--shadow-3);
+  }
+
+  #roulette-track-area {
+    width: min(90vw, 1100px);
+    position: relative;
+    padding: 40px 0;
+  }
+  /* Центральна зона треку — ледь помітне жовте світло під вказівником */
+  #roulette-track-area::after {
+    content: ''; position: absolute; left: 0; right: 0; top: 40px; bottom: 40px;
+    border-radius: var(--r-xl);
+    background: radial-gradient(150px 130% at 50% 50%, rgba(var(--accent-rgb), 0.10), transparent 70%);
+    z-index: 5; pointer-events: none;
+  }
+
+  #roulette-track {
+    width: 100%; height: 160px;
+    background: linear-gradient(180deg, var(--surface-1), var(--bg));
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-xl);
+    overflow: hidden;
+    position: relative;
+    box-shadow:
+      inset 0 0 60px rgba(0,0,0,0.9),
+      inset 0 1px 0 rgba(255,255,255,0.05),
+      0 24px 60px rgba(0,0,0,0.85);
+  }
+
+  #roulette-track::before, #roulette-track::after {
+    content: ''; position: absolute; top: 0; bottom: 0; width: 120px; z-index: 5; pointer-events: none;
+  }
+  #roulette-track::before { left: 0;  background: linear-gradient(90deg,  var(--bg), transparent); }
+  #roulette-track::after  { right: 0; background: linear-gradient(270deg, var(--bg), transparent); }
+
+  /* transition стрічки задає JS інлайном — у CSS його не задаємо */
+  #roulette-strip {
+    display: flex; align-items: center; height: 100%;
+    position: absolute; left: 0; top: 0;
+    will-change: transform;
+  }
+
+  /* КРИТИЧНО: ширина клітинки рівно 200px — JS хардкодить cellWidth=200 */
+  .roulette-cell {
+    flex: 0 0 200px; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: var(--fw-bold); font-size: 20px;
+    color: var(--text); letter-spacing: 0.5px;
+    border-right: 1px solid var(--border);
+    text-align: center; padding: 0 16px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: var(--surface-2);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
+  }
+  .roulette-cell.win {
+    color: var(--on-accent); background: var(--accent-fill);
+    font-weight: var(--fw-black); font-size: 24px;
+    animation: winnerGlow 0.8s ease infinite alternate;
+    border: none;
+    box-shadow: var(--glow-accent-strong);
+  }
+
+  /* Вказівник — жовтий промінь: вертикальна лінія з glow
+     і два трикутники, зверху і знизу треку */
+  #roulette-pointer {
+    position: absolute; left: 50%; top: 6px; bottom: 6px;
+    width: 2px; transform: translateX(-50%);
+    background: linear-gradient(180deg, var(--accent), rgba(var(--accent-rgb), 0.45) 50%, var(--accent));
+    z-index: 6; border-radius: var(--r-full);
+    box-shadow: var(--glow-accent-strong);
+    pointer-events: none;
+  }
+  #roulette-pointer::before, #roulette-pointer::after {
+    content: ''; position: absolute; left: 50%; transform: translateX(-50%);
+    border-left: 11px solid transparent; border-right: 11px solid transparent;
+    filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), 0.55));
+  }
+  #roulette-pointer::before { top: -2px;    border-top: 14px solid var(--accent); }
+  #roulette-pointer::after  { bottom: -2px; border-bottom: 14px solid var(--accent); }
+  /* ── 🔫 Режим Револьвер ─────────────────── */
+  /* ── 💬 Режим Чат ──────────────────────────── */
+  /* ── 🪂 БАТЛ РОЯЛЬ ── */
+  #royale-overlay {
+    position: fixed; inset: 0; z-index: var(--z-overlay);
+    background: rgba(8, 8, 10, 0.92); backdrop-filter: blur(10px);
+    display: none; flex-direction: column; align-items: center;
+    padding: 16px; gap: 10px; overflow: hidden;
+  }
+  #royale-overlay.visible { display: flex; }
+  #royale-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: center; }
+  #royale-top h2 {
+    font-size: var(--fs-lg); margin: 0;
+    font-family: var(--font-ui); font-weight: var(--fw-black);
+    text-transform: uppercase; letter-spacing: 2px;
+    color: var(--accent);
+    text-shadow: 0 0 18px rgba(var(--accent-rgb), 0.35);
+  }
+  #royale-status {
+    font-size: var(--fs-sm); font-weight: var(--fw-bold);
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--accent-hi);
+    min-height: 18px; text-align: center; letter-spacing: 0.5px;
+  }
+  #royale-main { flex: 1; display: flex; gap: 12px; width: 100%; min-height: 0; align-items: stretch; justify-content: center; }
+  .royale-side {
+    flex: 1 1 0; min-width: 180px; max-width: 620px;
+    background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: var(--r-lg);
+    box-shadow: var(--shadow-2);
+    padding: 10px; overflow: hidden; display: flex; flex-direction: column; gap: 4px;
+  }
+  @media (max-width: 760px) {
+    .royale-side { min-width: 100px; padding: 6px; }
+    #royale-top h2 { font-size: 14px; }
+    #royale-status { font-size: var(--fs-xs); }
+  }
+  .royale-side h3 {
+    font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: 1px;
+    font-weight: var(--fw-black); color: var(--accent); margin: 0 0 6px;
+  }
+  /* список заповнює колонку в кілька стовпців якщо широка */
+  .royale-list {
+    flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 4px; align-content: start; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: var(--surface-4) transparent;
+  }
+  /* чорна пілюля: моно-нік + жовтий номер */
+  .royale-pill {
+    font-size: var(--fs-xs); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    padding: 4px 10px; border-radius: var(--r-full);
+    background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--text);
+    display: flex; justify-content: space-between; gap: 6px;
+    transition: background var(--t-fast), border-color var(--t-fast), opacity var(--t-base);
+  }
+  .royale-pill .nk { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .royale-pill .pos { flex: 0 0 auto; color: var(--accent); font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-micro); font-weight: var(--fw-bold); }
+  .royale-pill.dead {
+    opacity: 0.45; color: var(--text-faint);
+    text-decoration: line-through;
+    text-decoration-color: var(--danger);
+    text-decoration-thickness: 2px;
+  }
+  .royale-pill.dead .pos { color: var(--text-faint); }
+  #royale-stage { position: relative; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; }
+  #royale-map-bg { position: absolute; inset: 0; border-radius: var(--r-md); overflow: hidden; opacity: 0.5; pointer-events: none; z-index: 0; }
+  #royale-map-bg svg, #royale-map-bg img { width: 100%; height: 100%; display: block; object-fit: cover; }
+  /* оболонка сітки; grid-template будує JS — не чіпати */
+  #royale-grid {
+    position: relative; z-index: 1; display: grid; gap: 2px; padding: 8px;
+    border-radius: var(--r-lg); border: 1px solid var(--border);
+    background: rgba(10, 10, 10, 0.45);
+    box-shadow: var(--shadow-2);
+  }
+  /* клітинка — surface-2, але напівпрозора, щоб мапа читалась крізь сітку */
+  .rcell {
+    position: relative;
+    background: rgba(26, 26, 28, 0.55);
+    border: 1px solid var(--border); border-radius: var(--r-xs);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; font-weight: var(--fw-bold); color: var(--text);
+    overflow: hidden;
+    transition: background 0.5s, opacity 0.5s, border-color 0.5s;
+  }
+  .rcell .rcoord {
+    position: absolute; top: 2px; left: 3px;
+    font-size: 11px; font-weight: var(--fw-bold); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    color: var(--accent); pointer-events: none;
+    text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 0 3px rgba(0, 0, 0, 0.9);
+  }
+  .rcell .rocc { font-size: 10px; line-height: 1.1; text-align: center; padding: 1px; word-break: break-all; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .rcell .rbadge { background: var(--accent); color: var(--on-accent); border-radius: var(--r-full); padding: 0 4px; font-size: 9px; font-weight: var(--fw-bold); margin-top: 1px; }
+  /* клітинка поза колом зони — затемнення з червоним відтінком */
+  .rcell.danger {
+    background: linear-gradient(rgba(var(--danger-rgb), 0.14), rgba(var(--danger-rgb), 0.14)) rgba(8, 8, 10, 0.72);
+    border-color: rgba(var(--danger-rgb), 0.4);
+  }
+  .rcell.danger .rcoord { color: rgba(var(--danger-rgb), 0.75); }
+  /* @keyframes redWarn ніде не було визначено — клітинка, яка мала блимати
+     перед ударом червоної зони, стояла нерухомо, і глядач не отримував
+     жодного попередження. */
+  .rcell.redzone-warn { animation: redWarn 0.5s infinite alternate; }
+  @keyframes redWarn {
+    from { background: rgba(var(--danger-rgb), 0.12); box-shadow: inset 0 0 0 1px rgba(var(--danger-rgb), 0.35); }
+    to   { background: rgba(var(--danger-rgb), 0.45); box-shadow: inset 0 0 0 2px var(--danger), var(--glow-danger); }
+  }
+  .rcell.redzone-blast {
+    background: rgba(var(--danger-rgb), 0.65) !important;
+    border-color: rgba(255, 255, 255, 0.9) !important;
+    box-shadow: var(--glow-danger);
+  }
+  .rcell.rwinner {
+    background: var(--accent-fill) !important;
+    border-color: var(--accent-hi) !important;
+    color: var(--on-accent); font-weight: var(--fw-black);
+    animation: winnerGlow 0.8s ease infinite alternate;
+  }
+  .rcell.rwinner .rcoord { color: var(--on-accent); text-shadow: none; }
+  #royale-controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .royale-pill.highlight {
+    background: var(--accent-dim);
+    border-color: rgba(var(--accent-rgb), 0.5);
+    color: var(--accent-hi);
+    outline: 1px solid var(--accent);
+    box-shadow: var(--glow-accent);
+  }
+  .rcell.cell-hover { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 2; box-shadow: var(--glow-accent); }
+  /* непомітна тестова кнопка (олівець) — проявляється при наведенні */
+  #roy-test-btn {
+    position: absolute; left: 12px; bottom: 12px;
+    width: 26px; height: 26px; border-radius: 50%; font-size: 12px;
+    background: transparent; border: 1px solid var(--border);
+    color: var(--text-faint); cursor: pointer; z-index: 5; opacity: 0.3; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: opacity var(--t-base), color var(--t-base), border-color var(--t-base);
+  }
+  #roy-test-btn:hover { opacity: 1; color: var(--text-muted); border-color: var(--border-strong); }
+  /* тестова форма (display:none лишається інлайном у HTML, JS перемикає на flex) */
+  #roy-test-form {
+    position: absolute; left: 14px; bottom: 64px; z-index: 6;
+    flex-direction: column; gap: 6px;
+    width: 230px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: var(--space-3);
+    box-shadow: var(--shadow-2);
+  }
+  /* перестрілка */
+  #royale-shootout {
+    position: fixed; inset: 0; z-index: var(--z-overlay-top);
+    background: rgba(8, 8, 10, 0.92); backdrop-filter: blur(8px);
+    display: none; flex-direction: column; align-items: center; padding: 20px;
+  }
+  #royale-shootout.visible { display: flex; }
+  #royale-shootout h2 {
+    font-size: var(--fs-xl); letter-spacing: 3px; margin: 4px 0 10px;
+    font-weight: var(--fw-black); text-transform: uppercase;
+    color: var(--accent);
+    text-shadow: 0 0 18px rgba(var(--accent-rgb), 0.35);
+  }
+  /* нейтрально-чорна арена замість зеленого градієнта */
+  #rso-arena {
+    position: relative; flex: 1; width: 100%; max-width: 1100px;
+    background: radial-gradient(120% 90% at 50% 0%, var(--surface-2), var(--bg) 75%);
+    border: 1px solid var(--border); border-radius: var(--r-xl);
+    box-shadow: var(--shadow-3);
+    overflow: hidden;
+  }
+  #rso-canvas { display: block; width: 100%; height: 100%; }
+  #rso-winner {
+    position: absolute; inset: 0; display: none; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: rgba(8, 8, 10, 0.88); backdrop-filter: blur(4px);
+    z-index: 5; gap: 4px;
+  }
+  #rso-winner.show { display: flex; }
+  #rso-winner .crown {
+    font-size: 64px; margin-bottom: 4px;
+    filter: drop-shadow(0 0 18px rgba(var(--accent-rgb), 0.55));
+    animation: winnerGlow 0.8s infinite alternate;
+  }
+  #rso-winner .label {
+    font-size: var(--fs-sm); font-weight: var(--fw-black); letter-spacing: 6px;
+    text-transform: uppercase; color: var(--text-muted);
+  }
+  #rso-winner .big {
+    font-size: var(--fs-display); font-weight: var(--fw-black); letter-spacing: 1px;
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums; line-height: 1.1;
+    padding: 12px 48px; margin-top: 8px; border-radius: var(--r-lg);
+    background: var(--accent-fill); color: var(--on-accent);
+    box-shadow: var(--glow-accent-strong), var(--bloom-accent);
+    max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #rso-winner .big.draw { background: var(--surface-3); color: var(--text-muted); box-shadow: none; font-size: var(--fs-2xl); }
+  /* панель камер під ареною */
+  .rso-cam-bar { display: flex; gap: 10px; margin-top: 8px; align-items: center; }
+  #rso-cam-label {
+    font-size: var(--fs-sm); color: var(--text-muted);
+    min-width: 120px; text-align: center; font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+  }
+  /* ── Бонусбуря з чатом — фулскрін-оверлей у три колонки:
+     переможці · поточний переможець · живий чат стріму.
+     Механіка незмінна: display:none → .visible ставить grid 1fr 1fr 1fr. */
+  #chatgame-overlay {
+    position: fixed; inset: 0;
+    z-index: calc(var(--z-overlay) + 2);   /* над гонкою (+0) та револьвером (+1) */
+    background: rgba(8,8,10,0.92);
+    display: none; grid-template-columns: 1fr 1fr 1fr; gap: 0;
+    backdrop-filter: blur(10px);
+  }
+  #chatgame-overlay.visible { display: grid; }
+
+  /* Спільні тонкі скролбари трьох стрічок */
+  #chatgame-winners-list, #chatgame-msgs, #chatgame-chat-box {
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-4) transparent;
+  }
+  #chatgame-winners-list::-webkit-scrollbar,
+  #chatgame-msgs::-webkit-scrollbar,
+  #chatgame-chat-box::-webkit-scrollbar { width: 6px; }
+  #chatgame-winners-list::-webkit-scrollbar-thumb,
+  #chatgame-msgs::-webkit-scrollbar-thumb,
+  #chatgame-chat-box::-webkit-scrollbar-thumb { background: var(--surface-4); border-radius: var(--r-full); }
+
+  /* Центральна колонка — поточний переможець */
+  #chatgame-left {
+    display: flex; flex-direction: column;
+    padding: 28px 24px;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    gap: 14px;
+    background:
+      radial-gradient(90% 42% at 50% -6%, rgba(var(--accent-rgb), 0.10), transparent 65%),
+      rgba(0,0,0,0.35);
+    overflow: hidden;
+  }
+  #chatgame-winner-name {
+    font-family: var(--font-ui);
+    font-size: clamp(34px, 4.2vw, 72px);
+    font-weight: var(--fw-black);
+    line-height: 1.05;
+    color: var(--text);
+    text-align: center; word-break: break-word;
+    text-shadow: 0 0 28px rgba(255,255,255,0.28), 0 0 70px rgba(var(--accent-rgb), 0.18);
+  }
+  #chatgame-timer-block { text-align: center; }
+  #chatgame-timer {
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    font-size: var(--fs-display);
+    font-weight: var(--fw-bold);
+    letter-spacing: -2px;
+    color: var(--accent); line-height: 1;
+    text-shadow: var(--glow-accent-strong);
+  }
+  #chatgame-timer.expiring {
+    color: var(--danger);
+    text-shadow: 0 0 12px rgba(var(--danger-rgb), 0.55), 0 0 48px rgba(var(--danger-rgb), 0.22);
+    animation: timerBlink 0.5s infinite alternate;
+  }
+  #chatgame-sub {
+    font-family: var(--font-ui); font-size: var(--fs-xs); font-weight: var(--fw-black);
+    color: var(--text-muted); letter-spacing: 4px; text-transform: uppercase; margin-top: 6px;
+  }
+  #chatgame-msgs-label {
+    font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase;
+    letter-spacing: 2px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: var(--fw-bold);
+    border-top: 1px solid var(--border); padding-top: 12px;
+  }
+  #chatgame-msgs {
+    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+  }
+  .chatgame-msg-row {
+    display: flex; align-items: flex-start; gap: 8px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: var(--r-md); padding: 8px 10px;
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-xs); color: var(--text);
+    box-shadow: var(--shadow-1);
+  }
+  .chatgame-msg-text { flex: 1; word-break: break-word; line-height: 1.45; }
+  .chatgame-msg-save {
+    flex-shrink: 0; font-size: var(--fs-xs); font-weight: var(--fw-black);
+    text-transform: uppercase; letter-spacing: 0.4px;
+    padding: 5px 12px; border-radius: var(--r-sm);
+    background: var(--accent-fill); color: var(--on-accent); border: none; cursor: pointer;
+    white-space: nowrap;
+    transition: box-shadow var(--t-fast), transform var(--t-fast);
+  }
+  .chatgame-msg-save:hover { box-shadow: 0 4px 16px rgba(var(--accent-rgb), 0.35); transform: translateY(-1px); }
+  #chatgame-no-msgs {
+    color: var(--text-faint); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    font-size: var(--fs-xs); text-align: center; padding: 20px;
+  }
+  #chatgame-controls {
+    display: flex; gap: 12px; flex-shrink: 0; flex-wrap: wrap;
+    justify-content: center; padding-top: 8px;
+  }
+  #chatgame-controls button {
+    font-size: var(--fs-md); padding: 13px 28px; min-width: 200px;
+    border-radius: var(--r-lg);
+  }
+
+  /* Ліва колонка — список переможців */
+  #chatgame-right {
+    display: flex; flex-direction: column;
+    padding: 28px 24px; gap: 12px; overflow: hidden;
+    background: rgba(0,0,0,0.35);
+  }
+  #chatgame-right-title {
+    font-family: var(--font-ui); font-size: var(--fs-lg); font-weight: var(--fw-black);
+    color: var(--accent); text-transform: uppercase; letter-spacing: 2px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    text-shadow: 0 0 18px rgba(var(--accent-rgb), 0.30);
+  }
+  #chatgame-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  #chatgame-winners-list {
+    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+  }
+  .chatgame-winner-row {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: var(--r-md); padding: 12px 14px;
+    display: flex; align-items: flex-start; gap: 10px;
+    box-shadow: var(--shadow-1);
+    animation: rowPop var(--t-slow) var(--ease-spring);
+    transition: border-color var(--t-fast), background var(--t-fast);
+  }
+  .chatgame-winner-row:hover { border-color: rgba(var(--accent-rgb), 0.30); background: var(--surface-3); }
+  .chatgame-winner-row .cg-num {
+    min-width: 26px; height: 26px; padding: 0 7px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: var(--fs-xs); font-weight: var(--fw-bold); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    color: var(--on-accent); background: var(--accent);
+    border-radius: var(--r-full); flex-shrink: 0;
+    box-shadow: 0 2px 10px rgba(var(--accent-rgb), 0.25);
+  }
+  .chatgame-winner-info { flex: 1; min-width: 0; }
+  .chatgame-winner-info .cg-nick {
+    font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--text);
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0.3px; word-break: break-word;
+    user-select: text; -webkit-user-select: text; cursor: text;
+  }
+  .chatgame-winner-info .cg-slot {
+    font-size: var(--fs-sm); color: var(--accent); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    margin-top: 3px; word-break: break-word;
+    user-select: text; -webkit-user-select: text; cursor: text;
+  }
+  .chatgame-winner-info .cg-slot.empty { color: var(--text-faint); font-style: italic; }
+  .chatgame-delete-btn {
+    flex-shrink: 0; background: transparent; border: 1px solid var(--border-strong);
+    color: var(--text-faint); border-radius: var(--r-sm); width: 30px; height: 30px;
+    font-size: var(--fs-md); cursor: pointer;
+    transition: border-color var(--t-fast), color var(--t-fast), background var(--t-fast);
+    display: flex; align-items: center; justify-content: center;
+    line-height: 1; padding: 0;
+  }
+  .chatgame-delete-btn:hover {
+    border-color: var(--danger); color: var(--danger);
+    background: rgba(var(--danger-rgb), 0.10);
+  }
+
+  /* Форми ручного додавання/редагування:
+     display:none інлайном у розмітці, JS вмикає flex */
+  #cg-add-form, #cg-edit-form {
+    flex-direction: column; gap: 6px; margin-top: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 10px;
+    flex-shrink: 0;
+  }
+  #cg-edit-form {
+    background: var(--accent-dim);
+    border-color: rgba(var(--accent-rgb), 0.30);
+  }
+  #cg-add-form input, #cg-edit-form input { padding: 8px 10px; font-size: var(--fs-sm); }
+  .cg-form-row { display: flex; gap: 6px; }
+  .cg-form-row button { flex: 1; margin: 0; font-size: var(--fs-xs); padding: 8px 10px; }
+  .cg-add-btn { margin-top: 8px; width: 100%; flex-shrink: 0; }
+  .cg-empty {
+    color: var(--text-faint); font-size: var(--fs-xs);
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; padding: 20px;
+  }
+
+  /* ── Чат-панель оверлею Бонусбурі ─────── */
+  #chatgame-chat-panel {
+    display: flex; flex-direction: column;
+    border-left: 1px solid var(--border);
+    background: rgba(0,0,0,0.35);
+    overflow: hidden;
+  }
+  #chatgame-chat-title {
+    font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-black);
+    color: var(--accent); letter-spacing: 2px; text-transform: uppercase;
+    padding: 16px 18px 12px; border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #chatgame-chat-box {
+    flex: 1; overflow-y: auto; padding: 10px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  #chatgame-chat-box .chat-msg { font-size: var(--fs-xs); }
+  /* ── Револьвер: оверлей рулетки ─────────────────────────────
+     Чорний граніт замість сталі, латунь камор → жовтий акцент.
+     Розміри area/frame/cylinder/chamber і position-механіку міряє
+     та крутить JS — їх не чіпаємо, тільки матеріал і світло. */
+  #revolver-overlay {
+    position: fixed; inset: 0; z-index: var(--z-overlay);
+    background: rgba(8,8,10,0.92);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    gap: var(--space-5); backdrop-filter: blur(10px);
+  }
+  #revolver-overlay.visible { display: flex; }
+  #revolver-overlay-hint {
+    font-family: var(--font-ui); font-size: var(--fs-xl); font-weight: var(--fw-black);
+    color: var(--accent); letter-spacing: 2px; text-transform: uppercase;
+    text-shadow: 0 0 18px rgba(var(--accent-rgb), 0.45); text-align: center;
+  }
+  #revolver-area {
+    position: relative; width: 520px; height: 520px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  @keyframes recoilShake {
+    0%   { transform: translate(0,0) rotate(0deg) scale(1); }
+    8%   { transform: translate(-4px, 18px) rotate(-2deg) scale(1.03); }
+    20%  { transform: translate(6px, -12px) rotate(1.5deg) scale(0.97); }
+    40%  { transform: translate(-3px, 7px) rotate(-1deg) scale(1.01); }
+    65%  { transform: translate(2px, -3px) rotate(0.5deg) scale(0.99); }
+    100% { transform: translate(0,0) rotate(0deg) scale(1); }
+  }
+  .shake-anim { animation: recoilShake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+
+  /* Зовнішнє кільце (рама барабана) — шліфований чорний граніт:
+     нейтральні сірі без синяви, світлий кант зверху, ледь помітний
+     жовтий bloom навколо, щоб рама жила в одному світлі з панеллю */
+  #revolver-frame {
+    position: absolute;
+    width: 430px; height: 430px; border-radius: 50%;
+    background: conic-gradient(from 0deg,
+      var(--surface-1) 0%, var(--surface-4) 8%, #0d0d0e 15%, var(--surface-4) 22%,
+      #101011 30%, var(--surface-3) 38%, #0b0b0c 45%, var(--border-strong) 52%,
+      var(--surface-1) 60%, var(--surface-4) 68%, #0d0d0e 75%, var(--surface-4) 82%,
+      #101011 90%, var(--surface-3) 97%, var(--surface-1) 100%);
+    border: 3px solid var(--border-strong);
+    box-shadow:
+      0 0 0 2px #0a0a0b,
+      0 0 0 5px var(--surface-3),
+      0 25px 70px rgba(0,0,0,0.95),
+      0 0 90px rgba(var(--accent-rgb), 0.07),
+      inset 0 2px 0 rgba(255,255,255,0.06);
+    z-index: 1;
+  }
+
+  /* Сам барабан (обертається) */
+  #revolver-cylinder {
+    width: 380px; height: 380px; border-radius: 50%;
+    background:
+      radial-gradient(circle at 38% 35%, var(--surface-4) 0%, var(--surface-1) 35%, #060607 65%, #000 100%);
+    border: 6px solid var(--surface-3);
+    box-shadow:
+      inset 0 3px 8px rgba(255,255,255,0.06),
+      inset 0 -3px 8px rgba(0,0,0,0.9),
+      inset 0 0 50px #000,
+      0 0 0 2px #0a0a0b;
+    position: relative; z-index: 2;
+  }
+  /* Центральна вісь (шпиндель) */
+  #revolver-cylinder::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%,-50%);
+    width: 48px; height: 48px; border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, var(--border-strong) 0%, var(--surface-2) 50%, #000 100%);
+    border: 3px solid var(--surface-3);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.9), inset 0 1px 2px rgba(255,255,255,0.14);
+  }
+
+  /* Дуло (трикутник-вказівник) — жовтий, зі світінням акценту */
+  #revolver-barrel-indicator {
+    position: absolute; top: 52px; left: 50%;
+    transform: translateX(-50%);
+    width: 0; height: 0;
+    border-left: 12px solid transparent;
+    border-right: 12px solid transparent;
+    border-top: 22px solid var(--accent);
+    filter: drop-shadow(0 0 8px rgba(var(--accent-rgb), 0.9)) drop-shadow(0 0 20px rgba(var(--accent-rgb), 0.5));
+    z-index: 5;
+    animation: pulseMuzzle 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes pulseMuzzle {
+    from { filter: drop-shadow(0 0 6px rgba(var(--accent-rgb), 0.7)); opacity: 0.85; }
+    to   { filter: drop-shadow(0 0 16px rgba(var(--accent-rgb), 1)) drop-shadow(0 0 34px rgba(var(--accent-rgb), 0.5)); opacity: 1; }
+  }
+
+  /* Камора патрону — латунне кільце нашого жовтого навколо
+     темного «порохового» нутра */
+  .rev-chamber {
+    width: 88px; height: 88px; border-radius: 50%;
+    background:
+      radial-gradient(circle at 40% 38%, rgba(var(--accent-rgb), 0.26) 0%, rgba(var(--accent-rgb), 0.10) 40%, rgba(0,0,0,0) 72%),
+      radial-gradient(circle, #141414 0%, #000 100%);
+    border: 3px solid var(--accent-deep);
+    box-shadow:
+      inset 0 2px 6px rgba(var(--accent-rgb), 0.25),
+      inset 0 0 20px rgba(0,0,0,0.85),
+      0 0 12px rgba(0,0,0,0.9),
+      inset 0 -2px 4px rgba(var(--accent-rgb), 0.12);
+    position: absolute; left: 50%; top: 50%;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; transition: all 0.35s var(--ease-out);
+  }
+  /* Відблиск всередині камори */
+  .rev-chamber::before {
+    content: '';
+    position: absolute; top: 8%; left: 15%;
+    width: 30%; height: 25%;
+    background: radial-gradient(ellipse, rgba(var(--accent-rgb), 0.22) 0%, transparent 100%);
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .rev-chamber-inner {
+    color: var(--accent-hi); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    font-size: var(--fs-xs); font-weight: var(--fw-bold); text-align: center;
+    word-break: break-word; padding: 6px; z-index: 2; line-height: 1.15;
+    text-transform: uppercase;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(var(--accent-rgb), 0.35);
+    transition: all 0.35s var(--ease-in-out);
+  }
+  /* Вигоріла камора: чорне обвуглене нутро + червоний хрест */
+  .rev-chamber.eliminated {
+    background: radial-gradient(circle, #050505 0%, #000 100%);
+    border-color: var(--surface-2);
+    box-shadow:
+      inset 0 0 30px #000,
+      inset 0 0 10px rgba(var(--danger-rgb), 0.22),
+      0 0 4px rgba(0,0,0,0.5);
+  }
+  .rev-chamber.eliminated::before { opacity: 0; }
+  .rev-chamber.eliminated::after {
+    content: '✕';
+    position: absolute; inset: 0; z-index: 3;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-ui); font-size: 34px; font-weight: var(--fw-black);
+    color: var(--danger); opacity: 0.9;
+    text-shadow: 0 0 14px rgba(var(--danger-rgb), 0.55);
+    pointer-events: none;
+    animation: revCrossIn var(--t-slow) var(--ease-out) both;
+  }
+  @keyframes revCrossIn {
+    from { opacity: 0; transform: scale(2.2) rotate(-30deg); }
+    to   { opacity: 0.9; transform: scale(1) rotate(0deg); }
+  }
+  .rev-chamber.eliminated .rev-chamber-inner { opacity: 0; transform: scale(0.3); }
+  /* Камора-переможець: суцільна жовта заливка + сильне світіння */
+  .rev-chamber.winner {
+    background: radial-gradient(circle at 40% 35%, var(--accent-hi) 0%, var(--accent) 50%, var(--accent-deep) 100%);
+    box-shadow:
+      var(--glow-accent-strong),
+      0 0 70px rgba(var(--accent-rgb), 0.35),
+      inset 0 0 15px rgba(255,255,255,0.45);
+    border-color: var(--accent-hi); z-index: 4;
+  }
+  .rev-chamber.winner .rev-chamber-inner {
+    color: var(--on-accent); font-size: var(--fs-xs); font-weight: var(--fw-bold); text-shadow: none;
+  }
+
+  /* Ефект вистрілу — вищий (над барабаном), жовто-білий спалах */
+  .muzzle-flash {
+    position: absolute;
+    top: 40px;
+    left: 50%; transform: translateX(-50%);
+    width: 180px; height: 180px;
+    background: radial-gradient(circle,
+      #fff 0%, #fff 8%,
+      var(--accent-hi) 16%,
+      var(--accent) 30%,
+      var(--accent-deep) 48%,
+      transparent 70%);
+    opacity: 0; z-index: 100; pointer-events: none; border-radius: 50%;
+    mix-blend-mode: screen;
+    animation: flashBurst 0.22s ease-out forwards;
+  }
+  @keyframes flashBurst {
+    0%   { opacity: 0; transform: translateX(-50%) scale(0.3); }
+    15%  { opacity: 1; transform: translateX(-50%) scale(1.1); }
+    50%  { opacity: 0.85; transform: translateX(-50%) scale(1.0); }
+    100% { opacity: 0; transform: translateX(-50%) scale(0.7); }
+  }
+  /* Іскри після пострілу */
+  .spark {
+    position: absolute; top: -60px; left: 50%;
+    width: 3px; height: 3px; border-radius: 50%;
+    background: var(--accent-hi);
+    box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.8);
+    pointer-events: none; z-index: 99;
+    animation: sparkFly 0.4s ease-out forwards;
+  }
+  @keyframes sparkFly {
+    0%   { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    100% { opacity: 0; transform: translate(var(--sx), var(--sy)) scale(0); }
+  }
+
+  .race-close-btn {
+    position: absolute; top: -50px; right: 0; z-index: 4;
+    background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text-muted);
+    width: 44px; height: 44px; border-radius: var(--r-sm);
+    font-size: 20px; line-height: 1; cursor: pointer;
+    transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);
+  }
+  .race-close-btn:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-dim); }
+  /* ── Оголошення переможця: див. блок «Золота картка» в кінці файлу ── */
+  /* Частинки */
+  /* Було z-index 9997 — нижче за #winner-announce з його скримом
+     і backdrop-filter. Конфеті горіли крізь затемнення на ~15%
+     яскравості й були розмиті. Тепер — var(--z-particle), поверх
+     оверлея оголошення. */
+  .wa-particle {
+    position: fixed; pointer-events: none; border-radius: 50%; z-index: var(--z-particle);
+    animation: waPart 2s var(--ease-out) forwards;
+    box-shadow: 0 0 10px currentColor;
+  }
+  @keyframes waPart {
+    0%   { transform: translate(0, 0) scale(1); opacity: 1; }
+    100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+  }
+
+  /* ── Гонка: 3D-оверлей (позиції/z-index локальні всередині
+     контейнера гонки — не чіпаємо, лише поверхневу мову) ─────── */
+  #race-overlay-controls, #roulette-overlay-controls { display: flex; gap: var(--space-3); margin-top: 10px; }
+
+  #race-standings {
+    position: absolute; top: 16px; left: 16px; z-index: 4;
+    width: 220px; max-height: calc(100% - 32px);
+    background: rgba(8, 8, 10, 0.82);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: var(--r-lg);
+    padding: var(--space-4);
+    font-family: var(--font-ui);
+    overflow-y: auto;
+    pointer-events: none;
+    box-shadow: var(--shadow-2);
+  }
+  .standings-title {
+    font-size: var(--fs-md); font-weight: var(--fw-black); color: var(--text);
+    text-transform: uppercase; letter-spacing: 1.5px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-3); margin-bottom: var(--space-3);
+  }
+  .standing-row {
+    display: flex; align-items: center;
+    padding: 8px 0;
+    font-weight: var(--fw-bold); font-size: var(--fs-sm); color: var(--text);
+  }
+  .standing-row.winner {
+    color: var(--accent); font-weight: var(--fw-black);
+    text-shadow: 0 0 8px rgba(var(--accent-rgb), 0.35);
+  }
+  .standing-pos { width: 24px; color: var(--text-faint); font-size: var(--fs-xs); font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: var(--fw-bold); }
+  .standing-swatch { width: 10px; height: 10px; border-radius: 50%; margin-right: var(--space-3); flex-shrink: 0; }
+  .standing-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .standing-lap { font-size: var(--fs-xs); color: var(--text-faint); font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: var(--fw-bold); }
+
+  .car-label-3d {
+    position: absolute; transform: translate(-50%, -100%);
+    background: rgba(8, 8, 10, 0.78); color: var(--text);
+    padding: 6px 12px; border-radius: var(--r-sm);
+    font-size: var(--fs-sm); font-weight: var(--fw-black);
+    font-family: var(--font-ui);
+    text-transform: uppercase; letter-spacing: 0.5px;
+    border-bottom: 3px solid var(--car-color, #888);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+    transition: left 0.05s linear, top 0.05s linear;
+    backdrop-filter: blur(4px);
+  }
+  .car-label-3d.winner {
+    background: var(--accent-fill); color: var(--on-accent);
+    border-bottom-color: #fff;
+    box-shadow: var(--glow-accent-strong);
+    animation: winnerGlow 0.6s ease infinite alternate;
+  }
+
+  #race-countdown {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: clamp(96px, 16vw, 150px); font-weight: var(--fw-black); color: var(--accent);
+    font-family: var(--font-ui);
+    text-shadow: 0 0 50px rgba(var(--accent-rgb), 0.55);
+    z-index: 3; pointer-events: none;
+  }
+
+  /* Підказки керування 3D */
+  #race-controls-hint {
+    position: absolute;
+    bottom: 16px;
+    right: 16px;
+    background: rgba(8, 8, 10, 0.82);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: var(--space-3) var(--space-4);
+    font-size: var(--fs-xs);
+    font-family: var(--font-ui);
+    color: var(--text-muted);
+    z-index: 10;
+    pointer-events: none;
+    line-height: 1.6;
+    text-align: right;
+    box-shadow: var(--shadow-1);
+    backdrop-filter: blur(6px);
+  }
+  #race-controls-hint b { color: var(--accent); font-weight: var(--fw-black); }
+
+
+  /* ── Табло Cash Hunt: згенерована 3D-рама ───────────────────
+     board.png — фронтальний рендер корпусу з лампами (16:9).
+     Внутрішня чиста зона виміряна по пікселях: паддінги нижче
+     садять сітку точно в «екран» рами. Сітка завжди заповнює
+     зону повністю (rows×cols рахує fitGridColumns, хвіст
+     добивають .dummy-заглушки). */
+  #cashhunt-area {
+    display: block;
+    position: relative;
+    aspect-ratio: 16 / 9;
+    /* 132vh: щоб при 100% зумі під табло влазили пушка і кнопки
+       (борд-height + прогрес + пушка + слот кнопок + gaps ≈ 92vh) */
+    width: min(96vw, 132vh);
+    max-height: none;
+    background: url('/assets/board.webp') center / 100% 100% no-repeat;
+    border: none;
+    box-shadow: none;               /* фон картинки прозорий — прямокутна тінь виказала б межі */
+    border-radius: 0;
+  }
+  /* CSS-лампочки і стара рама вимкнені — все це вже намальовано в board.png */
+  #cashhunt-area::before { content: none; }
+
+  /* ── Живі вогники поверх намальованих лампочок ─────────────
+     div-и генерує initCashhuntBulbs() (app.js): координати у % від
+     табло, тому при ресайзі вогники лишаються на своїх лампочках */
+  .ch-bulb {
+    position: absolute;
+    width: 1.5%;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(circle,
+      rgba(255, 244, 200, 0.95) 0%,
+      rgba(255, 217, 61, 0.8) 38%,
+      rgba(255, 217, 61, 0) 72%);
+    box-shadow: 0 0 8px 2px rgba(255, 217, 61, 0.4);
+    opacity: 0.5;
+    animation: ch-twinkle calc(var(--tw-dur, 1.8s) * var(--tw-rate, 1)) ease-in-out infinite alternate;
+    will-change: opacity;
+  }
+  /* «біжучий вогонь»: вікно з трьох вогників, що котиться по колу */
+  .ch-bulb.ch-run { animation: none; opacity: 1; }
+  @keyframes ch-twinkle { from { opacity: 0.15; } to { opacity: 0.85; } }
+  /* у фазі reveal мерехтіння швидшає */
+  #cashhunt-area.bulbs-fast { --tw-rate: 0.45; }
+
+  #cashhunt-grid-wrap {
+    /* Відсотки inset рахуються від самої рами — сітка сидить точно в «екрані» */
+    position: absolute;
+    inset: 10.7% 14.1% 12% 14.1%;
+    width: auto; height: auto;
+    max-height: none;
+    padding: 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    border-radius: 0;
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #cashhunt-grid { gap: 6px; }
+  /* Клітинки розтягуються у свої грід-треки (ледь прямокутні — це ок) */
+  #cashhunt-grid .cell { aspect-ratio: auto; width: 100%; height: 100%; }
+
+  /* Вивіска — на верхньому барі рами */
+  #cashhunt-title {
+    position: absolute;
+    top: 1.6%; left: 0; right: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-ui);
+    font-size: clamp(14px, 2.4vh, 24px);
+    font-weight: var(--fw-black);
+    letter-spacing: 8px; text-indent: 8px;
+    color: var(--accent);
+    text-transform: uppercase;
+    text-shadow: 0 0 18px rgba(var(--accent-rgb), 0.5);
+    user-select: none;
+    pointer-events: none;
+  }
+
+  /* ── Інтро табло: слот-прокрутка колонками ─────────────────── */
+  /* Стрічка в клітинці: 4 сегменти (перший = останній), їде вниз
+     безшовним лупом. Однакова фаза в колонці → колонка читається
+     як суцільний барабан. */
+  .slot-reel {
+    position: absolute; top: 0; bottom: 0; left: 0;
+    width: 400%;
+    display: flex; flex-direction: row;
+    animation: reelScroll 0.3s linear infinite;
+    filter: blur(1.4px);
+    will-change: transform;
+    pointer-events: none;
+  }
+  .reel-seg { flex: 0 0 25%; display: flex; align-items: center; justify-content: center; }
+  .reel-seg img { width: 86%; height: 86%; object-fit: contain; }
+  @keyframes reelScroll {
+    from { transform: translateX(-75%); }
+    to   { transform: translateX(0); }
+  }
+  /* Під стрічкою власну мішень ховаємо */
+  .reeling .cell-front .cell-target { visibility: hidden; }
+  .cell.stopped .cell-target { visibility: visible; }
+
+  /* Зупинка колонки — пружний «стук» досадки */
+  .cell.stopped .cell-target {
+    animation: slotStop 0.34s var(--ease-spring);
+  }
+  @keyframes slotStop {
+    0%   { transform: translateX(-14%); }
+    55%  { transform: translateX(5%); }
+    100% { transform: translateX(0); }
+  }
+
+  /* ── Звороти з ніками: охайні плашки ─────────────────────────
+     Нік масштабується від розміру клітинки (cqw), максимум 2 рядки
+     з трикрапкою — жодних обрізаних посередині літер. */
+  .cell { container-type: size; }
+  .cell-back {
+    font-size: clamp(8px, 24cqw, 15px);
+    line-height: 1.2;
+    padding: 5%;
+    letter-spacing: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cell-back .nick {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-all;
+    text-align: center;
+  }
+
+  /* ── Револьвер: згенеровані 3D-моделі ─────────────────────────
+     Барабан — revolver/cylinder.png (6 камор, перша на 12 годин),
+     патрони/гільзи/курок/куля — спрайти з revolver/. Геометрія камор
+     виміряна по пікселях і задається JS (REV_RING / REV_CH). */
+  #revolver-area {
+    width: min(66vh, 560px); height: min(66vh, 560px);
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+  }
+  /* м'яке світло за барабаном замість старої CSS-рами */
+  #revolver-frame {
+    position: absolute; inset: 4%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(var(--accent-rgb), 0.16) 0%, rgba(var(--accent-rgb), 0.05) 45%, transparent 70%);
+    border: none; box-shadow: none;
+    filter: blur(6px);
+    z-index: 0;
+  }
+  #revolver-cylinder {
+    width: 92%; height: 92%;
+    border-radius: 50%;
+    border: none;
+    background: url('/assets/revolver/cylinder.webp') center / contain no-repeat;
+    box-shadow: 0 30px 70px rgba(0,0,0,0.85), 0 0 60px rgba(var(--accent-rgb), 0.08);
+    position: relative; z-index: 2;
+  }
+  #revolver-cylinder::after { content: none; }   /* вісь уже на моделі */
+
+  /* Курок над каморою 12 годин; при пострілі б'є вниз */
+  #revolver-barrel-indicator {
+    position: absolute;
+    top: -2%; left: 50%;
+    width: 13%; height: 17%;
+    margin-left: -6.5%;
+    border: none; transform: none;
+    background: url('/assets/revolver/hammer.webp') center bottom / contain no-repeat;
+    filter: drop-shadow(0 6px 14px rgba(0,0,0,0.8)) drop-shadow(0 0 10px rgba(var(--accent-rgb), 0.25));
+    transform-origin: 50% 90%;
+    animation: none;
+    z-index: 5;
+    transition: transform 0.12s var(--ease-out);
+  }
+  #revolver-barrel-indicator.strike { animation: hammerStrike 0.42s var(--ease-out); }
+  @keyframes hammerStrike {
+    0%   { transform: rotate(0deg) translateY(0); }
+    18%  { transform: rotate(-18deg) translateY(-4%); }
+    34%  { transform: rotate(6deg) translateY(7%); }
+    100% { transform: rotate(0deg) translateY(0); }
+  }
+
+  /* Куля: невидима, при пострілі пролітає від курка в камору 12 годин */
+  #revolver-bullet {
+    position: absolute;
+    top: 6%; left: 50%;
+    width: 13%; height: auto;
+    margin-left: -6.5%;
+    transform: rotate(90deg) translateX(-20%);
+    opacity: 0; pointer-events: none; z-index: 6;
+  }
+  #revolver-bullet.flying { animation: bulletFly 0.22s linear forwards; }
+  @keyframes bulletFly {
+    0%   { opacity: 0; transform: rotate(90deg) translateX(-30%) scale(0.9); }
+    20%  { opacity: 1; }
+    100% { opacity: 0; transform: rotate(90deg) translateX(95%) scale(0.7); }
+  }
+
+  /* Камора = патрон-спрайт з ніком на латунному денці */
+  .rev-chamber {
+    background: url('/assets/revolver/live.webp') center / contain no-repeat !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 50%;
+    overflow: visible;
+    transition: transform 0.35s var(--ease-out), opacity 0.3s, filter 0.35s;
+  }
+  .rev-chamber::before { content: none; }
+  /* Заряджання: патрон з'являється, «сідаючи» в камору */
+  .rev-chamber.loading { opacity: 0; }
+  .rev-chamber.loaded  { animation: chamberLoad 0.32s var(--ease-spring); }
+  @keyframes chamberLoad {
+    0%   { opacity: 0; filter: brightness(1.6); }
+    60%  { opacity: 1; }
+    100% { opacity: 1; filter: brightness(1); }
+  }
+  .rev-chamber-inner {
+    color: #1a1400;
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    font-size: clamp(9px, 12cqw, 14px);
+    font-weight: var(--fw-black);
+    text-shadow: 0 1px 0 rgba(255,255,255,0.35);
+    text-transform: none;
+    line-height: 1.15;
+    padding: 18%;
+    width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    text-align: center; word-break: break-all;
+    overflow: hidden;
+  }
+  .rev-chamber { container-type: size; }
+
+  /* Вибито: гільза замість патрона, нік зникає */
+  .rev-chamber.eliminated {
+    background-image: url('/assets/revolver/spent.webp') !important;
+    filter: brightness(0.75) saturate(0.6);
+  }
+  .rev-chamber.eliminated::after { content: none; }
+  .rev-chamber.eliminated .rev-chamber-inner { opacity: 0; transform: none; }
+
+  /* Переможець: патрон горить жовтим */
+  .rev-chamber.winner {
+    background-image: url('/assets/revolver/live.webp') !important;
+    filter: brightness(1.15) drop-shadow(0 0 14px rgba(var(--accent-rgb), 0.9)) drop-shadow(0 0 40px rgba(var(--accent-rgb), 0.45));
+  }
+  .rev-chamber.winner .rev-chamber-inner { color: #000; font-size: clamp(9px, 12cqw, 14px); }
+
+  /* Спалах — біля курка (дула), не по центру */
+  .muzzle-flash { top: -4%; }
+
+  /* ── Револьвер: правки після перегляду ───────────────────────── */
+  /* Барабан не стрибає: оверлей складається зверху, слот під кнопки
+     має фіксовану висоту незалежно від display кнопок */
+  #revolver-overlay { justify-content: flex-start; padding-top: 6vh; gap: 14px; }
+  #revolver-overlay-hint { min-height: 1.4em; }
+  .rev-controls-slot {
+    min-height: 84px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #revolver-overlay-controls { margin-top: 0 !important; }
+
+  /* Нік — темна плашка з білим текстом поверх латунного денця:
+     чорний текст на латуні не читався */
+  .rev-chamber-inner {
+    width: 64%; height: 64%;
+    margin: 18%;
+    padding: 6%;
+    border-radius: 50%;
+    background: rgba(10, 10, 12, 0.78);
+    border: 1px solid rgba(var(--accent-rgb), 0.45);
+    box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.9);
+    font-size: clamp(8px, 11.5cqw, 13px);
+    box-sizing: border-box;
+  }
+  .rev-chamber.winner .rev-chamber-inner {
+    color: var(--accent-hi);
+    border-color: var(--accent);
+    text-shadow: 0 0 8px rgba(var(--accent-rgb), 0.7);
+  }
+
+  /* ── Cash Hunt: правки після перегляду ───────────────────────── */
+  /* Табло не стрибає: компонуємо згори, під кнопки — слот фіксованої висоти */
+  #cashhunt-overlay { justify-content: flex-start; padding-top: 3vh; gap: 10px; }
+  .ch-controls-slot {
+    min-height: 56px;   /* кнопки ~44px; вище — слот виштовхував себе за 100vh */
+    display: flex; align-items: center; justify-content: center;
+  }
+  #cashhunt-controls { margin-top: 0 !important; }
+
+  /* Вивіска — точно в барі рами. Бар на board.png займає по висоті
+     ~3.5%..9% табло; розміри шрифту — від ШИРИНИ табло (cqw), тому
+     текст завжди вміщується в бар незалежно від розміру вікна. */
+  #cashhunt-area { container-type: inline-size; }
+  #cashhunt-title {
+    top: 3.4%;
+    height: 5.6%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.75cqw;
+    letter-spacing: 0.55cqw; text-indent: 0.55cqw;
+    line-height: 1;
+  }
+
+/* ── Револьвер 3D (revolver3d.js): канва + плашки ніків; 2D-елементи сховані ── */
+#revolver-overlay.rev3d {
+  background:
+    radial-gradient(60% 55% at 50% 55%, rgba(var(--accent-rgb), 0.10), transparent 70%),
+    radial-gradient(80% 60% at 80% 10%, rgba(var(--violet-rgb), 0.16), transparent 70%),
+    rgba(6, 6, 10, 0.94);
+}
+#revolver-overlay.rev3d #revolver-area { width: min(94vw, 1180px); height: min(64vh, 640px); }
+#revolver-overlay.rev3d #revolver-frame,
+#revolver-overlay.rev3d #revolver-cylinder,
+#revolver-overlay.rev3d #revolver-barrel-indicator,
+#revolver-overlay.rev3d #revolver-bullet { display: none; }
+#revolver-overlay:not(.rev3d) .rev3d-canvas,
+#revolver-overlay:not(.rev3d) .rev3d-labels { display: none; }
+.rev3d-canvas { position: absolute; inset: 0; display: block; }
+.rev3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.rev3d-label {
+  position: absolute; left: 0; top: 0; max-width: 170px; padding: 5px 11px; border-radius: 10px;
+  font-family: var(--font-ui); font-weight: 800; font-size: 14px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: rgba(10, 10, 16, 0.82); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 6px 18px rgba(0,0,0,.5);
+  backdrop-filter: blur(6px); opacity: 0; transition: opacity .3s, background .3s, color .3s, border-color .3s;
+}
+.rev3d-label.in { opacity: 1; }
+.rev3d-label.dead { color: rgba(255,255,255,.45); text-decoration: line-through 2px var(--danger); background: rgba(40, 8, 14, .78); border-color: rgba(var(--danger-rgb), .45); }
+.rev3d-label.winner {
+  color: #2a1a00; background: var(--winner-fill); border-color: transparent; font-size: 16px;
+  box-shadow: 0 0 0 2px rgba(var(--winner-rgb), .5), 0 0 30px rgba(var(--winner-rgb), .55); animation: revWin 1.2s ease-in-out infinite;
+}
+@keyframes revWin { 50% { box-shadow: 0 0 0 4px rgba(var(--winner-rgb), .25), 0 0 46px rgba(var(--winner-rgb), .75); } }
+
+/* ── Cash Hunt 3D «ярмарковий тир» (cashhunt3d.js) ── */
+#ch3d { display: none; }
+#cashhunt-overlay.ch3d #ch3d {
+  display: block; position: relative; flex: 0 0 auto;
+  width: min(96vw, calc(76vh * 16 / 9)); aspect-ratio: 16 / 9;
+  border-radius: 18px; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 35%, #2a1a2e 0%, #120c16 60%, #07060a 100%);
+  box-shadow: 0 30px 80px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+#cashhunt-overlay.ch3d #ch3d canvas { display: block; }
+#cashhunt-overlay.ch3d #cashhunt-area,
+#cashhunt-overlay.ch3d #cannon { display: none !important; }
+
+/* ── Рулетка «Дефолт» — canvas-барабан (roulette2.js) ── */
+#rl2-stage { display: none; }
+#roulette-overlay.rl2 #roulette-track-area { display: none; }
+/* без розмиття сторінки під барабаном: браузер рахував його щокадру, і прокрут ішов нерівно */
+#roulette-overlay.rl2 { backdrop-filter: none; -webkit-backdrop-filter: none; background: radial-gradient(120% 60% at 50% -10%, rgba(var(--accent-rgb), .06), transparent 60%), rgba(8,8,10,.965); }
+#roulette-overlay.rl2 #rl2-stage {
+  display: block; position: relative;
+  width: min(94vw, 1240px); height: clamp(260px, 38vh, 330px);
+  border-radius: 26px; overflow: hidden;
+  background:
+    radial-gradient(60% 90% at 50% 50%, rgba(var(--accent-rgb), .07), transparent 70%),
+    linear-gradient(180deg, rgba(22,22,36,.85), rgba(7,7,12,.95));
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 30px 90px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06);
+}
+#roulette-overlay.rl2 #rl2-stage canvas { display: block; }
+#roulette-overlay.rl2 #roulette-overlay-hint { font-family: var(--font-display); letter-spacing: 1px; }
+#roulette-overlay.rl2 #roulette-overlay-hint b {
+  color: var(--winner); text-transform: none;
+  text-shadow: 0 0 24px rgba(var(--winner-rgb), .55);
+}
+
+/* ══ Оголошення переможця — «Золота картка» (winner-card.js) ══
+   Аватарка Kick у золотому кільці-таймері (кільце спадає разом із часом на відповідь,
+   останні 10 с — червоне), за нею обертаються промені; нік — на золотій картці.
+   Id елементів ті самі, що й раніше: app.js (showAnnounce/updateAnnounceMsg) працює без змін. */
+#winner-announce {
+  position: fixed; inset: 0; z-index: var(--z-announce);
+  display: flex; align-items: center; justify-content: center;
+  background:
+    radial-gradient(55% 50% at 50% 38%, rgba(var(--winner-rgb), .14), transparent 70%),
+    radial-gradient(90% 70% at 50% 100%, rgba(var(--accent-rgb), .06), transparent 70%),
+    rgba(6, 6, 10, .94);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  opacity: 0; pointer-events: none; transition: opacity .35s var(--ease-out);
+  overflow: hidden;
+}
+#winner-announce.visible { opacity: 1; pointer-events: auto; }
+/* поки схована — нічого не клікається (глобальне правило для button/a інакше лишає «привидів») */
+#winner-announce:not(.visible),
+#winner-announce:not(.visible) * { pointer-events: none !important; }
+/* підготовка першого показу (winner-card.js, kpAnnounceWarm): уся картка намальована, але невидима оку */
+#winner-announce.wa-warm { opacity: .002; transition: none; }
+#wa-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+
+#winner-announce .wa-stage {
+  position: relative; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  padding: 16px; max-width: 100%;
+}
+
+/* ── аватарка + кільце + промені ── */
+#winner-announce .wa-hero { position: relative; width: clamp(170px, 24vh, 230px); aspect-ratio: 1; margin-bottom: -42px; z-index: 2; }
+#winner-announce .wa-rays {
+  position: absolute; inset: -95%; z-index: -1; opacity: .26;
+  background: url('/assets/img/win-rays.webp?v=1') center / 100% 100% no-repeat;   /* ті самі промені картинкою: конічний градієнт із маскою відеокарта збирала до 300 мс саме в мить перемоги; і без шва вгорі */
+  animation: waSpin 26s linear infinite;
+}
+@keyframes waSpin { to { transform: rotate(360deg); } }
+#winner-announce .wa-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+#winner-announce .wa-ring circle { fill: none; stroke-width: 7; }
+#winner-announce .wa-ring-bg { stroke: rgba(255,255,255,.08); }
+#winner-announce .wa-ring-fg {
+  stroke: var(--winner); stroke-linecap: round;
+  stroke-dasharray: 578; stroke-dashoffset: 0;
+  filter: drop-shadow(0 0 8px rgba(var(--winner-rgb), .8));
+  transition: stroke .3s;
+}
+#winner-announce.no-timer .wa-ring-fg { stroke-dashoffset: 0 !important; }
+#winner-announce.expiring .wa-ring-fg { stroke: var(--danger); filter: drop-shadow(0 0 10px rgba(var(--danger-rgb), .9)); }
+#winner-announce.answered .wa-ring-fg { stroke: var(--accent); stroke-dashoffset: 0 !important; filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), .9)); }
+#winner-announce.timeout .wa-ring-fg { stroke: var(--danger); }
+
+#winner-announce .wa-avatar {
+  position: absolute; inset: 9%; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center;
+  background: linear-gradient(135deg, hsl(var(--h, 140) 75% 55%), hsl(calc(var(--h, 140) + 40) 70% 38%));
+  box-shadow: 0 0 0 4px rgba(10,10,16,.9), 0 18px 50px rgba(0,0,0,.6), 0 0 60px rgba(var(--winner-rgb), .35);
+}
+#winner-announce .wa-avatar span { font: 800 clamp(56px, 9vh, 84px)/1 var(--font-display); color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.35); }
+#winner-announce .wa-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s; }
+#winner-announce .wa-avatar img.ok { opacity: 1; }
+
+/* секунди — бейдж .kp-timer (стилі нижче, спільні з Бонусбурею), центром на верхньому краї картки */
+#winner-announce .wa-timer { position: absolute; left: 50%; bottom: var(--wa-overlap, 28px);   /* = наскільки кільце заходить на картку: 42px margin − 14px gap */ transform: translate(-50%, 50%); z-index: 3; }
+
+/* ── золота картка з ніком ── */
+#winner-announce .wa-card {
+  position: relative; overflow: hidden;
+  width: min(640px, 92vw); padding: 46px 34px 26px; border-radius: 26px; text-align: center;
+  background: var(--winner-fill);
+  box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 80px rgba(var(--winner-rgb), .28), inset 0 2px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(120,60,0,.25);
+}
+#winner-announce .wa-card::before {           /* відблиск, що пробігає по картці */
+  content: ""; position: absolute; top: -50%; bottom: -50%; width: 38%; left: -60%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: skewX(-18deg);
+}
+#winner-announce:is(.visible, .wa-warm) .wa-card::before { animation: waShine 3.2s ease-in-out .9s infinite; }
+@keyframes waShine { 0% { left: -60%; } 45%, 100% { left: 130%; } }
+#winner-announce .wa-label {
+  font: 800 13px/1 var(--font-ui); letter-spacing: 8px; text-indent: 8px; text-transform: uppercase;
+  color: rgba(60,30,0,.72);
+}
+#winner-announce .wa-name {
+  margin-top: 10px; font: 800 clamp(34px, 6.2vw, 76px)/1.05 var(--font-display);
+  color: #2b1a00; letter-spacing: .5px; word-break: break-word;
+  text-shadow: 0 2px 0 rgba(255,255,255,.45);
+}
+
+#winner-announce .wa-sub {
+  font: 800 13px/1 var(--font-ui); letter-spacing: 5px; text-indent: 5px; text-transform: uppercase; color: var(--text-muted);
+}
+#winner-announce.timeout .wa-sub { color: var(--danger); }
+#winner-announce .wa-msg {
+  max-width: min(760px, 90vw); padding: 18px 26px; border-radius: 20px; text-align: center;
+  font: 700 clamp(22px, 3vw, 40px)/1.25 var(--font-ui); color: var(--text);
+  background: rgba(22,22,36,.8); border: 1.5px solid rgba(var(--accent-rgb), .45);
+  box-shadow: 0 20px 60px rgba(0,0,0,.5), 0 0 50px rgba(var(--accent-rgb), .12);
+  position: relative; word-break: break-word;
+}
+#winner-announce .wa-msg::before {
+  content: "💬"; position: absolute; top: -14px; left: 50%; transform: translateX(-50%);
+  font-size: 18px; line-height: 1; background: #10101a; border-radius: 999px; padding: 3px 8px; border: 1px solid rgba(var(--accent-rgb), .45);
+}
+#winner-announce .wa-source { font: 600 11px/1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 2px; text-transform: uppercase; color: var(--text-faint); text-decoration: none; }
+#winner-announce .wa-source:empty { display: none; }
+/* «Проверить рандом» — тиха мінімалістична кнопка: тонка рамка, без капсу; на наведення — зелена */
+#winner-announce .wa-source.is-link {
+  position: relative; z-index: 6; pointer-events: auto;   /* над конфеті й сусідніми блоками картки */
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px 7px 10px; border-radius: 999px; cursor: pointer;
+  font: 600 12.5px/1 var(--font-ui); letter-spacing: 0; text-transform: none; color: rgba(255,255,255,.6);
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12);
+  transition: color .15s, background .15s, border-color .15s;
+}
+#winner-announce .wa-source.is-link svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#winner-announce .wa-source.is-link:hover { color: var(--accent); background: rgba(var(--accent-rgb), .08); border-color: rgba(var(--accent-rgb), .5); }
+#winner-announce .wa-close {
+  margin-top: 4px; padding: 11px 34px; border-radius: 12px; cursor: pointer;
+  font: 800 13px/1 var(--font-ui); letter-spacing: 3px; text-transform: uppercase;
+  background: rgba(255,255,255,.04); border: 1px solid var(--border-strong); color: var(--text-muted);
+  transition: border-color .15s, color .15s, background .15s;
+}
+#winner-announce .wa-close:hover { border-color: rgba(var(--winner-rgb), .7); color: var(--winner); background: rgba(var(--winner-rgb), .08); }
+
+/* поява: аватарка вистрибує, картка виїжджає, решта — по черзі */
+#winner-announce .wa-hero, #winner-announce .wa-card, #winner-announce .wa-sub, #winner-announce .wa-source, #winner-announce .wa-close { opacity: 0; }
+#winner-announce:is(.visible, .wa-warm) .wa-hero   { animation: waPop .7s var(--ease-spring) .05s forwards; }
+#winner-announce:is(.visible, .wa-warm) .wa-card   { animation: waRise .6s var(--ease-out) .22s forwards; }
+#winner-announce.visible .wa-sub    { animation: waFade .4s var(--ease-out) .6s forwards; }
+#winner-announce:is(.visible, .wa-warm) .wa-source { animation: waFade .4s var(--ease-out) .7s forwards; }
+#winner-announce:is(.visible, .wa-warm) .wa-close  { animation: waFade .4s var(--ease-out) .8s forwards; }
+#winner-announce .wa-msg { animation: waRise .45s var(--ease-spring) both; }
+@keyframes waPop  { from { opacity: 0; transform: scale(.4) rotate(-12deg); } to { opacity: 1; transform: none; } }
+@keyframes waRise { from { opacity: 0; transform: translateY(26px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes waFade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (max-height: 640px) {
+  #winner-announce .wa-hero { width: 140px; margin-bottom: -34px; }
+  #winner-announce .wa-card { padding: 36px 24px 20px; }
+  #winner-announce { --wa-overlap: 20px; }   /* кільце заходить на картку на 34 − 14(gap) px */
+}
+@media (prefers-reduced-motion: reduce) {
+  #winner-announce .wa-rays, #winner-announce.visible .wa-card::before { animation: none; }
+}
+
+/* ══ 3D-режими на весь екран (Cash Hunt 3D, Револьвер 3D) ══
+   Канва займає весь оверлей, підказка — зверху, кнопки — знизу поверх сцени.
+   Без рамки «вікна» посередині: фон сцени і фон оверлея — одне ціле. */
+#cashhunt-overlay.ch3d {
+  padding: 0;
+  background:
+    radial-gradient(60% 55% at 50% 42%, rgba(255, 170, 80, .16), transparent 70%),
+    radial-gradient(90% 70% at 50% 0%, rgba(var(--violet-rgb), .20), transparent 70%),
+    radial-gradient(120% 90% at 50% 110%, rgba(214, 52, 58, .14), transparent 60%),
+    #0a0710;
+}
+#cashhunt-overlay.ch3d #ch3d {
+  position: absolute; inset: 0; z-index: 0;
+  width: auto; height: auto; aspect-ratio: auto;
+  border-radius: 0; background: none; box-shadow: none;
+}
+/* кнопки — знизу по центру, поверх сцени */
+#cashhunt-overlay.ch3d .ch-controls-slot {
+  position: absolute; left: 0; right: 0; bottom: 3.5vh; z-index: 2; pointer-events: none;
+}
+#cashhunt-overlay.ch3d #cashhunt-controls { pointer-events: auto; flex-direction: row; justify-content: center; gap: 12px; }
+#cashhunt-overlay.ch3d #cashhunt-controls .btn-orange,
+#cashhunt-overlay.ch3d #cashhunt-controls .btn-dark {
+  padding: 14px 28px; border-radius: 14px; font: 800 14px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase;
+  background: rgba(16,16,26,.85); color: var(--text); border: 1px solid rgba(var(--winner-rgb), .45); box-shadow: 0 12px 34px rgba(0,0,0,.5);
+}
+/* «Выстрел» — червона кнопка-мішень у стилі тиру */
+.ch-fire {
+  display: inline-flex; align-items: center; gap: 14px; cursor: pointer;
+  padding: 16px 40px 16px 24px; border-radius: 18px;
+  font: 800 20px/1 var(--font-display); letter-spacing: 3px; text-transform: uppercase; color: #fff;
+  background: linear-gradient(135deg, #ff6a5c 0%, #e8343e 45%, #b81d2c 100%);
+  border: 1px solid rgba(255,255,255,.45);
+  box-shadow: 0 14px 40px rgba(0,0,0,.55), 0 0 0 6px rgba(232,52,62,.15), 0 0 44px rgba(232,52,62,.45), inset 0 2px 0 rgba(255,255,255,.4);
+  text-shadow: 0 2px 0 rgba(90,0,10,.45);
+  animation: chFirePulse 1.4s ease-in-out infinite;
+  transition: transform .15s var(--ease-out);
+}
+.ch-fire svg { width: 34px; height: 34px; flex-shrink: 0; transition: transform .5s var(--ease-out); }
+.ch-fire:hover { transform: translateY(-2px); }
+.ch-fire:hover svg { transform: rotate(90deg) scale(1.08); }
+.ch-fire:active { transform: translateY(1px) scale(.98); }
+@keyframes chFirePulse {
+  0%, 100% { box-shadow: 0 14px 40px rgba(0,0,0,.55), 0 0 0 6px rgba(232,52,62,.15), 0 0 44px rgba(232,52,62,.45), inset 0 2px 0 rgba(255,255,255,.4); }
+  50%      { box-shadow: 0 14px 40px rgba(0,0,0,.55), 0 0 0 12px rgba(232,52,62,.06), 0 0 70px rgba(232,52,62,.65), inset 0 2px 0 rgba(255,255,255,.4); }
+}
+
+#revolver-overlay.rev3d { padding: 0; }
+#revolver-overlay.rev3d #revolver-area {
+  position: absolute; inset: 0; z-index: 0; width: auto; height: auto;
+}
+#revolver-overlay.rev3d #revolver-overlay-hint {
+  position: absolute; top: 4.5vh; left: 0; right: 0; z-index: 2; pointer-events: none;
+}
+#revolver-overlay.rev3d .rev-controls-slot {
+  position: absolute; left: 0; right: 0; bottom: 4vh; z-index: 2; pointer-events: none;
+}
+#revolver-overlay.rev3d #revolver-overlay-controls { pointer-events: auto; }
+
+/* ══ «Золота картка» для інших режимів (wincard-modes.js): переможець батл-рояля
+   і центральна колонка Бонусбурі. Ті самі форми, що й у заставці переможця. ══ */
+.wc-hero { position: relative; width: clamp(150px, 22vh, 210px); aspect-ratio: 1; margin: 0 auto -38px; z-index: 2; flex-shrink: 0; }
+.wc-rays {
+  position: absolute; inset: -95%; border-radius: 50%; z-index: -1; pointer-events: none;
+  opacity: .24; background: url('/assets/img/win-rays.webp?v=1') center / 100% 100% no-repeat;
+  animation: waSpin 26s linear infinite;
+}
+.wc-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.wc-ring circle { fill: none; stroke-width: 7; }
+.wc-ring-bg { stroke: rgba(255,255,255,.08); }
+.wc-ring-fg { stroke: var(--winner); stroke-linecap: round; stroke-dasharray: 578; stroke-dashoffset: 0; filter: drop-shadow(0 0 8px rgba(var(--winner-rgb), .8)); transition: stroke .3s; }
+.wc-ring-solid { position: absolute; inset: 0; border-radius: 50%; border: 6px solid var(--winner); box-shadow: 0 0 22px rgba(var(--winner-rgb), .7), inset 0 0 14px rgba(var(--winner-rgb), .4); }
+.wc-avatar {
+  position: absolute; inset: 9%; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: linear-gradient(135deg, hsl(var(--h, 140) 75% 55%), hsl(calc(var(--h, 140) + 40) 70% 38%));
+  box-shadow: 0 0 0 4px rgba(10,10,16,.9), 0 18px 50px rgba(0,0,0,.6), 0 0 60px rgba(var(--winner-rgb), .35);
+}
+.wc-avatar span { font: 800 clamp(48px, 8vh, 78px)/1 var(--font-display); color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.35); }
+.wc-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s; }
+.wc-avatar img.ok { opacity: 1; }
+.wc-crown { position: absolute; left: 50%; top: -30%; transform: translateX(-50%); font-size: clamp(46px, 7vh, 70px); line-height: 1; filter: drop-shadow(0 6px 18px rgba(var(--winner-rgb), .6)); animation: wcCrown 1.2s ease-in-out infinite alternate; }
+@keyframes wcCrown { to { transform: translateX(-50%) translateY(-8px) rotate(4deg); } }
+.wc-card {
+  position: relative; overflow: hidden; width: min(640px, 92%); padding: 54px 30px 24px; border-radius: 26px; text-align: center;
+  background: var(--winner-fill);
+  box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 80px rgba(var(--winner-rgb), .28), inset 0 2px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(120,60,0,.25);
+}
+.wc-card::before {
+  content: ""; position: absolute; top: -50%; bottom: -50%; width: 38%; left: -60%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: skewX(-18deg);
+  animation: waShine 3.2s ease-in-out .9s infinite;
+}
+.wc-label { position: relative; font: 800 13px/1.2 var(--font-ui); letter-spacing: 6px; text-indent: 6px; text-transform: uppercase; color: rgba(60,30,0,.72); }
+.wc-name { position: relative; margin-top: 10px; font: 800 clamp(30px, 5.6vw, 72px)/1.05 var(--font-display); color: #2b1a00; letter-spacing: .5px; word-break: break-word; text-shadow: 0 2px 0 rgba(255,255,255,.45); }
+.wc-stats { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.wc-chip {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px;
+  font: 800 15px/1 var(--font-ui); color: var(--text); background: rgba(22,22,36,.82); border: 1px solid rgba(var(--winner-rgb), .4);
+  box-shadow: 0 10px 30px rgba(0,0,0,.4);
+}
+.wc-chip b { font: 800 20px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--winner); }
+.wc-close {
+  padding: 12px 36px; border-radius: 12px; cursor: pointer; min-width: 200px;
+  font: 800 13px/1 var(--font-ui); letter-spacing: 3px; text-transform: uppercase;
+  background: rgba(255,255,255,.06); border: 1px solid var(--border-strong); color: var(--text);
+  transition: border-color .15s, color .15s, background .15s;
+}
+.wc-close:hover { border-color: rgba(var(--winner-rgb), .7); color: var(--winner); background: rgba(var(--winner-rgb), .1); }
+.wc-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+
+/* ── батл-рояль: екран переможця поверх сцени перемоги (сцену трохи видно) ── */
+#royale-shootout .so-winner {
+  gap: 16px; padding: 20px;
+  background: radial-gradient(55% 55% at 50% 42%, rgba(var(--winner-rgb), .16), transparent 70%), rgba(6,6,10,.72);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+#royale-shootout .so-winner .wc-hero,
+#royale-shootout .so-winner .wc-card,
+#royale-shootout .so-winner .wc-stats,
+#royale-shootout .so-winner .wc-close { opacity: 0; }
+#royale-shootout .so-winner.show .wc-hero  { animation: waPop .7s var(--ease-spring) .1s forwards; }
+#royale-shootout .so-winner.show .wc-card  { animation: waRise .6s var(--ease-out) .3s forwards; }
+#royale-shootout .so-winner.show .wc-stats { animation: waFade .45s var(--ease-out) .7s forwards; }
+#royale-shootout .so-winner.show .wc-close { animation: waFade .45s var(--ease-out) .85s forwards; }
+#royale-shootout .so-winner .wc-name {   /* перекриваємо старі стилі .so-winner-name з shootout.css */
+  margin-top: 10px; padding: 0; border-radius: 0; background: none; box-shadow: none; max-width: none;
+  font: 800 clamp(30px, 5.6vw, 72px)/1.05 var(--font-display); color: #2b1a00; white-space: normal; overflow: visible; animation: none;
+}
+#royale-shootout .so-winner .wc-stats { margin-top: 0; font: inherit; letter-spacing: 0; color: var(--text); }
+#royale-shootout .so-winner .wc-close { margin-top: 2px; position: relative; z-index: 4; }
+
+/* ── Бонусбуря: центральна колонка ── */
+#chatgame-left {
+  align-items: center; gap: 12px; padding: 30px 24px 24px;
+  background: radial-gradient(70% 40% at 50% 14%, rgba(var(--winner-rgb), .14), transparent 70%), rgba(0,0,0,.35);
+}
+#chatgame-left .cg-hero { margin-top: 6px; }
+/* бейдж часу — центром рівно на верхньому краї картки з ніком: картка заходить під кільце на 26px
+   (margin-bottom −38px у .wc-hero + gap 12px колонки), тож край картки — це bottom: 26px героя */
+#chatgame-left #chatgame-timer-block { position: absolute; left: 50%; bottom: 26px; transform: translate(-50%, 50%); z-index: 3; }
+/* ── бейдж часу під аватаркою (Бонусбуря + заставка переможця): темна капсула, іконка, m:ss ── */
+:is(#chatgame-left, #winner-announce) .kp-timer {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; min-width: 0; padding: 0 15px 0 11px; border-radius: 999px;
+  font: 700 15px/1 'Unbounded', var(--font-ui); letter-spacing: .02em; font-variant-numeric: tabular-nums; text-shadow: none;
+  color: #fff; background: rgba(14, 14, 22, .95); border: 1.5px solid rgba(var(--winner-rgb), .8);   /* без розмиття тла: під майже чорною капсулою його не видно, а кадр у мить перемоги воно коштувало 80 мс */
+  box-shadow: 0 8px 22px rgba(0,0,0,.55), 0 0 18px rgba(var(--winner-rgb), .28);
+  transition: border-color .25s, box-shadow .25s, color .25s;
+}
+:is(#chatgame-left, #winner-announce) .kp-timer svg { width: 17px; height: 17px; flex: none; fill: none; stroke: var(--winner); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+:is(#chatgame-left, #winner-announce) .kp-timer b { font-weight: 700; }
+:is(#chatgame-left, #winner-announce) .kp-timer[data-st="idle"], :is(#chatgame-left, #winner-announce) .kp-timer:empty { display: none; }
+:is(#chatgame-left, #winner-announce) .kp-timer[data-st="expiring"],
+:is(#chatgame-left, #winner-announce) .kp-timer[data-st="timeout"] { border-color: rgba(var(--danger-rgb), .9); color: #ffb3bf; box-shadow: 0 8px 22px rgba(0,0,0,.55), 0 0 20px rgba(var(--danger-rgb), .45); }
+:is(#chatgame-left, #winner-announce) .kp-timer[data-st="expiring"] svg,
+:is(#chatgame-left, #winner-announce) .kp-timer[data-st="timeout"] svg { stroke: var(--danger); }
+:is(#chatgame-left, #winner-announce) .kp-timer[data-st="expiring"] { animation: cgTimerPulse 1s ease-in-out infinite; }
+@keyframes cgTimerPulse { 50% { box-shadow: 0 8px 22px rgba(0,0,0,.55), 0 0 30px rgba(var(--danger-rgb), .8); } }
+:is(#chatgame-left, #winner-announce) .kp-timer[data-st="answered"] { border-color: rgba(var(--accent-rgb), .9); box-shadow: 0 8px 22px rgba(0,0,0,.55), 0 0 20px rgba(var(--accent-rgb), .4);
+  font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+:is(#chatgame-left, #winner-announce) .kp-timer[data-st="answered"] svg { stroke: var(--accent); stroke-width: 2.8; }
+/* «Ответил» тепер показує бейдж під аватаркою — окрема плашка над повідомленнями дублювала б його */
+#chatgame-left #chatgame-replied-badge { display: none; }
+#chatgame-left.cg-expiring .wc-ring-fg, #chatgame-left.cg-timeout .wc-ring-fg { stroke: var(--danger); filter: drop-shadow(0 0 10px rgba(var(--danger-rgb), .9)); }
+#chatgame-left.cg-answered .wc-ring-fg { stroke: var(--accent); stroke-dashoffset: 0 !important; filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), .9)); }
+#chatgame-left .cg-card { width: 100%; max-width: 620px; }
+#chatgame-left #chatgame-winner-name { text-shadow: 0 2px 0 rgba(255,255,255,.45); color: #2b1a00; }
+#chatgame-left #chatgame-sub { margin-top: 0; text-align: center; }
+#chatgame-left #chatgame-msgs-label { align-self: stretch; text-align: center; border-top: 1px solid var(--border); padding-top: 12px; }
+#chatgame-left #chatgame-msgs { align-self: stretch; gap: 8px; }
+#chatgame-left #chatgame-replied-badge { align-self: center; }
+#chatgame-left .chatgame-msg-row {
+  align-items: center; gap: 10px; padding: 12px 14px; border-radius: 16px 16px 16px 4px;
+  font: 700 17px/1.35 var(--font-ui); background: rgba(22,22,36,.85); border: 1px solid rgba(var(--accent-rgb), .25);
+  animation: waRise .35s var(--ease-spring) both;
+}
+#chatgame-left .chatgame-msg-save { padding: 8px 14px; border-radius: 10px; }
+#chatgame-left.cg-pop .cg-hero { animation: waPop .6s var(--ease-spring) both; }
+#chatgame-left.cg-pop .cg-card { animation: waRise .5s var(--ease-out) .12s both; }
+#chatgame-left #chatgame-winner-name { font: 800 clamp(28px, 3.4vw, 60px)/1.05 var(--font-display); letter-spacing: .5px; }
+#chatgame-left #chatgame-sub { display: none !important; }   /* стан видно по кільцю й бейджу таймера */
+#chatgame-left .cg-card { padding-top: 34px; }   /* кільце заходить на картку на 26px; бейдж часу сидить на краї й місця не займає */
+
+/* прибрано за проханням: «Время на ответ» у заставці переможця і написи над 3D-револьвером */
+#winner-announce .wa-sub { display: none !important; }
+#revolver-overlay.rev3d #revolver-overlay-hint { display: none !important; }
+
+/* ── Револьвер 3D: кнопка «Крутить барабан» і кнопки після гри ── */
+.rev-go {
+  position: relative; display: inline-flex; align-items: center; gap: 14px;
+  padding: 16px 34px 16px 22px; border-radius: 18px; cursor: pointer;
+  font: 800 18px/1 var(--font-display); letter-spacing: 2px; text-transform: uppercase;
+  color: #2b1a00; background: var(--winner-fill);
+  border: 1px solid rgba(255,255,255,.55);
+  box-shadow: 0 14px 40px rgba(0,0,0,.55), 0 0 0 6px rgba(var(--winner-rgb), .12), 0 0 46px rgba(var(--winner-rgb), .35), inset 0 2px 0 rgba(255,255,255,.6);
+  animation: revGoPulse 1.6s ease-in-out infinite;
+  transition: transform .15s var(--ease-out), box-shadow .15s;
+}
+.rev-go svg { width: 34px; height: 34px; flex-shrink: 0; transition: transform .6s var(--ease-out); }
+.rev-go:hover { transform: translateY(-2px); }
+.rev-go:hover svg { transform: rotate(180deg); }
+.rev-go:active { transform: translateY(1px) scale(.98); }
+@keyframes revGoPulse {
+  0%, 100% { box-shadow: 0 14px 40px rgba(0,0,0,.55), 0 0 0 6px rgba(var(--winner-rgb), .12), 0 0 46px rgba(var(--winner-rgb), .35), inset 0 2px 0 rgba(255,255,255,.6); }
+  50%      { box-shadow: 0 14px 40px rgba(0,0,0,.55), 0 0 0 12px rgba(var(--winner-rgb), .05), 0 0 70px rgba(var(--winner-rgb), .55), inset 0 2px 0 rgba(255,255,255,.6); }
+}
+#revolver-overlay.rev3d #revolver-overlay-controls { gap: 12px; }
+#revolver-overlay.rev3d #revolver-overlay-controls .btn-dark,
+#revolver-overlay.rev3d #revolver-overlay-controls .btn-primary {
+  padding: 14px 28px; border-radius: 14px; font: 800 14px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase;
+  background: rgba(16,16,26,.82); color: var(--text); border: 1px solid rgba(var(--winner-rgb), .45);
+  box-shadow: 0 12px 34px rgba(0,0,0,.5); backdrop-filter: blur(8px);
+}
+#revolver-overlay.rev3d #revolver-overlay-controls .btn-primary { background: var(--winner-fill); color: #2b1a00; border-color: rgba(255,255,255,.5); }
+
+/* ══ 🎱 Плинко (plinko.js) — повноекранний 3D-автомат, панель діапазону, підписи лунок ══ */
+#plinko-overlay {
+  position: fixed; inset: 0; z-index: var(--z-overlay); display: none; overflow: hidden;
+  background: radial-gradient(55% 60% at 50% 45%, rgba(180,108,255,.16), transparent 70%), radial-gradient(70% 50% at 50% 100%, rgba(var(--winner-rgb), .10), transparent 70%), #07060c;
+  font-family: var(--font-ui); color: var(--text);
+}
+#plinko-overlay.visible { display: block; }
+.pl-stage { position: absolute; inset: 0; }
+.pl-stage canvas { display: block; }
+.pl-labels { position: absolute; inset: 0; pointer-events: none; }
+.pl-lbl {
+  position: absolute; left: 0; top: 0; padding: 5px 9px; border-radius: 8px; text-align: center; white-space: nowrap;
+  font: 800 clamp(12px, 1.9vh, 18px)/1 var(--font-mono); font-variant-numeric: tabular-nums; color: #2b1a00; background: var(--winner-fill);
+  box-shadow: 0 6px 16px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.5);
+  transition: transform .38s cubic-bezier(.3,1.3,.5,1);
+}
+.pl-lbl-win { background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 0 26px rgba(var(--accent-rgb), .9), 0 6px 16px rgba(0,0,0,.45); animation: plWin .5s ease-in-out infinite alternate; }
+@keyframes plWin { to { filter: brightness(1.25); } }
+/* хто кидає */
+.pl-top { position: absolute; top: 3vh; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: none; }
+.pl-who {
+  display: flex; align-items: center; gap: 14px; padding: 10px 24px 10px 10px; border-radius: 999px;
+  background: rgba(14,14,22,.84); border: 1px solid rgba(var(--winner-rgb), .4); box-shadow: 0 16px 40px rgba(0,0,0,.45); backdrop-filter: blur(8px);
+}
+.pl-av { position: relative; width: 52px; height: 52px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: linear-gradient(135deg, hsl(var(--h, 140) 75% 55%), hsl(calc(var(--h, 140) + 40) 70% 38%)); box-shadow: 0 0 0 3px #ffc93d; }
+.pl-av span { font: 800 22px/1 var(--font-display); color: #fff; }
+.pl-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.pl-av img.ok { opacity: 1; }
+.pl-who-k { font: 800 11px/1 var(--font-ui); letter-spacing: 3px; text-transform: uppercase; color: var(--text-muted); }
+.pl-who-n { margin-top: 6px; font: 800 24px/1 var(--font-display); color: #ffe9a6; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-rolling .pl-av { opacity: .4; }
+.pl-rolling .pl-who-n { color: #fff; }
+/* панель «мин / макс / перемешать» */
+.pl-panel {
+  position: absolute; left: 2.5vw; top: 50%; transform: translateY(-50%); z-index: 2; width: 220px;
+  display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 20px;
+  background: rgba(14,14,22,.84); border: 1px solid rgba(var(--winner-rgb), .3); box-shadow: 0 20px 60px rgba(0,0,0,.45); backdrop-filter: blur(8px);
+}
+.pl-panel-t { font: 800 12px/1 var(--font-ui); letter-spacing: 3px; text-transform: uppercase; color: var(--winner); }
+.pl-panel label { display: flex; flex-direction: column; gap: 6px; font: 700 12px/1 var(--font-ui); color: var(--text-muted); text-transform: uppercase; letter-spacing: 2px; }
+.pl-panel input {
+  padding: 11px 12px; border-radius: 12px; border: 1px solid var(--border-strong); background: rgba(255,255,255,.05);
+  color: #fff; font: 800 18px/1 var(--font-mono); font-variant-numeric: tabular-nums; outline: none;
+}
+.pl-panel input:focus { border-color: var(--winner); box-shadow: 0 0 0 3px rgba(var(--winner-rgb), .2); }
+.pl-panel.pl-locked { opacity: .45; pointer-events: none; }
+/* кнопки */
+.pl-ctrl { position: absolute; left: 0; right: 0; bottom: 3.5vh; z-index: 2; display: none; justify-content: center; gap: 12px; }
+.pl-btn { cursor: pointer; border-radius: 16px; font: 800 15px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase; transition: transform .15s; }
+.pl-btn:hover { transform: translateY(-2px); }
+.pl-btn-drop {
+  padding: 17px 38px; color: #2b1a00; background: var(--winner-fill); border: 1px solid rgba(255,255,255,.5);
+  box-shadow: 0 14px 40px rgba(0,0,0,.5), 0 0 44px rgba(var(--winner-rgb), .4); font-family: var(--font-display);
+}
+.pl-btn-ghost { padding: 13px 22px; color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--border-strong); }
+.pl-btn-ghost:hover { border-color: rgba(var(--winner-rgb), .7); color: var(--winner); }
+/* підсумок над полем */
+.pl-result {
+  position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%) scale(.6); opacity: 0; z-index: 3; pointer-events: none;
+  padding: 22px 46px; border-radius: 26px; text-align: center; background: var(--winner-fill);
+  box-shadow: 0 30px 90px rgba(0,0,0,.6), 0 0 90px rgba(var(--winner-rgb), .5), inset 0 2px 0 rgba(255,255,255,.55);
+  transition: transform .5s var(--ease-spring), opacity .3s;
+}
+.pl-result.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.pl-res-k { font: 800 14px/1.2 var(--font-ui); letter-spacing: 3px; text-transform: uppercase; color: rgba(60,30,0,.75); }
+.pl-res-v { margin-top: 8px; font: 800 clamp(48px, 9vh, 92px)/1 var(--font-display); color: #2b1a00; text-shadow: 0 3px 0 rgba(255,255,255,.45); }
+/* виграш у заставці переможця */
+#winner-announce .wa-prize {
+  position: relative; display: inline-block; margin-top: 12px; padding: 8px 20px; border-radius: 999px;
+  font: 800 clamp(20px, 3vw, 30px)/1 var(--font-display); color: #fff; background: rgba(43,26,0,.85);
+}
+
+/* інфо про переможця з Kick (winner-card.js → /api/userinfo): акаунт, фоловінг, саб */
+#winner-announce .wa-info { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: min(720px, 92vw); margin-top: -2px;
+  opacity: 0; transform: translateY(6px); transition: opacity .3s var(--ease-out), transform .3s var(--ease-out); }
+#winner-announce .wa-info.show { opacity: 1; transform: none; }
+#winner-announce .wa-ic { display: flex; align-items: baseline; gap: 8px; padding: 7px 13px; border-radius: 12px;
+  background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); white-space: nowrap; }
+#winner-announce .wa-ic span { font: 800 11px/1 var(--font-ui); letter-spacing: 1.4px; text-transform: uppercase; color: rgba(255,255,255,.5); }
+#winner-announce .wa-ic b { font: 700 15px/1 var(--font-ui); color: #fff; font-variant-numeric: tabular-nums; }
+#winner-announce .wa-ic.ok { box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb),.35); }
+#winner-announce .wa-ic.ok span { color: #7dff4f; }
+#winner-announce .wa-ic.gold { background: rgba(255,201,61,.12); box-shadow: inset 0 0 0 1px rgba(255,201,61,.45); }
+#winner-announce .wa-ic.gold span, #winner-announce .wa-ic.gold b { color: #ffd45c; }
+#winner-announce .wa-ic.mod { box-shadow: inset 0 0 0 1px rgba(139,92,246,.5); }
+#winner-announce .wa-ic.mod span { color: #b79bff; }
+#winner-announce .wa-ic.warn { background: rgba(255,75,75,.14); box-shadow: inset 0 0 0 1px rgba(255,90,90,.55); }
+#winner-announce .wa-ic.warn span, #winner-announce .wa-ic.warn b { color: #ff8a8a; }
+
+/* ── Плинко v2: нова панель призів і шрифт сум (без моноширинного «нуля з крапкою») ── */
+#plinko-overlay .pl-lbl {
+  font: 800 clamp(11px, 1.75vh, 17px)/1 var(--font-display); font-variant-numeric: lining-nums tabular-nums; letter-spacing: .5px;
+  padding: 5px 8px; border-radius: 8px;
+}
+#plinko-overlay .pl-panel {
+  width: 250px; gap: 14px; padding: 18px 18px 16px; border-radius: 24px;
+  background: linear-gradient(180deg, rgba(28,22,44,.9), rgba(12,10,20,.92));
+  border: 1px solid rgba(var(--winner-rgb), .35);
+}
+.pl-panel-h { display: flex; align-items: center; gap: 12px; }
+.pl-panel-ico { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; font-size: 22px; background: var(--winner-fill); box-shadow: 0 6px 18px rgba(var(--winner-rgb), .35); }
+#plinko-overlay .pl-panel-t { font: 800 18px/1 var(--font-display); letter-spacing: 1px; text-transform: none; color: #fff; }
+.pl-panel-s { margin-top: 5px; font: 600 12px/1 var(--font-ui); color: var(--text-muted); }
+.pl-range { display: flex; align-items: flex-end; gap: 8px; }
+.pl-dash { padding-bottom: 14px; color: var(--text-faint); font-weight: 800; }
+#plinko-overlay .pl-field { flex: 1; display: flex; flex-direction: column; gap: 6px; font: 800 11px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase; color: var(--winner); }
+#plinko-overlay .pl-field input {
+  width: 100%; min-width: 0; padding: 12px 10px; border-radius: 14px; text-align: center;
+  font: 800 18px/1 var(--font-display); font-variant-numeric: lining-nums tabular-nums; color: #fff;
+  background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.12);
+}
+#plinko-overlay .pl-field input:focus { border-color: var(--winner); box-shadow: 0 0 0 3px rgba(var(--winner-rgb), .2); outline: none; }
+.pl-shuffle {
+  display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px; border-radius: 14px; cursor: pointer;
+  font: 800 13px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase; color: var(--winner);
+  background: rgba(var(--winner-rgb), .08); border: 1px solid rgba(var(--winner-rgb), .45); transition: background .15s, transform .15s;
+}
+.pl-shuffle svg { width: 20px; height: 20px; }
+.pl-shuffle:hover { background: rgba(var(--winner-rgb), .16); transform: translateY(-1px); }
+#plinko-overlay .pl-res-v { font-variant-numeric: lining-nums; }
+
+/* ── Плинко: ікси, DOUBLE, ставка ── */
+#plinko-overlay .pl-lbl-dbl { background: linear-gradient(135deg, #c79bff, #8b5cf6 55%, #5b2fd6); color: #fff; letter-spacing: 1px; box-shadow: 0 0 18px rgba(var(--violet-rgb), .7), 0 6px 16px rgba(0,0,0,.45); }
+#plinko-overlay .pl-lbl.pl-pop { animation: plPop .55s cubic-bezier(.3,1.6,.5,1); }
+@keyframes plPop { 0% { filter: brightness(2.2); } 40% { filter: brightness(1.6); } 100% { filter: none; } }
+#plinko-overlay .pl-bet input { font-size: 26px; padding: 14px 12px; }
+#plinko-overlay .pl-maxwin { color: var(--winner); font-weight: 700; }
+#plinko-overlay .pl-res-x { margin-top: 8px; font: 800 15px/1 var(--font-ui); color: rgba(60,30,0,.75); letter-spacing: 1px; }
+#plinko-overlay .pl-res-dbl { background: linear-gradient(135deg, #c79bff, #8b5cf6); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
+#plinko-overlay .pl-lbl.pl-hide { background: rgba(255,255,255,.08); color: rgba(255,255,255,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+#plinko-overlay .pl-lbl.pl-pop-big { animation: plPopBig .9s cubic-bezier(.3,1.6,.5,1); }
+@keyframes plPopBig { 0% { filter: brightness(3); box-shadow: 0 0 40px #ffe48a, 0 0 80px rgba(var(--winner-rgb), .9); } 100% { filter: none; } }
+
+/* ══ Бонусбуря v2: три колонки — скляні панелі, аватарки переможців, чат як на головній ══ */
+#chatgame-overlay {
+  grid-template-columns: minmax(280px, 1fr) minmax(420px, 1.35fr) minmax(280px, 1fr);
+  gap: 18px; padding: 18px;
+  background: radial-gradient(60% 50% at 50% 10%, rgba(var(--winner-rgb), .10), transparent 70%),
+              radial-gradient(70% 60% at 100% 100%, rgba(var(--violet-rgb), .12), transparent 70%), rgba(6,6,10,.94);
+}
+#chatgame-right, #chatgame-chat-panel {
+  border-radius: 24px; border: 1px solid rgba(255,255,255,.08);
+  background: linear-gradient(180deg, rgba(255,255,255,.035), transparent 140px), rgba(14,14,22,.78);
+  box-shadow: 0 24px 60px rgba(0,0,0,.4); backdrop-filter: blur(12px);
+}
+#chatgame-right { padding: 20px 18px 18px; }
+#chatgame-left { border: 0; background: radial-gradient(70% 40% at 50% 14%, rgba(var(--winner-rgb), .14), transparent 70%); }
+.cg-h { font: 700 15px/1 var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: #fff; display: inline-flex; align-items: center; gap: 10px; text-shadow: none; }
+.cg-h b, #chatgame-count {
+  font: 700 12px/1 var(--font-display); padding: 4px 10px; border-radius: 999px; color: #2a1a00;
+  background: var(--winner-fill); box-shadow: 0 0 14px rgba(var(--winner-rgb), .3); letter-spacing: 0;
+}
+#chatgame-right-title { text-shadow: none; padding-bottom: 4px; }
+/* рядок переможця */
+.chatgame-winner-row {
+  position: relative; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px;
+  background: linear-gradient(100deg, rgba(var(--winner-rgb), .08), rgba(255,255,255,.02) 60%), var(--surface-2);
+  border: 1px solid rgba(var(--winner-rgb), .16);
+}
+.chatgame-winner-row:hover { border-color: rgba(var(--winner-rgb), .45); background: linear-gradient(100deg, rgba(var(--winner-rgb), .14), rgba(255,255,255,.03) 60%), var(--surface-3); }
+.cg-av {
+  position: relative; flex: 0 0 auto; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; overflow: visible;
+  background: linear-gradient(135deg, hsl(var(--h, 140) 70% 52%), hsl(calc(var(--h, 140) + 40) 70% 36%));
+  box-shadow: 0 0 0 2px rgba(var(--winner-rgb), .5), 0 6px 14px rgba(0,0,0,.35);
+}
+.cg-av span { font: 800 17px/1 var(--font-display); color: #fff; }
+.cg-av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; opacity: 0; transition: opacity .3s; }
+.cg-av img.ok { opacity: 1; }
+.chatgame-winner-row .cg-num {
+  position: absolute; right: -5px; bottom: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
+  font: 800 10px/18px var(--font-display); text-align: center; color: #2a1a00; background: var(--winner-fill);
+  box-shadow: 0 0 0 2px rgba(14,14,22,.95);
+}
+.chatgame-winner-info .cg-top { display: flex; align-items: baseline; gap: 8px; }
+.chatgame-winner-info .cg-nick { flex: 1; min-width: 0; font: 700 13.5px/1.2 var(--font-display); letter-spacing: .2px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatgame-winner-info .cg-time { flex: 0 0 auto; font: 600 10.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.chatgame-winner-info .cg-slot {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-top: 6px; padding: 5px 10px; border-radius: 10px 10px 10px 3px;
+  font: 700 13px/1.3 var(--font-ui); color: var(--accent); background: rgba(var(--accent-rgb), .1); border: 1px solid rgba(var(--accent-rgb), .25);
+}
+.chatgame-winner-info .cg-slot.empty { font-style: normal; color: var(--text-faint); background: rgba(255,255,255,.03); border-color: rgba(255,255,255,.08); }
+.cg-acts { display: flex; gap: 4px; opacity: 0; transform: translateX(4px); transition: opacity .15s, transform .15s; }
+.chatgame-winner-row:hover .cg-acts { opacity: 1; transform: none; }
+.chatgame-delete-btn { width: 28px; height: 28px; border-radius: 9px; font-size: 13px; background: rgba(255,255,255,.04); }
+.chatgame-delete-btn.cg-edit:hover { border-color: var(--accent); color: var(--accent); background: rgba(var(--accent-rgb), .1); }
+/* «друкує…» */
+.cg-typing { display: inline-flex; gap: 3px; }
+.cg-typing i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .4; animation: cgType 1.2s ease-in-out infinite; }
+.cg-typing i:nth-child(2) { animation-delay: .15s; }
+.cg-typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes cgType { 0%, 60%, 100% { opacity: .25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+/* кнопка «Добавить вручную» */
+.cg-add-btn { padding: 12px; border-radius: 14px; border: 1px dashed rgba(255,255,255,.18) !important; background: transparent !important; color: var(--text-muted); font: 700 13px/1 var(--font-ui); }
+.cg-add-btn:hover { border-color: rgba(var(--winner-rgb), .6) !important; color: var(--winner); background: rgba(var(--winner-rgb), .06) !important; }
+.cg-add-btn span { font-weight: 800; margin-right: 4px; }
+#cg-add-form, #cg-edit-form { border-radius: 16px; }
+/* центр: підпис повідомлень, «ждём ответ», «Ответил», кнопки */
+#chatgame-left #chatgame-msgs-label { border-top: 0; padding-top: 4px; display: flex; align-items: center; gap: 12px; }
+#chatgame-left #chatgame-msgs-label::before, #chatgame-left #chatgame-msgs-label::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,255,255,.14)); }
+#chatgame-left #chatgame-msgs-label::after { background: linear-gradient(90deg, rgba(255,255,255,.14), transparent); }
+#chatgame-left #chatgame-msgs-label span { font: 700 11px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase; color: var(--text-muted); font-family: var(--font-ui); }
+#chatgame-no-msgs { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 26px; font: 600 13px/1 var(--font-ui); color: var(--text-faint); }
+.cg-replied {
+  align-self: center; display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px;
+  font: 700 12px/1 var(--font-display); letter-spacing: 1.5px; text-transform: uppercase; color: var(--accent);
+  background: rgba(var(--accent-rgb), .1); border: 1px solid rgba(var(--accent-rgb), .35); animation: waRise .35s var(--ease-spring) both;
+}
+.cg-replied i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; color: var(--on-accent); background: var(--accent); }
+#chatgame-controls button { min-width: 190px; padding: 14px 26px; border-radius: 16px; font: 700 14px/1 var(--font-display); letter-spacing: 1px; }
+#chatgame-controls .cg-next { background: var(--winner-fill); color: #2a1a00; border: 1px solid rgba(255,255,255,.4); box-shadow: 0 10px 30px rgba(var(--winner-rgb), .3), inset 0 1px 0 rgba(255,255,255,.5); }
+#chatgame-controls .cg-next:hover { transform: translateY(-1px); box-shadow: 0 14px 36px rgba(var(--winner-rgb), .42), inset 0 1px 0 rgba(255,255,255,.5); }
+.cg-next-ico { display: inline-block; margin-right: 4px; transition: transform .4s var(--ease-spring); }
+#chatgame-controls .cg-next:hover .cg-next-ico { transform: rotate(180deg); }
+#chatgame-controls .btn-dark { background: rgba(255,255,255,.05); border: 1px solid var(--border-strong); }
+/* чат справа */
+#chatgame-chat-title { display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 14px; border-bottom: 1px solid rgba(255,255,255,.06); text-shadow: none; }
+#chatgame-chat-box { padding: 12px; gap: 6px; }
+#chatgame-chat-box .chat-msg { font-size: 13px; }
+
+/* редагування переможця прямо в рядку */
+.chatgame-winner-row.cg-editing { border-color: rgba(var(--accent-rgb), .55); background: linear-gradient(100deg, rgba(var(--accent-rgb), .1), rgba(255,255,255,.02) 60%), var(--surface-2); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .08); }
+.cg-inl { display: flex; flex-direction: column; gap: 6px; }
+.cg-acts.cg-acts-on { flex-direction: row !important; }
+.cg-inl input { width: 100%; padding: 7px 10px; border-radius: 10px; font-size: 13px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.12); }
+.cg-inl .cg-inl-nick { font: 700 13px/1.2 var(--font-display); color: #fff; }
+.cg-inl .cg-inl-msg { font: 700 13px/1.2 var(--font-ui); color: var(--accent); }
+.cg-inl input:focus { border-color: rgba(var(--accent-rgb), .6); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .15); }
+.cg-acts.cg-acts-on { opacity: 1; transform: none; flex-direction: column; }
+.chatgame-delete-btn.cg-ok { color: var(--on-accent); background: var(--accent-fill); border-color: transparent; }
+.chatgame-delete-btn.cg-ok:hover { box-shadow: 0 0 12px rgba(var(--accent-rgb), .5); color: var(--on-accent); background: var(--accent-fill); }
+/* редагування не змінює висоту рамки: поле — точно розміру плашки повідомлення */
+.chatgame-winner-info .cg-slot { box-sizing: border-box; height: 29px; }
+.cg-inl { gap: 0 !important; }
+.cg-inl .cg-inl-msg {
+  box-sizing: border-box; height: 29px; margin-top: 6px; padding: 0 10px; border-radius: 10px 10px 10px 3px;
+  font: 700 13px/1 var(--font-ui); color: var(--accent); background: rgba(var(--accent-rgb), .06); border: 1px solid rgba(var(--accent-rgb), .45);
+}
+/* повідомлення переможця — на всю ширину, в один рядок; кнопки ✎/🗑 з'являються поверх, а не займають місце */
+.chatgame-winner-row .chatgame-winner-info { flex: 1; min-width: 0; }
+.chatgame-winner-info .cg-slot { display: block; width: 100%; line-height: 27px; padding-top: 0; padding-bottom: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chatgame-winner-info .cg-slot.empty { display: flex; }
+.chatgame-winner-row .cg-acts {
+  position: absolute; right: 8px; top: 50%; z-index: 2; padding: 4px; border-radius: 12px;
+  background: rgba(14,14,22,.88); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 6px 18px rgba(0,0,0,.45); backdrop-filter: blur(6px);
+  transform: translateY(-50%) translateX(6px);
+}
+.chatgame-winner-row:hover .cg-acts { transform: translateY(-50%); }
+.chatgame-winner-row .cg-acts.cg-acts-on { transform: translateY(-50%); flex-direction: row; }
+.cg-editing .cg-inl .cg-inl-msg { padding-right: 78px; }   /* текст у полі не ховається під ✓/✕ */
+/* v3: повідомлення на всю ширину, до 2 рядків; ✎/🗑 — у верхньому рядку замість часу (не поверх тексту) */
+.chatgame-winner-row { align-items: flex-start; }
+.chatgame-winner-row .cg-av { margin-top: 2px; }
+.chatgame-winner-info .cg-top { min-height: 22px; align-items: center; padding-right: 0; }
+.chatgame-winner-info .cg-slot {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  width: 100%; height: auto; min-height: 29px; white-space: normal; text-overflow: clip; word-break: break-word;
+  padding: 6px 10px; line-height: 1.3;
+}
+.chatgame-winner-info .cg-slot.empty { display: flex; align-items: center; }
+.chatgame-winner-row .cg-acts, .chatgame-winner-row .cg-acts.cg-acts-on {
+  position: absolute; top: 8px; right: 10px; transform: none; padding: 0; gap: 4px; flex-direction: row;
+  background: none; border: 0; box-shadow: none; backdrop-filter: none;
+}
+.chatgame-winner-row .cg-acts .chatgame-delete-btn { width: 24px; height: 22px; border-radius: 7px; font-size: 11px; }
+.chatgame-winner-row:hover .cg-time, .chatgame-winner-row.cg-editing .cg-time { opacity: 0; }
+.cg-time { transition: opacity .15s; }
+.cg-editing .cg-inl .cg-inl-msg {
+  display: block; width: 100%; height: auto; min-height: 29px; padding: 6px 10px; line-height: 1.3; resize: none; overflow: auto;
+  font: 700 13px/1.3 var(--font-ui);
+}
+/* текстові кнопки «Изменить / Удалить» (і «Сохранить / Отмена») у верхньому рядку картки */
+.chatgame-winner-row .cg-acts { top: 7px; right: 10px; gap: 5px; align-items: center; }
+.cg-tbtn {
+  height: 22px; padding: 0 9px; border-radius: 7px; display: inline-flex; align-items: center;
+  font: 700 11px/1 var(--font-ui); letter-spacing: .2px; text-transform: none; white-space: nowrap; cursor: pointer;
+  color: var(--text-muted); background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
+  transition: color .15s, background .15s, border-color .15s;
+}
+.cg-tbtn.cg-edit:hover { color: var(--accent); border-color: rgba(var(--accent-rgb), .5); background: rgba(var(--accent-rgb), .1); }
+.cg-tbtn.cg-del:hover { color: #ff7a8a; border-color: rgba(var(--danger-rgb), .5); background: rgba(var(--danger-rgb), .12); }
+.cg-tbtn.cg-ok { color: var(--on-accent); background: var(--accent-fill); border-color: transparent; }
+.cg-tbtn.cg-ok:hover { box-shadow: 0 0 12px rgba(var(--accent-rgb), .45); }
+.cg-tbtn:not(.cg-ok):not(.cg-edit):not(.cg-del):hover { color: #fff; border-color: rgba(255,255,255,.3); }
+/* нік не заходить під кнопки, коли вони видні */
+.chatgame-winner-row:hover .cg-nick, .chatgame-winner-row.cg-editing .cg-nick { max-width: calc(100% - 150px); }
+/* старе правило наведення зсувало кнопки на пів висоти вгору (за рамку картки) — скасовуємо */
+.chatgame-winner-row:hover .cg-acts, .chatgame-winner-row .cg-acts.cg-acts-on { transform: none; }
+
+/* ── SVG-іконки в кнопках замість емодзі ── */
+button > svg.kp-ico { width: 16px; height: 16px; margin-right: 7px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+button > svg.kp-ico-fill { fill: currentColor; stroke: none; }
+button > svg.kp-ico-only { margin-right: 0; vertical-align: -3px; }
+.cg-next-ico > svg.kp-ico { width: 16px; height: 16px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.cg-next-ico { margin-right: 7px; }
+
+/* ── Панель кнопок після прокруту рулетки: скляний док ── */
+#roulette-overlay-controls.kp-dock {
+  align-items: center; gap: 6px; padding: 6px; margin-top: 14px; border-radius: 18px;
+  background: rgba(12, 12, 20, .72); border: 1px solid rgba(255, 255, 255, .08);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .05);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.kp-dock .kp-dock-btn {
+  display: inline-flex; align-items: center; gap: 9px; height: 46px; padding: 0 20px; border-radius: 13px;
+  background: transparent; border: 1px solid transparent; box-shadow: none; color: var(--text);
+  font: 700 14px/1 var(--font-ui); letter-spacing: .3px; white-space: nowrap;
+}
+.kp-dock .kp-dock-btn > svg.kp-ico { width: 18px; height: 18px; margin: 0; vertical-align: 0; opacity: .85; }
+.kp-dock .kp-dock-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .08); }
+.kp-dock .kp-dock-fast { color: #ffd3a6; }
+.kp-dock .kp-dock-fast > svg.kp-ico { color: #ffa53a; opacity: 1; filter: drop-shadow(0 0 6px rgba(255, 140, 40, .65)); }
+.kp-dock .kp-dock-fast:hover:not(:disabled) { background: rgba(255, 140, 40, .1); border-color: rgba(255, 140, 40, .3); }
+.kp-dock .kp-dock-go { background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 8px 22px rgba(var(--accent-rgb), .3), inset 0 1px 0 rgba(255, 255, 255, .4); }
+.kp-dock .kp-dock-go > svg.kp-ico { stroke-width: 2.8; opacity: 1; }
+.kp-dock .kp-dock-go:hover:not(:disabled) { background: var(--accent-fill); border-color: transparent; filter: brightness(1.06); box-shadow: 0 12px 30px rgba(var(--accent-rgb), .42), inset 0 1px 0 rgba(255, 255, 255, .4); }
+
+/* ══ Блеклист (blacklist.js): кнопка в заголовку «Участники», вікно, бан із рядка, тост ══ */
+.bl-open {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 13px; margin-left: auto; border-radius: 999px;
+  background: rgba(255,255,255,.04); border: 1px solid var(--border); color: var(--text-muted); font: 700 13px/1 var(--font-ui); box-shadow: none;
+}
+.bl-open svg, .p-ban svg, .bl-hico svg, .bl-empty svg, .bl-tico svg, .bl-win svg, .w-ban svg { fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; }
+.bl-open svg { width: 16px; height: 16px; }
+.bl-open:hover { color: var(--text); border-color: var(--border-strong); background: rgba(255,255,255,.07); }
+.bl-open b { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; display: inline-grid; place-items: center;
+  background: rgba(255,255,255,.07); font: 800 12px/1 var(--font-ui); font-variant-numeric: tabular-nums; }
+.bl-open.has { color: #ffb3bf; border-color: rgba(var(--danger-rgb), .35); background: rgba(var(--danger-rgb), .08); }
+.bl-open.has b { background: rgba(var(--danger-rgb), .3); color: #fff; }
+.topbar #floating-status { margin-left: 10px; }
+
+/* бан переможця: на заставці переможця, у Бонусбурі */
+.bl-win { display: inline-flex; align-items: center; gap: 8px; box-shadow: none; white-space: nowrap;
+  background: rgba(var(--danger-rgb), .1); border: 1px solid rgba(var(--danger-rgb), .38); color: #ffb3bf; }
+.bl-win svg { width: 16px; height: 16px; }
+.bl-win:hover { background: rgba(var(--danger-rgb), .2); color: #fff; }
+.bl-win.on { background: var(--danger); border-color: var(--danger); color: #fff; }
+#winner-announce .wa-actions { display: flex; align-items: center; gap: 10px; margin-top: 4px; position: relative; z-index: 4; }
+#winner-announce .wa-actions .wa-close { margin-top: 0; }
+#winner-announce .wa-ban { padding: 11px 20px; border-radius: 12px; font: 800 13px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase; opacity: 0; }
+#winner-announce.visible .wa-ban { animation: waFade .4s var(--ease-out) .8s forwards; }
+/* «В блеклист» — як сусідні «Следующий» / «Закрыть»: той самий розмір, шрифт і скруглення, іконка з текстом по центру */
+#chatgame-controls button { height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; box-sizing: border-box; }
+#chatgame-controls .cg-ban { justify-content: center; gap: 10px; }
+#chatgame-controls .cg-ban svg { width: 17px; height: 17px; flex: 0 0 auto; }
+/* список переможців: кнопка бану при наведенні, заблоковані — перекреслені з червоною міткою */
+#winners-box .winner-row { position: relative; }
+#winners-box .w-ban { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; padding: 0; border-radius: 8px;
+  display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity .15s;
+  background: rgba(var(--danger-rgb), .14); border: 1px solid rgba(var(--danger-rgb), .35); color: #ff8fa0; box-shadow: none; }
+#winners-box .w-ban svg { width: 14px; height: 14px; }
+#winners-box .winner-row:hover .w-ban { opacity: 1; pointer-events: auto; }
+#winners-box .w-ban:hover { background: rgba(var(--danger-rgb), .3); color: #fff; transform: translateY(-50%); }
+#winners-box .winner-row.w-banned .w-name { text-decoration: line-through; text-decoration-color: rgba(var(--danger-rgb), .8); opacity: .6; }
+#winners-box .winner-row.w-banned .w-ban { opacity: 1; pointer-events: auto; background: var(--danger); color: #fff; }
+
+#bl-modal { position: fixed; inset: 0; z-index: 2147482990; display: none; place-items: center;
+  background: rgba(4, 4, 8, .62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#bl-modal.on { display: grid; animation: blFade .18s ease-out; }
+@keyframes blFade { from { opacity: 0; } to { opacity: 1; } }
+.bl-card { width: min(460px, 92vw); max-height: min(640px, 86vh); display: flex; flex-direction: column; gap: 14px; padding: 18px;
+  border-radius: 20px; background: var(--surface-1, #121218); border: 1px solid var(--border); box-shadow: 0 30px 80px rgba(0,0,0,.6);
+  animation: blPop .22s var(--ease-spring, ease-out); }
+@keyframes blPop { from { transform: translateY(10px) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+.bl-head { display: flex; align-items: center; gap: 10px; }
+.bl-head h3 { margin: 0; font: 700 17px/1 'Unbounded', var(--font-ui); letter-spacing: .02em; }
+.bl-hico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: #ff8fa0; background: rgba(var(--danger-rgb), .12); border: 1px solid rgba(var(--danger-rgb), .3); }
+.bl-hico svg { width: 17px; height: 17px; }
+.bl-x { width: 32px; height: 32px; padding: 0; border-radius: 10px; background: transparent; border: 1px solid var(--border); color: var(--text-muted); box-shadow: none; }
+.bl-x:hover { color: var(--text); border-color: var(--border-strong); }
+/* поле додавання: одне скляне поле — іконка, ввід, кнопка всередині; фокус — м'яке червоне світіння */
+.bl-add { display: flex; align-items: center; gap: 10px; height: 48px; padding: 5px 5px 5px 14px; border-radius: 14px;
+  background: rgba(0, 0, 0, .28); border: 1px solid var(--border); transition: border-color .15s, box-shadow .15s, background .15s; }
+.bl-add:focus-within { border-color: rgba(var(--danger-rgb), .55); background: rgba(0, 0, 0, .36); box-shadow: 0 0 0 4px rgba(var(--danger-rgb), .1); }
+.bl-add .bl-lead { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--text-muted); stroke-width: 2.2; stroke-linecap: round; transition: stroke .15s; }
+.bl-add:focus-within .bl-lead { stroke: #ff8fa0; }
+#bl-input { flex: 1; min-width: 0; width: auto; height: 100%; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent;
+  outline: none; box-shadow: none; color: var(--text); font: 600 14px/1 var(--font-ui); }
+#bl-input::placeholder { color: var(--text-faint, #6b6b78); font-weight: 500; }
+#bl-input:focus { outline: none; box-shadow: none; border: 0; background: transparent; }
+.bl-add .bl-submit { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 14px; border-radius: 10px; white-space: nowrap; box-shadow: none;
+  background: rgba(var(--danger-rgb), .16); border: 1px solid rgba(var(--danger-rgb), .4); color: #ffc2cb; font: 800 12px/1 var(--font-ui); letter-spacing: .04em; }
+.bl-add .bl-submit svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.bl-add .bl-submit:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+.bl-list { display: flex; flex-direction: column; gap: 6px; overflow: auto; min-height: 90px; padding-right: 2px; }
+.bl-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid var(--border); }
+.bl-av { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; flex: none; font: 800 12px/1 var(--font-ui);
+  color: #ff8fa0; background: rgba(var(--danger-rgb), .14); }
+.bl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 14px/1.2 var(--font-ui); }
+.bl-clear { height: 28px; padding: 0 10px; border-radius: 8px; background: transparent; color: var(--text-muted); box-shadow: none; font: 700 12px/1 var(--font-ui); }
+.bl-clear:hover { color: #fff; background: rgba(var(--danger-rgb), .25); }
+.bl-clear[hidden] { display: none; }
+.bl-rm { width: 28px; height: 28px; padding: 0; border-radius: 8px; background: transparent; color: var(--text-muted); box-shadow: none; font-size: 12px; }
+.bl-rm:hover { color: #fff; background: rgba(var(--danger-rgb), .25); }
+.bl-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 22px 0; color: var(--text-faint, #666); font: 700 13px/1 var(--font-ui); }
+.bl-empty svg { width: 26px; height: 26px; opacity: .6; }
+
+/* бан прямо з рядка учасника: кнопка з'являється при наведенні */
+#main-box .participant-row { position: relative; }
+#main-box .p-ban { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; padding: 0; border-radius: 8px;
+  display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity .15s, background .15s;
+  background: rgba(var(--danger-rgb), .14); border: 1px solid rgba(var(--danger-rgb), .35); color: #ff8fa0; box-shadow: none; }
+#main-box .p-ban svg { width: 14px; height: 14px; }
+#main-box .participant-row:hover .p-ban { opacity: 1; pointer-events: auto; }
+#main-box .p-ban:hover { background: rgba(var(--danger-rgb), .3); color: #fff; transform: translateY(-50%); }
+#main-box .participant-row.p-banned { opacity: .35; filter: grayscale(1); }
+
+#bl-toast { position: fixed; left: 50%; bottom: 26px; z-index: 2147483000;   /* над будь-яким оверлеєм (заставка переможця тощо) */ display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 14px; border-radius: 14px; background: rgba(18, 18, 26, .96); border: 1px solid rgba(var(--danger-rgb), .35);
+  box-shadow: 0 16px 40px rgba(0,0,0,.5); font: 700 13px/1 var(--font-ui); color: var(--text);
+  opacity: 0; transform: translate(-50%, 12px); pointer-events: none; transition: opacity .2s, transform .2s; }
+#bl-toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.bl-tico { display: grid; color: #ff8fa0; } .bl-tico svg { width: 16px; height: 16px; }
+.bl-undo { height: 30px; padding: 0 12px; border-radius: 9px; background: rgba(255,255,255,.06); border: 1px solid var(--border); color: var(--text); box-shadow: none; font: 800 12px/1 var(--font-ui); }
+.bl-undo:hover { background: rgba(255,255,255,.12); }
+#bl-modal .count-badge { background: rgba(var(--danger-rgb), .22); color: #ffb3bf; box-shadow: none; }
+
+/* кнопка блеклиста в панелі рулетки */
+.kp-dock .kp-dock-ban { color: #ffb3bf; }
+.kp-dock .kp-dock-ban > svg { width: 18px; height: 18px; fill: none; stroke: #ff7a90; stroke-width: 2.3; stroke-linecap: round; }
+.kp-dock .kp-dock-ban:hover:not(:disabled) { background: rgba(var(--danger-rgb), .12); border-color: rgba(var(--danger-rgb), .35); color: #fff; }
+.kp-dock .kp-dock-ban.on { background: var(--danger); border-color: var(--danger); color: #fff; }
+.kp-dock .kp-dock-ban.on > svg { stroke: #fff; }
+
+/* акаунт у топбарі (сайт для кількох стрімерів): канал + вихід */
+.acct-chip { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px 0 11px; margin-left: auto; margin-right: 8px; border-radius: 999px;
+  background: rgba(255,255,255,.04); border: 1px solid var(--border); color: var(--text-muted); font: 700 13px/1 var(--font-ui); box-shadow: none; }
+.acct-chip svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.acct-chip:hover { color: var(--text); border-color: var(--border-strong); background: rgba(255,255,255,.07); }
+.acct-chip + .bl-open { margin-left: 0; }

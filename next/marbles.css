@@ -1,0 +1,506 @@
+/* ══════════════════════════════════════════════════════════════
+   🔮 МАРБЛС — оверлей 3D-гонки кульок (HUD як у Marbles on Stream).
+   Підключається ПІСЛЯ app.css. Все під #marbles-overlay, класи з
+   префіксом mb- — щоб не чіпати чужі правила.
+   ══════════════════════════════════════════════════════════════ */
+
+#marbles-overlay {
+  position: fixed; inset: 0; z-index: var(--z-overlay, 9990);
+  display: none; background: #07070c;   /* до першого кадру — темний, без сірого спалаху */
+  font-family: var(--font-ui); color: var(--text);
+  overflow: hidden;
+}
+#marbles-overlay.visible { display: block; }
+
+#mb-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* ── Верхній лівий HUD: пігулка «режим | кульки | таймер» + червоний відлік ── */
+#mb-hud {
+  position: absolute; top: 12px; left: 12px;
+  display: none; align-items: center; gap: 8px;
+  pointer-events: none; z-index: 3;
+}
+.mb-pill {
+  display: inline-flex; align-items: center; gap: 12px;
+  height: 36px; padding: 0 14px; border-radius: 9px;
+  background: rgba(14, 16, 22, 0.78); border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff; font-weight: var(--fw-black); font-size: var(--fs-md);
+  letter-spacing: 0.2px; white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+.mb-pill-name { color: #fff; }
+.mb-pill-item { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-ui); font-variant-numeric: tabular-nums; }
+.mb-pill-item + .mb-pill-item::before { content: ''; }
+.mb-ico-ball {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: linear-gradient(135deg, #fff 0 50%, #333 50% 100%);
+  border: 1.5px solid #fff; box-sizing: border-box;
+}
+.mb-ico-clock {
+  width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; box-sizing: border-box;
+  position: relative;
+}
+.mb-ico-clock::after {
+  content: ''; position: absolute; left: 5px; top: 2px; width: 2px; height: 5px; background: #fff;
+  box-shadow: 2px 4px 0 0 #fff;
+}
+/* червоний бейдж відліку 60с після першого фінішу */
+.mb-pill.mb-cd {
+  display: none; padding: 0 12px; color: #ff3b3b; font-family: var(--font-ui);
+  background: rgba(20, 12, 12, 0.82); border-color: rgba(255, 60, 60, 0.35);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Лідерборд топ-10 праворуч: кружечок з номером + нік на темній плашці ── */
+#mb-board {
+  position: absolute; top: 60px; right: 16px; width: 300px;
+  height: 380px; /* 10 рядів × 36px + запас на в'їзд нових плашок */
+  pointer-events: none; z-index: 3;
+}
+.mb-row {
+  position: absolute; top: 0; left: 0; right: 0;
+  display: flex; align-items: center; gap: 8px;
+  height: 30px; padding: 0 12px 0 6px;
+  background: rgba(14, 16, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  /* перестановки — плавний переїзд плашки на нове місце */
+  transition: transform 0.45s var(--ease-out), opacity 0.3s ease, background var(--t-base);
+}
+.mb-row.mb-enter { opacity: 0; }
+.mb-row.mb-exit  { opacity: 0; }
+.mb-place {
+  flex: 0 0 auto; width: 20px; height: 20px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%; background: #3a3f4a; border: 1px solid rgba(255, 255, 255, 0.35);
+  font-size: 12px; font-weight: var(--fw-black); color: #fff; line-height: 1;
+}
+.mb-nick {
+  flex: 1 1 auto; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-md); font-weight: var(--fw-black); color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+/* вже фінішував — зелений кружечок з галочкою, місце зафіксоване */
+.mb-row.mb-fin .mb-place { background: #2fb75a; border-color: #7be39a; }
+
+/* ── Відлік 5-4-3-2-1 ────────────────────────────────────────── */
+#mb-count {
+  position: absolute; inset: 0; display: none;
+  align-items: center; justify-content: center;
+  font-size: clamp(90px, 20vh, 190px); font-weight: var(--fw-black);
+  color: #fff; pointer-events: none; z-index: 4;
+  text-shadow: 0 0 2px #000, 0 0 6px #000, 0 6px 26px rgba(0, 0, 0, 0.55);
+  -webkit-text-stroke: 3px #14161c;
+}
+
+/* ── Подіум топ-3 (3с до загальної заставки переможця) ───────── */
+#mb-podium {
+  position: absolute; inset: 0; display: none; z-index: 5;
+  align-items: center; justify-content: center; gap: 18px;
+  background: rgba(8, 8, 10, 0.62);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+#mb-podium.visible { display: flex; animation: mbPodIn 0.35s var(--ease-out); }
+@keyframes mbPodIn { from { opacity: 0; } to { opacity: 1; } }
+.mb-pod-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  width: 220px; padding: 26px 18px 22px;
+  background: var(--surface-1); border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-3);
+  animation: mbPodUp 0.5s var(--ease-spring) backwards;
+}
+.mb-pod-card.mb-pod-2 { animation-delay: 0.10s; }
+.mb-pod-card.mb-pod-3 { animation-delay: 0.20s; }
+@keyframes mbPodUp { from { opacity: 0; transform: translateY(46px); } to { opacity: 1; transform: none; } }
+.mb-pod-card.mb-pod-1 {
+  width: 260px; padding: 34px 20px 28px;
+  border-color: rgba(var(--accent-rgb), 0.6);
+  box-shadow: var(--shadow-3), var(--bloom-accent);
+}
+.mb-pod-card.mb-pod-2 { border-color: rgba(200, 205, 215, 0.45); }
+.mb-pod-card.mb-pod-3 { border-color: rgba(205, 127, 50, 0.5); }
+.mb-pod-medal { font-size: 44px; line-height: 1; }
+.mb-pod-1 .mb-pod-medal { font-size: 62px; }
+/* червона глянцева кулька — як у грі */
+.mb-pod-ball {
+  width: 28px; height: 28px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff9aa0 0, #d81e2a 45%, #7a0c14 100%);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+.mb-pod-nick {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-lg); font-weight: var(--fw-bold); color: var(--text);
+}
+.mb-pod-1 .mb-pod-nick { font-size: var(--fs-xl); font-weight: var(--fw-black); color: var(--accent); }
+.mb-pod-place {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-micro); font-weight: var(--fw-bold);
+  letter-spacing: 2px; text-transform: uppercase; color: var(--text-muted);
+}
+
+/* ── Кнопки після фінішу ─────────────────────────────────────── */
+#mb-controls {
+  position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+  display: none; gap: 10px; z-index: 6;
+}
+#mb-controls .btn-primary, #mb-controls .btn-dark { min-width: 150px; }
+
+/* ── Камербар (політ / авто) — стиль so-cambtn з shootout ───── */
+#mb-cambar {
+  position: absolute; bottom: 22px; right: 18px;
+  display: none; gap: 8px; z-index: 6;
+}
+.mb-cambtn {
+  min-width: 40px; height: 34px; padding: 0 12px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2); color: var(--text-muted);
+  font-size: var(--fs-sm); font-weight: var(--fw-black); letter-spacing: 0.4px;
+  cursor: pointer;
+}
+.mb-cambtn:hover { background: var(--surface-3); color: var(--text); border-color: var(--accent); }
+.mb-cambtn.mb-on { background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent); }
+.mb-flyhint {
+  position: absolute; bottom: 68px; left: 50%; transform: translateX(-50%);
+  padding: 8px 16px;
+  background: rgba(10, 10, 14, 0.78); border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--r-full);
+  font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity 0.6s ease; z-index: 6;
+}
+.mb-flyhint.show { opacity: 1; }
+
+/* ── Вибір карти на старті: картки з іконкою, назвою, орієнтовним часом ── */
+#mb-picker {
+  position: absolute; inset: 0; display: none; z-index: 7;
+  flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  background: rgba(8, 10, 14, 0.66);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.mb-picker-title {
+  font-size: var(--fs-xl); font-weight: var(--fw-black); color: #fff;
+  letter-spacing: 0.5px; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+.mb-picker-sub { font-size: var(--fs-sm); color: var(--text-muted); margin-top: -10px; }
+#mb-picker-cards {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 14px;
+  max-width: min(92vw, 1100px);
+}
+.mb-card {
+  width: 236px; min-height: 176px; padding: 18px 16px 16px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  background: var(--surface-1); border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-3);
+  color: var(--text); font-family: var(--font-ui); cursor: pointer; text-align: center;
+  transition: transform var(--t-base), border-color var(--t-base), box-shadow var(--t-base);
+}
+.mb-card:hover { transform: translateY(-4px); border-color: var(--accent); box-shadow: var(--shadow-3), var(--bloom-accent); }
+.mb-card-last { border-color: rgba(var(--accent-rgb), 0.55); }
+.mb-card-ico { font-size: 44px; line-height: 1; }
+.mb-card-name { font-size: var(--fs-lg); font-weight: var(--fw-black); }
+.mb-card-time {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); font-weight: var(--fw-bold);
+  color: var(--accent); font-variant-numeric: tabular-nums;
+}
+.mb-card-desc { font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.35; }
+.mb-card-rnd { border-style: dashed; }
+
+/* вибулі (карти з вибуванням): сірий рядок із черепом */
+.mb-row.mb-dead { opacity: 0.55; }
+.mb-row.mb-dead .mb-place { background: #5a2a2a; border-color: #a35050; font-size: 11px; }
+
+/* глобальні кнопки сайту — капсом; картки карт мають лишатись звичайним текстом */
+#mb-picker .mb-card, #mb-picker .mb-card * { text-transform: none; letter-spacing: 0; }
+
+/* ══════ Редизайн під загальний стиль сайту: темне скло + золото (як «Золота картка») ══════ */
+
+/* ── HUD: пігулка «режим · кульки · час» і відлік після першого фінішу ── */
+#marbles-overlay .mb-pill {
+  height: 44px; padding: 0 18px; gap: 16px; border-radius: 999px;
+  background: rgba(14, 14, 22, .78); border: 1px solid rgba(var(--winner-rgb), .3);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 12px 34px rgba(0,0,0,.35);
+  font: 800 15px/1 var(--font-ui);
+}
+#marbles-overlay .mb-pill-name { font-family: var(--font-display); letter-spacing: 1px; color: #fff; }
+#marbles-overlay .mb-pill-item { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: #ffe9a6; gap: 8px; }
+#marbles-overlay .mb-pill-item + .mb-pill-item::before { content: ''; width: 1px; height: 20px; background: rgba(255,255,255,.14); margin-right: 8px; }
+#marbles-overlay .mb-ico-ball { border-color: #ffc93d; background: radial-gradient(circle at 35% 30%, #fff3c4 0, #ffc93d 45%, #b77a12 100%); }
+#marbles-overlay .mb-ico-clock { border-color: #ffc93d; }
+#marbles-overlay .mb-ico-clock::after { background: #ffc93d; box-shadow: 2px 4px 0 0 #ffc93d; }
+#marbles-overlay .mb-pill.mb-cd {
+  color: #fff; font: 800 18px/1 var(--font-mono); font-variant-numeric: tabular-nums; padding: 0 18px;
+  background: linear-gradient(135deg, #ff6a5c, #e8343e 55%, #b81d2c); border-color: rgba(255,255,255,.4);
+  box-shadow: 0 10px 30px rgba(232,52,62,.45); animation: mbCdPulse 1s ease-in-out infinite;
+}
+@keyframes mbCdPulse { 50% { box-shadow: 0 10px 44px rgba(232,52,62,.75); } }
+
+/* ── Лідерборд: скляні плашки, медальні кружки для топ-3 ── */
+#marbles-overlay .mb-row {
+  height: 32px; padding: 0 14px 0 4px; border-radius: 999px;
+  background: rgba(14, 14, 22, .74); border: 1px solid rgba(255,255,255,.1);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+#marbles-overlay .mb-place {
+  width: 24px; height: 24px; background: rgba(255,255,255,.1); border: none;
+  font: 800 12px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: #fff;
+}
+#marbles-overlay .mb-nick { font: 700 15px/1 var(--font-ui); text-shadow: none; }
+#marbles-overlay .mb-row.mb-p1 { border-color: rgba(var(--winner-rgb), .6); background: linear-gradient(90deg, rgba(var(--winner-rgb), .22), rgba(14,14,22,.78) 70%); }
+#marbles-overlay .mb-row.mb-p1 .mb-place { background: var(--winner-fill); color: #2b1a00; box-shadow: 0 0 12px rgba(var(--winner-rgb), .7); }
+#marbles-overlay .mb-row.mb-fin .mb-place { background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 0 10px rgba(var(--accent-rgb), .6); }
+#marbles-overlay .mb-row.mb-dead .mb-place { background: rgba(232,52,62,.35); }
+
+/* ── Відлік 5-4-3-2-1-GO: золоте кільце, що «спливає» за секунду, число пружинить ── */
+#marbles-overlay #mb-count {
+  -webkit-text-stroke: 0; text-shadow: none; font-size: inherit;
+  background: radial-gradient(40% 40% at 50% 50%, rgba(0,0,0,.28), transparent 70%);
+}
+.mb-cd-wrap { position: relative; width: clamp(170px, 28vh, 260px); aspect-ratio: 1; display: grid; place-items: center; animation: mbCdPop .5s var(--ease-spring) both; }
+.mb-cd-wrap::before {
+  content: ''; position: absolute; inset: 8%; border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, rgba(30,28,44,.82), rgba(10,10,16,.88));
+  border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(6px);
+  box-shadow: 0 24px 70px rgba(0,0,0,.5), 0 0 60px rgba(var(--winner-rgb), .25);
+}
+.mb-cd-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.mb-cd-ring circle {
+  fill: none; stroke: #ffc93d; stroke-width: 9; stroke-linecap: round; stroke-dasharray: 566; stroke-dashoffset: 0;
+  filter: drop-shadow(0 0 10px rgba(var(--winner-rgb), .8));
+  animation: mbCdRing 1s linear forwards;
+}
+.mb-cd-num {
+  position: relative; font: 800 clamp(80px, 14vh, 130px)/1 var(--font-display); color: #fff;
+  text-shadow: 0 6px 30px rgba(0,0,0,.5), 0 0 40px rgba(var(--winner-rgb), .35);
+}
+.mb-cd-go .mb-cd-ring circle { stroke: var(--accent); filter: drop-shadow(0 0 14px rgba(var(--accent-rgb), .9)); animation: none; }
+.mb-cd-go .mb-cd-num {
+  background: var(--winner-fill); -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: none; filter: drop-shadow(0 6px 24px rgba(var(--winner-rgb), .6));
+}
+.mb-cd-go { animation: mbCdGo .7s var(--ease-out) both; }
+@keyframes mbCdPop  { from { transform: scale(.55); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } to { transform: scale(1); } }
+@keyframes mbCdRing { to { stroke-dashoffset: 566; } }
+@keyframes mbCdGo   { 0% { transform: scale(.6); opacity: 0; } 35% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+
+/* ── Подіум: скляні картки, переможець — золота ── */
+#marbles-overlay #mb-podium { background: radial-gradient(55% 55% at 50% 50%, rgba(var(--winner-rgb), .14), transparent 70%), rgba(6,6,10,.7); }
+#marbles-overlay .mb-pod-card {
+  border-radius: 24px; padding: 28px 18px 22px;
+  background: rgba(16,16,26,.86); border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 30px 80px rgba(0,0,0,.5);
+}
+#marbles-overlay .mb-pod-card.mb-pod-1 {
+  background: var(--winner-fill); border-color: rgba(255,255,255,.55);
+  box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 80px rgba(var(--winner-rgb), .4), inset 0 2px 0 rgba(255,255,255,.55);
+}
+#marbles-overlay .mb-pod-card.mb-pod-2 { border-color: rgba(220,226,236,.45); }
+#marbles-overlay .mb-pod-card.mb-pod-3 { border-color: rgba(214,140,80,.5); }
+#marbles-overlay .mb-pod-av {
+  position: relative; width: 84px; height: 84px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: linear-gradient(135deg, hsl(var(--h, 140) 75% 55%), hsl(calc(var(--h, 140) + 40) 70% 38%));
+  box-shadow: 0 0 0 4px rgba(255,255,255,.18), 0 12px 30px rgba(0,0,0,.4);
+}
+#marbles-overlay .mb-pod-1 .mb-pod-av { width: 108px; height: 108px; box-shadow: 0 0 0 5px #fff6d6, 0 14px 34px rgba(120,60,0,.35); }
+#marbles-overlay .mb-pod-av span { font: 800 38px/1 var(--font-display); color: #fff; }
+#marbles-overlay .mb-pod-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s; }
+#marbles-overlay .mb-pod-av img.ok { opacity: 1; }
+#marbles-overlay .mb-pod-nick { font: 800 20px/1.1 var(--font-display); color: #fff; }
+#marbles-overlay .mb-pod-1 .mb-pod-nick { font-size: 26px; color: #2b1a00; }
+#marbles-overlay .mb-pod-place { font: 800 11px/1 var(--font-ui); letter-spacing: 4px; color: var(--text-muted); }
+#marbles-overlay .mb-pod-1 .mb-pod-place { color: rgba(60,30,0,.7); }
+
+/* ── Кнопки після фінішу й камербар ── */
+#marbles-overlay #mb-controls { padding: 10px; border-radius: 22px; background: rgba(14,14,22,.82); border: 1px solid rgba(var(--winner-rgb), .2); box-shadow: 0 20px 60px rgba(0,0,0,.45); backdrop-filter: blur(10px); }
+#marbles-overlay #mb-controls button {
+  min-width: 0; padding: 13px 24px; border-radius: 14px; font: 800 13px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase;
+  background: rgba(255,255,255,.05); color: var(--text); border: 1px solid var(--border-strong); box-shadow: none;
+}
+#marbles-overlay #mb-controls button:hover { border-color: rgba(var(--winner-rgb), .7); color: var(--winner); }
+#marbles-overlay #mb-controls .btn-primary { background: var(--winner-fill); color: #2b1a00; border-color: rgba(255,255,255,.5); }
+#marbles-overlay .mb-cambtn { height: 38px; padding: 0 16px; border-radius: 999px; background: rgba(14,14,22,.8); border-color: rgba(var(--winner-rgb), .3); color: #fff; font: 800 13px/1 var(--font-ui); backdrop-filter: blur(8px); }
+#marbles-overlay .mb-cambtn:hover { border-color: var(--winner); color: var(--winner); background: rgba(14,14,22,.9); }
+#marbles-overlay .mb-cambtn.mb-on { background: var(--winner-fill); color: #2b1a00; border-color: rgba(255,255,255,.5); }
+#marbles-overlay .mb-flyhint { background: rgba(14,14,22,.82); border-color: rgba(var(--winner-rgb), .3); color: #fff; }
+
+/* ── Вибір карти: великі картки з прев'ю ── */
+#marbles-overlay #mb-picker {
+  gap: 22px;
+  background: radial-gradient(60% 55% at 50% 45%, rgba(var(--winner-rgb), .10), transparent 70%), radial-gradient(80% 60% at 85% 0%, rgba(var(--violet-rgb), .16), transparent 70%), rgba(6,6,10,.92);
+}
+#marbles-overlay .mb-picker-title { font: 800 34px/1 var(--font-display); letter-spacing: 2px; color: #fff; text-shadow: none; }
+#marbles-overlay .mb-picker-sub { margin-top: -12px; font: 600 14px/1 var(--font-ui); color: var(--text-muted); }
+#marbles-overlay #mb-picker-cards { gap: 18px; max-width: min(94vw, 1240px); }
+#marbles-overlay .mb-card {
+  width: 280px; min-height: 0; padding: 0; gap: 0; overflow: hidden; align-items: stretch; text-align: left;
+  border-radius: 22px; background: rgba(16,16,26,.9); border: 1px solid rgba(255,255,255,.1);
+  box-shadow: 0 24px 60px rgba(0,0,0,.45);
+}
+#marbles-overlay .mb-card:hover { transform: translateY(-6px); border-color: rgba(var(--winner-rgb), .75); box-shadow: 0 30px 70px rgba(0,0,0,.55), 0 0 40px rgba(var(--winner-rgb), .25); }
+#marbles-overlay .mb-card-last { border-color: rgba(var(--winner-rgb), .5); }
+#marbles-overlay .mb-card-img {
+  position: relative; height: 158px; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 40%, rgba(var(--winner-rgb), .25), rgba(20,20,32,1) 70%) center / cover no-repeat;
+}
+#marbles-overlay .mb-card-img::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 55%, rgba(16,16,26,.95)); }
+#marbles-overlay .mb-card-ico { position: relative; z-index: 1; font-size: 54px; filter: drop-shadow(0 6px 16px rgba(0,0,0,.45)); }
+#marbles-overlay .mb-card.mb-has-img .mb-card-ico {
+  position: absolute; left: 14px; top: 12px; font-size: 22px; width: 42px; height: 42px; display: grid; place-items: center;
+  border-radius: 50%; background: rgba(14,14,22,.75); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(6px);
+}
+#marbles-overlay .mb-card-body { display: flex; flex-direction: column; gap: 6px; padding: 12px 18px 18px; }
+#marbles-overlay .mb-card-name { font: 800 19px/1.15 var(--font-display); color: #fff; }
+#marbles-overlay .mb-card-time { font: 700 13px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--winner); }
+#marbles-overlay .mb-card-desc { font: 500 13px/1.4 var(--font-ui); color: var(--text-muted); }
+#marbles-overlay .mb-card-rnd { border-style: dashed; border-color: rgba(var(--winner-rgb), .35); }
+#marbles-overlay #mb-picker > .btn-dark {
+  padding: 12px 34px; border-radius: 14px; font: 800 13px/1 var(--font-ui); letter-spacing: 3px; text-transform: uppercase;
+  background: rgba(255,255,255,.05); border: 1px solid var(--border-strong); color: var(--text-muted);
+}
+
+/* ── «Рука Зевса» стрімера (marbles-maps/zeus.js): клавіша 1 — рука з блискавкою як предмет у Minecraft ── */
+.zp-root { position: absolute; inset: 0; pointer-events: none; z-index: 5; display: none; }
+.zp-root.zp-on { display: block; }
+#mb-canvas.zp-nocursor { cursor: none; }
+/* приціл «+» як у Minecraft: тонкий, інвертує фон — видно на будь-якому тлі */
+.zp-cross { position: absolute; width: 26px; height: 26px; transform: translate(-50%, -50%); mix-blend-mode: difference; transition: opacity .1s; }
+.zp-cross::before, .zp-cross::after { content: ''; position: absolute; background: #fff; }
+.zp-cross::before { left: 50%; top: 0; width: 3px; height: 100%; transform: translateX(-50%); }
+.zp-cross::after { top: 50%; left: 0; height: 3px; width: 100%; transform: translateY(-50%); }
+.zp-cool .zp-cross { opacity: .45; }
+/* рука: виїжджає знизу праворуч (як зміна предмета в слоті), гойдається, на ударі — замах */
+.zp-hand {
+  position: absolute; right: 6vw; bottom: -5vh; width: clamp(200px, 36vh, 360px);
+  transform: translateY(115%) rotate(-14deg); transform-origin: 80% 100%;
+  transition: transform .22s cubic-bezier(.3,.7,.3,1);
+}
+.zp-armed .zp-hand { transform: translateY(0) rotate(-14deg); }
+.zp-bob { animation: zpBob 1.9s ease-in-out infinite; }
+@keyframes zpBob { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-4px, 7px); } }
+.zp-swing { transform-origin: 70% 100%; }
+.zp-swing svg { width: 100%; display: block; overflow: visible; }
+.zp-swing.zp-kick { animation: zpSwing .3s cubic-bezier(.2,.8,.3,1); }
+@keyframes zpSwing {
+  0% { transform: none; }
+  35% { transform: translate(-16%, -10%) rotate(-24deg) scale(1.05); }
+  100% { transform: none; }
+}
+.zp-boltpx { filter: url(#zpGlow); animation: zpFlicker .16s steps(2) infinite; }
+@keyframes zpFlicker { 50% { opacity: .82; } }
+.zp-cool .zp-boltpx { opacity: .55; animation: none; }
+.zp-flash { position: absolute; inset: 0; background: radial-gradient(circle at 74% 80%, rgba(255,250,220,.5), rgba(255,240,180,.12) 45%, transparent 72%); opacity: 0; }
+.zp-flash.zp-fl { animation: zpFl .3s ease-out; }
+@keyframes zpFl { 0% { opacity: 1; } 100% { opacity: 0; } }
+/* слот хотбара знизу по центру: підказка «1» */
+.zp-bar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; }
+.zp-slot {
+  position: relative; width: 54px; height: 54px; display: grid; place-items: center;
+  background: rgba(20,20,24,.72); border: 3px solid #8b8b8b; box-shadow: inset 3px 3px 0 rgba(255,255,255,.18), inset -3px -3px 0 rgba(0,0,0,.45);
+  image-rendering: pixelated;
+}
+.zp-slot svg { width: 30px; height: 34px; }
+.zp-armed .zp-slot { border-color: #fff; box-shadow: 0 0 0 3px #1b1b1b, 0 0 18px rgba(255, 212, 71, .55), inset 3px 3px 0 rgba(255,255,255,.18), inset -3px -3px 0 rgba(0,0,0,.45); }
+.zp-key { position: absolute; left: 3px; top: 1px; font: 800 13px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: #fff; text-shadow: 2px 2px 0 #3a3a3a; }
+.zp-tip { padding: 7px 12px; font: 700 13px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: #fff; background: rgba(20,20,24,.72); text-shadow: 2px 2px 0 #3a3a3a; border: 2px solid rgba(255,255,255,.12); }
+.zp-feed { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.zp-msg {
+  padding: 8px 18px; border-radius: 999px; font: 800 15px/1 var(--font-ui); color: #fff;
+  background: rgba(14,14,22,.85); border: 1px solid rgba(255, 201, 61, .55); box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  animation: zpMsg 2.2s ease forwards;
+}
+@keyframes zpMsg { 0% { opacity: 0; transform: translateY(-10px) scale(.9); } 8% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ── Кіл-фід шариків: зліва під HUD, нові зверху, зникають за 6 с ── */
+#mb-killfeed { position: absolute; top: 66px; left: 12px; z-index: 4; display: flex; flex-direction: column; gap: 6px; pointer-events: none; max-width: min(420px, 40vw); }
+.mb-kf-row {
+  display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 10px; border-radius: 999px;
+  background: rgba(14,14,22,.8); border: 1px solid rgba(255,255,255,.1); border-left: 4px solid var(--c, #ffc93d);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 8px 22px rgba(0,0,0,.35);
+  font: 700 14px/1 var(--font-ui); color: #fff; white-space: nowrap;
+  animation: mbKfIn .35s var(--ease-spring) both; transition: opacity .4s, transform .4s;
+}
+.mb-kf-row.mb-kf-out { opacity: 0; transform: translateX(-16px); }
+.mb-kf-ico { font-size: 16px; }
+.mb-kf-nick { font-weight: 800; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+.mb-kf-why { color: var(--text-muted); font-weight: 600; font-size: 13px; }
+@keyframes mbKfIn { from { opacity: 0; transform: translateX(-20px) scale(.95); } to { opacity: 1; transform: none; } }
+
+
+/* ── Екран завантаження (замість сірого фону з «…»): кульки котяться по золотій доріжці ── */
+#mb-loading {
+  position: absolute; inset: 0; z-index: 8; display: none; place-items: center;
+  background: radial-gradient(60% 55% at 50% 45%, rgba(var(--winner-rgb), .10), transparent 70%), radial-gradient(80% 60% at 85% 0%, rgba(var(--violet-rgb), .16), transparent 70%), #07070c;
+}
+#mb-loading.show { display: grid; animation: mbLdIn .25s ease both; }
+@keyframes mbLdIn { from { opacity: 0; } to { opacity: 1; } }
+.mb-ld-box { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.mb-ld-track { position: relative; width: 240px; height: 34px; }
+.mb-ld-track::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 3px;
+  background: linear-gradient(90deg, transparent, rgba(var(--winner-rgb), .9), transparent);
+  box-shadow: 0 0 14px rgba(var(--winner-rgb), .6);
+}
+.mb-ld-track i {
+  position: absolute; left: 0; bottom: 4px; width: 24px; height: 24px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle at 32% 30%, #fff 0 12%, var(--c) 32%, var(--d) 100%);
+  box-shadow: 0 4px 12px rgba(0,0,0,.5);
+  animation: mbLdRoll 1.8s cubic-bezier(.45,.05,.55,.95) infinite;
+}
+.mb-ld-track i:nth-child(1) { --c: #ffc93d; --d: #8a5a00; }
+.mb-ld-track i:nth-child(2) { --c: #ff5d8f; --d: #7a1636; animation-delay: .45s; }
+.mb-ld-track i:nth-child(3) { --c: #4fb6ff; --d: #0f4f86; animation-delay: .9s; }
+.mb-ld-track i:nth-child(4) { --c: #5be38c; --d: #12663a; animation-delay: 1.35s; }
+@keyframes mbLdRoll {
+  0% { transform: translateX(0) rotate(0); opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translateX(216px) rotate(540deg); opacity: 0; }
+}
+.mb-ld-t {
+  font: 800 30px/1 var(--font-display); letter-spacing: 3px; text-transform: uppercase;
+  background: var(--winner-fill); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.mb-ld-s { font: 600 14px/1 var(--font-ui); color: var(--text-muted); letter-spacing: .5px; }
+
+/* ── Вибір карти v2: шапка, рівна сітка карток, клавіші 1…N ── */
+#marbles-overlay #mb-picker { gap: 26px; padding: 24px; }
+#marbles-overlay .mb-pk-head { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#marbles-overlay .mb-pk-eyebrow {
+  padding: 7px 14px; border-radius: 999px; font: 800 11px/1 var(--font-ui); letter-spacing: 3px; text-transform: uppercase;
+  color: var(--winner); background: rgba(var(--winner-rgb), .08); border: 1px solid rgba(var(--winner-rgb), .35);
+}
+#marbles-overlay .mb-picker-title {
+  font: 800 clamp(30px, 4.4vh, 44px)/1.05 var(--font-display); letter-spacing: 1px;
+  background: linear-gradient(180deg, #fff, #d9d4e8); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+#marbles-overlay .mb-picker-sub { margin-top: 0; font: 600 13px/1 var(--font-ui); color: var(--text-muted); opacity: .8; }
+#marbles-overlay #mb-picker-cards {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px;
+  width: min(94vw, calc(var(--n, 5) * 262px)); max-width: none;
+}
+#marbles-overlay .mb-card { width: auto; border-radius: 20px; position: relative; }
+#marbles-overlay .mb-card-img { height: auto; aspect-ratio: 16 / 10; transition: transform .45s cubic-bezier(.2,.7,.2,1); }
+#marbles-overlay .mb-card:hover .mb-card-img { transform: scale(1.06); }
+#marbles-overlay .mb-card-key {
+  position: absolute; right: 12px; top: 12px; z-index: 2; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center;
+  font: 800 13px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: #fff; background: rgba(14,14,22,.72); border: 1px solid rgba(255,255,255,.2); backdrop-filter: blur(6px);
+  transition: background .15s, color .15s;
+}
+#marbles-overlay .mb-card:hover .mb-card-key { background: var(--winner-fill); color: #2b1a00; border-color: rgba(255,255,255,.6); }
+#marbles-overlay .mb-card-body { position: relative; z-index: 1; padding: 12px 16px 16px; gap: 9px; background: rgba(16,16,26,.96); flex: 1; }
+#marbles-overlay .mb-card-name { font-size: 20px; }
+#marbles-overlay .mb-card-time { display: flex; flex-wrap: wrap; gap: 6px; font: 700 12px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+#marbles-overlay .mb-card-time span { padding: 5px 8px; border-radius: 8px; color: var(--winner); background: rgba(var(--winner-rgb), .1); border: 1px solid rgba(var(--winner-rgb), .25); }
+#marbles-overlay .mb-card-time span + span { color: var(--text-muted); background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.1); }
+#marbles-overlay .mb-card-last::before {
+  content: 'прошлая'; position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 2;
+  padding: 6px 10px; border-radius: 999px; font: 800 10px/1 var(--font-ui); letter-spacing: 2px; text-transform: uppercase;
+  color: #2b1a00; background: var(--winner-fill); box-shadow: 0 6px 18px rgba(0,0,0,.35);
+}
+#marbles-overlay .mb-card-rnd .mb-card-img {
+  background: radial-gradient(circle at 50% 45%, rgba(var(--winner-rgb), .28), transparent 60%), radial-gradient(circle at 80% 10%, rgba(var(--violet-rgb), .35), transparent 60%), #12121c;
+}
+#marbles-overlay .mb-card-rnd .mb-card-ico { font-size: 64px; animation: mbDice 3.2s ease-in-out infinite; }
+#marbles-overlay .mb-card-rnd:hover .mb-card-ico { animation-duration: .9s; }
+@keyframes mbDice { 0%, 100% { transform: rotate(-8deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-6px); } }

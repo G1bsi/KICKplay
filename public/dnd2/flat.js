@@ -1,0 +1,62 @@
+/* dnd2/flat.js — «Нищий кейс» без відеокарти (або якщо її забрали посеред партії): той самий двір, що й stage.js, але намальований на звичайному
+   полотні з тих самих картинок. Ті самі методи й той самий час рухів; у спокої не малює нічого. phone.webp і fire.webp — шматки кадру 3D-сцени. */
+const { SLOTS, MINE, TINT, ROT, IW, IH, W, H, unit, carton, marker, place, sumCard } = await import('./stage.js' + new URL(import.meta.url).search);
+const ease = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2, FONT = '"Unbounded", "Manrope", system-ui, sans-serif', now = () => performance.now(), CW = 380, CH = 264;
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const boxOf = p => { const a = unit(p[0] - W / 2, p[1] + H, p[2] + .11), b = unit(p[0] + W / 2, p[1], p[2] + .11); return { x: a[0], y: a[1], w: b[0] - a[0], h: b[1] - a[1] }; };
+export async function create(host, get) {
+  const cv = mk(2, 2), x = cv.getContext('2d'); cv.className = 'd2-canvas'; const pic = async n => createImageBitmap(await (await get(n)).blob());
+  const [back, tex, phone, fire] = await Promise.all(['back.webp', 'case.webp', 'phone.webp', 'fire.webp'].map(pic)); try { await Promise.race([document.fonts.load('800 40px "Unbounded"', '0123456789 ₽ ВЫБЕРИ'), new Promise(q => setTimeout(q, 1500))]); } catch (e) { /* — */ }
+  const HOME = [...SLOTS, MINE].map(boxOf), S = { w: 0, h: 0, s: 1, low: false, v: { x: 960, y: 540, k: 1 }, home: { x: 960, y: 540 }, tw: [], on: false, raf: 0, vt: null, dim: 1, red: 0, ring: 0, fl: null, hov: 0, can: () => false, lines: [[], ''] }, bits = [];
+  // ── картинки кейсів: закритий, відкрита нижня половина ──
+  const rr = (g, X, Y, w, h, r) => { g.beginPath(); g.roundRect(X, Y, w, h, r); }, tone = c => 'rgb(' + c.map(v => Math.round(Math.min(1, Math.pow(Math.min(1, v * .92), .62)) * 255)).join() + ')';
+  const metal = (g, w, h) => { for (const [X, Y] of [[0, 0], [w - 42, 0], [0, h - 42], [w - 42, h - 42]]) { g.fillStyle = '#a99a86'; rr(g, X, Y, 42, 42, 12); g.fill(); g.fillStyle = 'rgba(120,60,25,.35)'; g.fillRect(X + 8, Y + 20, 22, 9); } };
+  const shut = TINT.map((t, i) => { const c = mk(CW, CH), g = c.getContext('2d'); g.save(); rr(g, 2, 2, CW - 4, CH - 4, 24); g.clip(); g.drawImage(tex, 14, 680, 484, 330, 0, 0, CW, CH); g.globalCompositeOperation = 'multiply'; g.fillStyle = tone(t); g.fillRect(0, 0, CW, CH); g.globalCompositeOperation = 'source-over'; const q = g.createLinearGradient(0, 0, 0, CH); q.addColorStop(0, 'rgba(255,220,160,.20)'); q.addColorStop(1, 'rgba(20,8,2,.42)'); g.fillStyle = q; g.fillRect(0, 0, CW, CH); g.fillStyle = '#3a2214'; g.fillRect(44, 0, 20, CH); g.fillRect(CW - 64, 0, 20, CH); g.restore(); metal(g, CW, CH); g.save(); g.translate(CW / 2, CH / 2 + 6); g.rotate(-ROT[i] * Math.PI / 180); g.translate(-112, -84); carton(g, 4, 4, 216, 160, 31 + i * 7, '#e2bd84'); marker(g, String(i + 1), 112, 86, 112, '#20130a'); g.restore(); return c; });
+  const inside = mk(CW, CH), tray = mk(CW, 150); { const g = inside.getContext('2d'); g.save(); rr(g, 2, 2, CW - 4, CH - 4, 24); g.clip(); g.drawImage(tex, 528, 682, 480, 326, 0, 0, CW, CH); g.fillStyle = 'rgba(25,10,4,.38)'; g.fillRect(0, 0, CW, CH); g.restore(); g.lineWidth = 9; g.strokeStyle = '#2d1a0f'; rr(g, 5, 5, CW - 10, CH - 10, 22); g.stroke();
+    const t = tray.getContext('2d'); t.save(); t.beginPath(); t.moveTo(16, 4); t.lineTo(CW - 16, 4); t.lineTo(CW - 3, 122); t.lineTo(3, 122); t.closePath(); t.clip(); t.drawImage(tex, 20, 330, 470, 316, 0, 0, CW, 124); t.fillStyle = 'rgba(25,10,4,.32)'; t.fillRect(0, 0, CW, 124); t.restore(); t.lineWidth = 7; t.strokeStyle = '#2d1a0f'; t.beginPath(); t.moveTo(16, 4); t.lineTo(CW - 16, 4); t.lineTo(CW - 3, 122); t.lineTo(3, 122); t.closePath(); t.stroke(); }
+  const cases = SLOTS.map((_, i) => ({ i, b: Object.assign({}, HOME[i]), at: i, open: 0, dim: 1, rot: 0, dy: 0, plate: null }));
+  const wake = () => { if (S.on && !S.raf) S.raf = requestAnimationFrame(frame); }, tween = (dur, fn) => new Promise(res => { S.tw.push({ t0: now(), dur, fn, res }); wake(); });
+  function layout() { const L = place(host), pr = Math.min(1.25, devicePixelRatio || 1); Object.assign(S, L); S.home = { x: 960, y: L.cy }; if (!S.vt && S.v.k < 1.001) S.v = Object.assign({ k: 1 }, S.home); cv.width = Math.round(L.w * pr); cv.height = Math.round(L.h * pr); cv.style.width = L.w + 'px'; cv.style.height = L.h + 'px'; S.pr = pr; if (S.on) draw(); return S; }
+  function zoomTo(X, Y, k, d) { const a = Object.assign({}, S.v), hx = S.w / 2 / (S.s * k), hy = S.h / 2 / (S.s * k), b = { k, x: hx > 996 ? 960 : Math.min(1956 - hx, Math.max(-36 + hx, X)), y: hy > 605 ? S.home.y : Math.min(1155 - hy, Math.max(-75 + hy, Y)) }, vt = S.vt = {}; return tween(d, q => { if (S.vt !== vt) return; const e = ease(q); for (const n of ['x', 'y', 'k']) S.v[n] = a[n] + (b[n] - a[n]) * e; if (q >= 1) S.vt = null; }); }
+  function oneCase(c, n) {
+    const b = c.b, can = S.can(c.i + 1); x.save(); x.translate(b.x + b.w / 2, b.y + b.h + c.dy); x.rotate(c.rot); x.scale(b.w / CW, b.h / CH);
+    if (c.open < .5) { const k = 1 - c.open * 2; x.strokeStyle = '#3a2214'; x.lineWidth = 12; x.beginPath(); x.moveTo(-36, -CH * k + 2); x.quadraticCurveTo(0, -CH * k - 46, 36, -CH * k + 2); x.stroke(); x.drawImage(shut[c.i], -CW / 2, -CH * k, CW, CH * k); if (c.dim < 1 || S.dim < 1) shade(1 - c.dim * S.dim, -CH * k, CH * k); if (S.hov === c.i + 1 || can) { x.globalCompositeOperation = 'lighter'; x.fillStyle = 'rgba(255,215,140,' + (S.hov === c.i + 1 ? .22 : .04) + ')'; rr(x, -CW / 2 + 2, -CH * k, CW - 4, CH * k, 24); x.fill(); x.globalCompositeOperation = 'source-over'; } }
+    else { const k = c.open * 2 - 1; x.drawImage(inside, -CW / 2, -CH, CW, CH); if (c.plate) { carton(x, -150, -CH + 40, 300, CH - 80, 77, '#f1e2bf'); marker(x, c.plate, 0, -CH / 2, 66, '#20130a', 262); } else if (c.sum) x.drawImage(c.sum, -156, -CH + 38, 312, 186); x.drawImage(tray, -CW / 2, 0, CW, (c.at < 5 ? 92 : 150) * k); if (c.dim * S.dim < 1) shade(1 - c.dim * S.dim, -CH, CH + 124 * k); }
+    x.restore();
+  }
+  const shade = (a, y, h) => { x.fillStyle = 'rgba(12,6,3,' + a * .8 + ')'; rr(x, -CW / 2, y, CW, h, 24); x.fill(); };
+  function draw() {
+    const n = now(), k = S.s * S.v.k * S.pr; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#0a0706'; x.fillRect(0, 0, cv.width, cv.height); x.setTransform(k, 0, 0, k, cv.width / 2 - S.v.x * k, cv.height / 2 - S.v.y * k);
+    x.drawImage(back, 960 - IW / 2, 540 - IH / 2, IW, IH); x.drawImage(fire, 1625, 650, 130, 150); const [L, acc] = S.lines; if (L.length) { const rows = L.length === 3 ? [[L[0]], [L[1], L[2]]] : L.map(l => [l]); rows.forEach((row, i) => { const s = row.map(q => q.t).join(' '); let fs = rows.length === 1 ? 94 : 74; x.textAlign = 'left'; x.textBaseline = 'middle'; do { x.font = '800 ' + fs + 'px ' + FONT; } while (x.measureText(s).width > 610 && (fs -= 3) > 20); let X = 960 - x.measureText(s).width / 2; for (const q of row) { x.fillStyle = q.small ? '#5b4636' : i === 0 && rows.length > 1 && !q.acc ? '#1d1310' : acc || '#8f1d12'; x.fillText(q.t, X, rows.length === 1 ? 126 : i ? 168 : 88); X += x.measureText(q.t + ' ').width; } }); }
+    if (S.dim < 1) { x.fillStyle = 'rgba(10,5,3,' + (1 - S.dim) * .8 + ')'; x.fillRect(-200, -200, 2400, 1600); }
+    const ring = S.ring > n; x.save(); if (ring) x.translate(Math.sin(n / 21) * 3, -Math.abs(Math.sin(n / 28)) * 4); x.drawImage(phone, 1322, 772, 178, 146); x.restore();
+    for (const c of cases.slice().sort((a, b) => a.b.w - b.b.w || a.b.y - b.b.y)) oneCase(c, n);
+    if (S.fl) { const q = 1 - (n - S.fl.t) / S.fl.d; if (q <= 0) S.fl = null; else { x.globalCompositeOperation = 'overlay'; x.globalAlpha = Math.min(1, q * 1.6) * .5; x.fillStyle = S.fl.c; x.fillRect(-200, -200, 2400, 1600); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; } }
+    for (const p of bits) { x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.scale(1, Math.cos(p.r * 1.7)); x.fillStyle = p.c; x.fillRect(-9, -13, 18, 26); x.restore(); }
+  }
+  let last = 0;
+  function frame() {
+    S.raf = 0; if (!S.on) return; const n = now(), dt = Math.min(.05, (n - last) / 1000); last = n;
+    for (let i = S.tw.length - 1; i >= 0; i--) { const q = S.tw[i], k = Math.min(1, (n - q.t0) / q.dur); q.fn(k); if (k >= 1) { S.tw.splice(i, 1); q.res(); } }
+    for (let i = bits.length - 1; i >= 0; i--) { const p = bits[i]; p.l -= dt; p.vy += 900 * dt; p.vy = Math.min(p.vy, 330); p.vx *= 1 - dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.d * dt; if (p.l <= 0) bits.splice(i, 1); }
+    draw(); if (S.tw.length || bits.length || S.fl || S.ring > n) wake();
+  }
+  const mid = n => { const b = cases[n - 1].b; return [b.x + b.w / 2, b.y + b.h / 2]; };
+  const st = {
+    kind: 'flat', S, cv, resize: layout, can(f) { S.can = f; }, wake,
+    slotRect(n) { const b = cases[n - 1].b, f = (X, Y) => [S.w / 2 + (X - S.v.x) * S.s * S.v.k, S.h / 2 + (Y - S.v.y) * S.s * S.v.k], a = f(b.x, b.y), z = f(b.x + b.w, b.y + b.h); return { l: a[0], t: a[1], r: z[0], b: z[1] }; },
+    pick(X, Y) { let best = 0, w = 0; for (let i = 1; i <= 10; i++) { const q = st.slotRect(i); if (X > q.l && X < q.r && Y > q.t - 6 && Y < q.b + 4 && cases[i - 1].b.w > w) { best = i; w = cases[i - 1].b.w; } } return best; },
+    hover(n) { if (S.hov !== n) { S.hov = n; wake(); } }, start() { S.on = true; layout(); last = now(); wake(); }, stop() { S.on = false; for (const t of S.tw) t.res(); S.tw.length = 0; bits.length = 0; S.vt = null; }, warm() { return Promise.resolve(); }, snap: draw,
+    reset() { for (const t of S.tw) t.res(); S.tw.length = 0; bits.length = 0; S.vt = null; S.fl = null; S.ring = 0; S.dim = 1; cases.forEach((c, i) => Object.assign(c, { b: Object.assign({}, HOME[i]), at: i, open: 0, dim: 1, rot: 0, dy: 0, plate: null })); S.v = Object.assign({ k: 1 }, S.home); wake(); },
+    // партія вже йшла в 3D: ті самі кейси відкриті, той самий на табуреті
+    restore(P) { st.reset(); if (P.mine) { const c = cases[P.mine - 1]; c.b = Object.assign({}, HOME[10]); c.at = 10; if (P.swapped) { const o = cases[P.other - 1]; o.at = P.mine - 1; o.b = Object.assign({}, HOME[o.at]); } } for (let n = 1; n <= 10; n++) if (P.cases[n].open) { cases[n - 1].open = 1; cases[n - 1].dim = .66; if (P.sum) st.prep(n, ...P.sum(n)); } if (P.plate) { const c = cases[P.plate[0] - 1]; c.plate = P.plate[1]; c.open = c.dim = 1; } wake(); },
+    screen(l, a) { S.lines = [l, a]; wake(); }, flash(c, d) { S.fl = { c, d, t: now() }; wake(); }, ring(ms) { S.ring = now() + ms; wake(); }, dimAll(k) { const a = S.dim; tween(350, q => { S.dim = a + (k - a) * q; }); },
+    home: d => zoomTo(S.home.x, S.home.y, 1, d), lean(n, d) { const [X, Y] = mid(n); return zoomTo(S.home.x + (X - 960) * .03, S.home.y + (Y - 540) * .05, 1.02, d); }, toPhone: d => zoomTo(1411, 835, S.low ? 1.7 : 2, d), toMine(d, wide) { const b = HOME[10]; return zoomTo(b.x + b.w / 2 + (wide ? 150 : 0), b.y + b.h / 2 + (wide ? -90 : 34), wide ? 1.32 : 1.9, d); }, toBoth: d => zoomTo(760, 620, 1.12, d),
+    fly(n, to, d) { const c = cases[n - 1], a = Object.assign({}, c.b), b = HOME[to ? to - 1 : 10]; c.at = to ? to - 1 : 10; return tween(d, k => { const e = ease(k), s = Math.sin(Math.PI * e), z = 1 + s * .18; for (const q of ['x', 'y', 'w', 'h']) c.b[q] = a[q] + (b[q] - a[q]) * e; c.b.x -= c.b.w * (z - 1) / 2; c.b.w *= z; c.b.h *= z; c.b.y -= s * 130; c.rot = s * .14; if (k >= 1) { c.b = Object.assign({}, b); c.rot = 0; } }); },
+    swap(a, b, d) { return Promise.all([st.fly(a, b, d), st.fly(b, 0, d)]); }, light() {}, shake(n, d) { const c = cases[n - 1]; return tween(d, k => { const a = Math.sin(k * Math.PI * 7) * (1 - k); c.rot = a * .045; c.dy = -Math.abs(a) * 5; }); }, open(n, d) { const c = cases[n - 1]; return tween(d, k => { c.open = ease(k); }); }, spent(n) { cases[n - 1].dim = .66; wake(); },
+    plate(n, t) { cases[n - 1].plate = t; wake(); }, prep(n, text, bad) { const c = mk(512, 304); sumCard(c, text, bad); cases[n - 1].sum = c; },
+    burst(n, cols, k, p) { const b = n ? cases[n - 1].b : HOME[10]; for (let i = 0; i < k; i++) bits.push({ x: b.x + b.w * Math.random(), y: b.y + b.h * .4, vx: (Math.random() - .5) * 900 * p, vy: -(300 + Math.random() * 620) * p, r: Math.random() * 6, d: 4 + Math.random() * 7, c: cols[i % cols.length], l: 2.2 }); wake(); },
+    dispose() { S.on = false; cancelAnimationFrame(S.raf); cv.remove(); },
+  };
+  host.appendChild(cv); layout(); return st;
+}

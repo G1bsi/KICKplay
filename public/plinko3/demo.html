@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Плинко — показ</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="./plinko3.css">
+<!-- Сторінка для показу режиму без сайту: вигадані ніки, та сама гра. ?play=one|duo|long — одразу почати; ?seed=7 — та сама гра щоразу; ?auto — кидає сама; ?slot=N — підібрати зерно з цією лункою (для знімків) -->
+<style>
+  html, body { margin: 0; height: 100%; background: #05070d; overflow: hidden; }
+  #plinko-overlay { position: fixed; inset: 0; }
+  #bar { position: fixed; z-index: 5; left: 50%; top: 0; transform: translate(-50%, -78%); display: flex; gap: 6px; padding: 6px 10px 12px; transition: transform .15s; }
+  #bar:hover, #bar:focus-within, body:not(:has(.p3)) #bar { transform: translate(-50%, 0); }          /* під час гри ховається за верхній край — наведіть туди мишу */
+  #bar button { border: 0; border-radius: 3px; padding: 6px 12px 7px; cursor: pointer; font: 500 14px/1.15 'Oswald', 'Arial Narrow', sans-serif; color: #f2ede3; background: #221e1b; }
+  #bar button:hover { background: #3a342f; }
+</style>
+</head>
+<body>
+<div id="plinko-overlay"></div>
+<div id="bar"><button data-g="one">Одно поле</button><button data-g="duo">Kick + YouTube</button><button data-g="long">Длинные ники</button></div>
+<script src="/assets/kpspeed.js"></script>
+<script type="module">
+const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+const NICKS = ['GlebusMaximus', 'katya_777', 'ZeroCool', 'мамкин_вояка', 'BigChungus', 'Оксана', 'PixelPusher', 'n1ghtmare', 'КотЛеопольд', 'moonlight', 'TrashPanda', 'Богдан', 'fedya_gg', 'protonchik', 'Мурчик'];
+const YT = ['Марина Кравець', 'NoScope Pro', 'Дядя Вова 🎣', 'lofi.girl', 'Тарас Бульба', 'Kira ✨', 'SaltyPeanut', 'Старый Гном'];
+const LONG = ['SuperMegaUltraPlayer_2005', 'ОченьДлинныйНикИзЧата_88', '🔥🐺 Волк Одиночка 🐺🔥 TTV', 'WWWWWWWWWWWWWWWWWWWWWWWWW', 'محمد عبد الله الرحمن'];
+let seed = +Q.get('seed') || 0, run = 0, mod = null; const random = () => { if (!seed) return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296; seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+const script = src => new Promise(ok => { const s = document.createElement('script'); s.src = src; s.onload = s.onerror = ok; document.head.appendChild(s); });
+const load = () => mod || (mod = Promise.all([import('./plinko3.js' + (Q.get('v') ? '?v=' + Q.get('v') : '')), window.KPS || script('/assets/kpsfx.js')]).then(r => r[0]));
+const btn = (text, f) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.onclick = f; return b; };
+async function start(kind) {
+  const my = ++run, m = await load(), roll = l => () => new Promise(ok => setTimeout(() => ok(Q.get('nick') || l[Math.floor(random() * l.length)]), 350)); $('plinko-overlay').classList.add('visible');
+  const after = document.createElement('div'); after.className = 'p3-after'; after.append(btn('Ещё раз', () => start(kind)), btn('Закрыть', stop));
+  const sides = kind === 'duo' ? [{ side: 'main', pool: NICKS, pick: roll(NICKS), icon: 'kick' }, { side: 'yt', pool: YT, pick: roll(YT), icon: 'youtube' }] : [{ side: 'main', pool: kind === 'long' ? LONG : NICKS, pick: roll(kind === 'long' ? LONG : NICKS) }];
+  window.demo = { done: null, kind }; const mem = window.demoMem = window.demoMem || {};
+  window.demo.game = await m.openPlinko({ root: $('plinko-overlay'), sides, random, store: { get: k => mem[k], set: (k, v) => { mem[k] = v; } }, tint: s => (s === 'yt' ? [.62, .025, .012] : [.045, .46, .012]), alive: () => my === run, onDone: r => { window.demo.done = r; }, close: btn('Закрыть', stop), after, avatar: () => '' });
+  if (Q.has('auto')) { const t = setInterval(() => { const g = window.demo.game; if (!g || !g.live) return clearInterval(t); if (g.phase === 'ready') { clearInterval(t); setTimeout(() => g.ask('drop'), +Q.get('auto') || 600); } }, 100); }
+}
+function stop() { run++; $('plinko-overlay').classList.remove('visible'); mod.then(m => m.closePlinko()); }
+Object.assign(window, { start, stop, READY: true });
+for (const b of document.querySelectorAll('#bar button')) { b.onclick = () => start(b.dataset.g); b.onpointerenter = () => load().then(m => m.preload()); }
+if (Q.get('play')) start(Q.get('play'));
+</script>
+</body>
+</html>

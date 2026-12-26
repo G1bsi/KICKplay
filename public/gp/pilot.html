@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- «Гран-при»: сторінка того, хто їде. Її віддає /play, коли гонку відкрито (адреси тут — лише повні), або /gp.
+     Поки людину не обрали, жодного 3D не вантажимо. Без сервера: /gp?solo=1&bots=5&laps=3. Логіка — pilot.js, мережа — pilot-net.js. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d0f11">
+<meta name="robots" content="noindex">
+<title>Гран-при KICKPLAY</title>
+<script>try { document.documentElement.dataset.plat = localStorage.getItem('kp_plat_theme') === 'twitch' ? 'twitch' : 'kick'; } catch (e) { document.documentElement.dataset.plat = 'kick'; }</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@500..900&family=Sofia+Sans+Extra+Condensed:wght@500..900&family=Unbounded:wght@700..900&display=swap">
+<link rel="stylesheet" href="/assets/gp/pilot.css">
+<link rel="stylesheet" href="/assets/gp/pilot-hud.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hud"></div>
+<div id="pads" hidden>
+  <div id="arrows" aria-label="Руль"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></div>
+  <div id="wheel" aria-label="Руль"><svg viewBox="0 0 100 74"><path d="M22 6h56c12 0 18 8 18 20v18c0 14-8 24-19 24-7 0-11-4-13-10H36c-2 6-6 10-13 10C12 68 4 58 4 44V26C4 14 10 6 22 6z"/><rect x="33" y="18" width="34" height="20"/><path d="M50 6v6M16 22v18M84 22v18"/></svg></div>
+  <div id="brake"><i></i><b>Тормоз</b></div><div id="gas"><i></i><b>Газ</b></div>
+  <span id="lean"><i></i></span>
+  <div id="boost" aria-label="Буст"><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 9-13h-6z"/></svg></div>
+</div>
+<div id="btns" hidden>
+  <button id="bCam" aria-label="Сменить камеру" title="Камера (C)"><svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM14 11l7-4v10l-7-4z"/></svg></button>
+  <button id="bRes" aria-label="Вернуться на трассу" title="На трассу (R)"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.500-5.400M5 4v4h4"/></svg></button>
+  <button id="bSet" aria-label="Настройки" title="Настройки (Esc)"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5"/></svg></button>
+</div>
+<main id="page"><header><svg viewBox="0 0 6 6"><path d="M0 0h2v2h1V1h1V0h2v1H5v1H4v2h1v1h1v1H4V5H3V4H2v2H0z"/></svg><b>Гран-при</b></header><section id="body" aria-live="polite"></section></main>
+<div id="sheet" hidden><div><h2>Настройки</h2><div id="sheetIn"></div><button class="big" id="sheetOk">Продолжить</button></div></div>
+<div id="ask" hidden><b>Коснись экрана</b><span>Телефон станет рулём</span></div>
+<script type="module" src="/assets/gp/pilot.js"></script>
+</body>
+</html>

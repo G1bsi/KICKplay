@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Cash Hunt — показ</title><link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap"><link rel="stylesheet" href="ch2.css">
+<!-- Сторінка для показу режиму без сайту: вигадані ніки, та сама гра (game.js). ?play=130|12|3|400|1000|long|duo — одразу почати; ?slow=мс — «сервер» відповідає пізніше -->
+<style>
+  html, body { margin: 0; height: 100%; background: #070504; color: #f2ede3; overflow: hidden; font: 500 15px/1.2 'Oswald', 'Arial Narrow', sans-serif; }
+  #game { position: fixed; inset: 0; } #bar { position: fixed; z-index: 9; left: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100vw - 90px); transition: opacity .25s; } body.calm #bar:not(:hover) { opacity: 0; }
+  #bar button { border: 0; border-radius: 3px; padding: 6px 11px 7px; cursor: pointer; font: inherit; color: #f2ede3; background: #221e1b; } #bar button:hover { background: #3a342f; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="bar"><button data-g="130">130 участников</button><button data-g="12">12</button><button data-g="3">3</button><button data-g="400">400</button><button data-g="1000">1000</button><button data-g="duo">Kick + YouTube</button><button data-g="long">Длинные ники</button></div>
+<script type="module">
+const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+const A = 'Glebus katya Zero мамкин Big Оксана Pixel night Кот moon Trash Богдан Sniper fedya proton Мурчик Лис Salty Дядя Тарас ghost Ледяной turbo wolf Панда neon Капитан sofa Юля mr'.split(' '), B = '_777 Cool _вояка Chungus Pusher mare Леопольд light Panda _gg _pro 2005 _ttv off Peanut Вова Бульба 88 _x Крот 1337 King 007 bot _ua Play Fan 42'.split(' ');
+const LONG = ['SuperMegaUltraPlayer_2005', 'ОченьДлинныйНикИзЧата_88', '🔥🐺 Волк Одиночка 🐺🔥 TTV', 'WWWWWWWWWWWWWWWWWWWWWWWWW', 'il1l1i1l1li1il1l1i1li1l1i', 'محمد عبد الله الرحمن', '電光石火の忍者マスター', 'x', '👨‍👩‍👧‍👦 Семейка', 'q_w_e_r_t_y_u_i_o_p_a_s_d'];
+const make = n => { const s = new Set(); for (let i = 0; s.size < n; i++) s.add(A[i * 7 % A.length] + (i % 5 ? B[(i * 11 + (i / 28 | 0)) % B.length] : '') + (i > 700 ? i : i % 5 === 0 && i > 29 ? i : '')); return [...s]; };
+const script = src => new Promise(ok => { const s = document.createElement('script'); s.src = src; s.onload = s.onerror = ok; document.head.appendChild(s); });
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+let M = null; const load = () => M || (M = Promise.all([import('./game.js' + (Q.get('v') ? '?v=' + Q.get('v') : '')), window.KPS || script('/assets/kpsfx.js')]).then(r => r[0]));
+const btn = (t, f) => '<button type="button" onclick="' + f + '">' + t + '</button>';
+let H = null;
+async function start(kind, side) {
+  const m = await load(), names = kind === 'long' ? LONG.concat(make(20)) : kind === 'duo' ? make(side ? 38 : 90).map(n => side ? n + ' YT' : n) : make(+kind), cells = shuffle(names); window.demo = { kind, names, cells, m, won: [], phase: '' };
+  if (!H || H.shut) { const x = document.createElement('button'); x.type = 'button'; x.textContent = 'Закрыть'; x.onclick = stop; H = m.openHunt({ root: $('game'), close: x, phase: p => { demo.phase = p; }, pick: i => demo.cells[i], win: n => demo.won.push(n), fail: e => { demo.error = String(e); console.error(e); }, buttons: () => (demo.kind === 'duo' && !demo.side ? btn('Выбор YouTube', "start('duo',1)") : '') + btn('Рерол', 'again()') + btn('Закрыть', 'stop()') }); }
+  demo.h = H; demo.side = side || 0; H.wall(names, 1); setTimeout(() => H && H.deal(cells), +Q.get('slow') || 250);
+}
+function again() { demo.cells = shuffle(demo.names); demo.won = []; H.wall(demo.names, 1); setTimeout(() => H && H.deal(demo.cells), 200); }
+function stop() { if (H) H.close(); H = null; }
+Object.assign(window, { start, again, stop, READY: true });
+for (const b of document.querySelectorAll('#bar button')) { b.onclick = () => start(b.dataset.g); b.onpointerenter = () => load().then(m => m.preload([innerWidth, innerHeight])); }
+let calm = 0; const stir = () => { document.body.classList.remove('calm'); clearTimeout(calm); calm = setTimeout(() => document.body.classList.add('calm'), 1600); }; addEventListener('pointermove', stir, { passive: true }); stir();
+if (Q.get('play')) start(Q.get('play'));
+</script>
+</body>
+</html>

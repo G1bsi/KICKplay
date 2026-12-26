@@ -1,0 +1,12 @@
+// Рівень 4: двері наввипередки. Вісім рядів сходинками вниз; що далі, то менше прохідних. Наприкінці слизька гірка до фінішу.
+const some = (B, n, k) => { const a = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(B.rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, k); };
+export default { id: 'gates', kind: 'race', theme: 'park', hint: 'Ищи настоящие двери!', time: 120, keep: .6, killY: -9, fluid: { y: -7, look: 'syrup' }, build(B) {
+  const R = B.rnd, Wd = 23, ROW = [[5, 4], [6, 4], [5, 3], [6, 3], [5, 2], [6, 2], [4, 1], [5, 1]], L = 14, H = .55, y0 = 7; let y = y0;
+  B.spawn(0, y0, 5, 20, 8); B.floor(0, y0, 3, Wd, 16, { m: 'floorB', pt: 'chevron', ps: 3 }); B.railX(0, y0, 11, Wd - .6); B.box(0, y0 + .015, -3.6, Wd - .8, .05, 1.6, { m: 'goal', pt: 'checks', ps: .8, e: .02 }); for (const s of [-1, 1]) B.rail(s * Wd / 2, y0, 3, 15.6);
+  B.path([[0, y0, 5, 9], ...ROW.map((r, i) => [0, y0 - H * (i + 1), -5 - i * L, 9]), [0, y0 - H * 8, -5 - 8 * L, 8], [0, .2, -131, 7], [0, .2, -137.5, 6]]);
+  ROW.forEach(([n, k], i) => { y = y0 - H * (i + 1); const z = -5 - i * L; B.floor(0, y, z - L / 2, Wd, L, { m: ['floorA', 'floorB', 'floorC'][i % 3], pt: 'tri', ps: 2.4, t: 1.4 }); for (const s of [-1, 1]) B.rail(s * Wd / 2, y, z - L / 2, L - .3, { m: i % 2 ? 'post' : 'rail' }); B.doors(0, y, z - 9, n, (Wd - .6) / n, some(B, n, k), { h: 3 }); });
+  const z1 = -5 - 8 * L; B.ramp(0, y, z1, .2, -131, 18, { m: 'slick', pt: 'zig', ps: 2.4, slip: .5 }); const sl = Math.atan2(y - .2, -131 - z1); for (const s of [-1, 1]) B.cap(s * 9, (y + .2) / 2 + .25, (z1 - 131) / 2, .34, 14, { m: 'rail', pt: 'stripes', ps: 1.6, q: B.RX(Math.PI / 2 - Math.atan2(y - .2, 14)) });
+  B.floor(0, .2, -138.5, 20, 15, { m: 'floorA', pt: 'star', ps: 2.4 }); B.box(0, .215, -136.6, 19, .05, 2.4, { m: 'goal', pt: 'checks', ps: 1.2, e: .02 }); B.arch(0, .2, -136.6, 15); for (const s of [-1, 1]) B.rail(s * 10, .2, -138.5, 14.4); B.railX(0, .2, -146, 19.4);
+  for (let i = 0; i < 16; i++) { const s = i % 2 ? 1 : -1, x = s * (18 + R() * 16), z = 4 - i * 9.4, yy = 3 + R() * 9, r = 1.1 + R() * 1.4, mv = { t: 'slide', d: [0, 1.4, 0], per: 5 + R() * 3, ph: R() }; B.sph(x, yy, z, r, { m: 'prop' + (1 + i % 4), pt: ['stripes', 'dots', 'star', 'none'][i % 4], ps: r, ghost: true, mv }); B.cap(x, yy - r - 1.5, z, .05, 3, { m: 'white', ghost: true, mv }); }
+  B.finish(0, .2, -137.5, 15);
+} };

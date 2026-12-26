@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Дефолт — показ</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap">
+<!-- Показ режиму без сайту: вигадані ніки, та сама гра. ?play=one|duo|long|few|big — одразу почати; ?fast — коротко; кнопка ×2 — та сама, що на сайті -->
+<style>
+  html, body { margin: 0; height: 100%; background: #060606; color: #f3efe6; overflow: hidden; }
+  #roulette-overlay { position: fixed; inset: 0; }
+  #bar { position: fixed; z-index: 5; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: max-content; max-width: calc(100vw - 150px); }
+  body.on #bar { display: none; } body.on.done #bar { display: flex; }
+  #bar button { border: 0; border-radius: 3px; padding: 7px 13px 8px; cursor: pointer; font: 600 16px/1.15 'Oswald', 'Arial Narrow', sans-serif; color: #f3efe6; background: #242427; } #bar button:hover { background: #38383d; }
+  #kp-speed { display: none; position: fixed; z-index: 6; right: 16px; bottom: 16px; border: 0; border-radius: 3px; padding: 8px 14px; cursor: pointer; font: 600 16px/1.1 'Oswald', sans-serif; color: #f3efe6; background: #242427; } #kp-speed.show { display: block; } #kp-speed.on { color: #0d0d0e; background: #f3efe6; } #kp-speed svg { display: none; }
+</style>
+<link rel="stylesheet" href="./default2.css">
+<script src="/assets/kpspeed.js"></script>
+</head>
+<body>
+<div id="roulette-overlay"></div>
+<div id="bar"><button data-g="one">Крутить</button><button data-g="fast">Быстро</button><button data-g="duo">Kick + YouTube</button><button data-g="long">Длинные ники</button><button data-g="few">Трое</button><button data-g="big">1000 человек</button></div>
+<script type="module">
+const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+const NICKS = ['GlebusMaximus', 'katya_777', 'ZeroCool', 'мамкин_вояка', 'BigChungus', 'Оксана', 'PixelPusher', 'n1ghtmare', 'КотЛеопольд', 'moonlight', 'TrashPanda', 'Богдан', 'xX_Sniper_Xx', 'fedya_gg', 'protonchik', 'Мурчик', 'sun1LIFE', 'drynka1337', 'Даринка', 'wasd_wasd', 'Тарас', 'shrekoslav', 'deadinside', 'Юля'];
+const YT = ['Марина Кравець', 'NoScope Pro', 'Дядя Вова 🎣', 'lofi.girl', 'Тарас Бульба', 'Kira ✨', 'SaltyPeanut', 'Старый Гном', 'Ivan Petrenko', 'кавовий кіт', 'Max Power', 'Лера Лис'];
+const LONG = ['SuperMegaUltraPlayer_2005', 'ОченьДлинныйНикИзЧата_88', '🔥🐺 Волк Одиночка 🐺🔥 TTV', 'WWWWWWWWWWWWWWWWWWWWWWWWW', 'il1l1i1l1li1il1l1i1li1l1i', 'محمد عبد الله الرحمن', 'x', '王小明的直播间', 'N_E_S_C_H_A_S_T_Y_E'];
+const BIG = Array.from({ length: 1000 }, (_, i) => NICKS[i % NICKS.length] + (i > 23 ? i : ''));
+const ico = { main: '<svg viewBox="0 0 20 20"><path fill="#53fc18" d="M3 2h5v4h2V4h2V2h5v6h-2v2h-1v1h1v2h2v5h-5v-2h-2v-2H8v4H3z"/></svg>', yt: '<svg viewBox="0 0 20 20"><rect x="1" y="4" width="18" height="12" rx="3" fill="#ff2f2f"/><path fill="#fff" d="M8 7.2v5.6l5-2.8z"/></svg>' };
+const tag = s => '<span class="duo-tag">' + ico[s] + '<b>' + (s === 'yt' ? 'YouTube' : 'Kick') + '</b></span>';
+const script = src => new Promise(ok => { const s = document.createElement('script'); s.src = src; s.onload = s.onerror = ok; document.head.appendChild(s); });
+let mod = null, game = null, run = 0; const load = () => mod || (mod = Promise.all([import('./default2.js'), window.KPS || script('/assets/kpsfx.js')]).then(a => a[0]));
+const pick = l => new Promise(r => setTimeout(r, 180, l[Math.floor(crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 * l.length)]));
+async function start(kind) {
+  const my = ++run, m = await load(); if (my !== run) return; document.body.className = 'on'; $('roulette-overlay').classList.add('visible');
+  const duo = kind === 'duo', pools = duo ? [NICKS, YT] : [{ long: LONG, few: ['katya_777', 'Богдан', 'ZeroCool'], big: BIG }[kind] || NICKS], lanes = duo ? [{ key: 'main', tag: tag('main'), color: '#53fc18' }, { key: 'yt', tag: tag('yt'), color: '#ff2f2f' }] : [{ key: 'one', color: '#53fc18' }];
+  if (!game || game.dead) { const x = document.createElement('button'); x.textContent = 'Закрыть'; x.onclick = stop; game = m.openDrums({ root: $('roulette-overlay'), lanes, close: x }); } else game.lanes(lanes);
+  const fast = kind === 'fast' || Q.has('fast'), names = await Promise.all(pools.map((pool, k) => game.spin(k, { pool, fast, slow: !fast, pick: () => pick(pool) })));
+  if (my === run && names.every(Boolean)) { document.body.className = 'on done'; window.demo.names = names; }
+}
+function stop() { run++; document.body.className = ''; $('roulette-overlay').classList.remove('visible'); if (game) game.close(); game = null; }
+window.demo = { start, stop, get game() { return game; }, names: null };
+for (const b of document.querySelectorAll('#bar button')) { b.onclick = () => start(b.dataset.g); b.onpointerenter = () => load().then(m => m.preload({ lanes: b.dataset.g === 'duo' ? 2 : 1 })); }
+window.READY = true; if (Q.get('play')) start(Q.get('play'));
+</script>
+</body>
+</html>

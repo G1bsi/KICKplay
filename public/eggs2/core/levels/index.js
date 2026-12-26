@@ -1,0 +1,2 @@
+import dash from './dash.js'; import climb from './climb.js'; import tiles from './tiles.js'; import gates from './gates.js'; import ring from './ring.js'; import discs from './discs.js'; import saws from './saws.js'; import mount from './mount.js'; import drums from './drums.js'; import walls from './walls.js'; import maze from './maze.js'; import combs from './combs.js';
+export const RUN = [dash, climb, gates, discs, saws, maze], HOLD = [ring, drums, walls], FINAL = combs, ALL = Object.fromEntries([...RUN, ...HOLD, tiles, mount, combs].map(l => [l.id, l]));

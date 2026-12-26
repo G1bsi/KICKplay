@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Крейзи — показ</title><link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Unbounded:wght@700;800&display=swap"><link rel="stylesheet" href="stake2.css">
+<!-- Сторінка для показу режиму без сайту: та сама гра (stake2.js), та сама сцена. Адреса: /assets/stake2/demo.html ; ?nick=имя — інший гравець -->
+<style>html, body { margin: 0; height: 100%; background: #120206; overflow: hidden; } #go { position: fixed; inset: 0; margin: auto; width: 260px; height: 60px; border: 0; border-radius: 16px; font: 800 18px Manrope, sans-serif; cursor: pointer; }</style>
+</head>
+<body><button id="go" type="button">Играть</button>
+<script src="/assets/kpsfx.js"></script>
+<script type="module">
+import * as game from './stake2.js';
+const who = new URLSearchParams(location.search).get('nick') || 'katya_777';
+window.startStake = n => game.start(typeof n === 'string' ? n : who); window.closeStakeOverlay = game.close; Object.defineProperty(window, '__stake', { get: () => game.api });
+game.preload(); document.getElementById('go').onclick = () => window.startStake();
+</script>
+</body>
+</html>

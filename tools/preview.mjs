@@ -15,9 +15,12 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createPlayRelay } from '../ws-play.js';
-import { createRunRelay } from '../ws-run.js';
+import { createEggsRelay } from '../ws-eggs.js';
+import { createGpRelay } from '../ws-gp.js';
+import { createBr3Relay } from '../ws-br3.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const NEXT = path.join(ROOT, '..', 'next'), OLD = !!process.env.OLD;   // next/ — нова версія старих файлів (на сайті — лише тестовий профіль, див. bot.js); OLD=1 — сайт очима решти стрімерів
 const PORT = parseInt(process.env.PORT) || 4321;
 
 const TYPES = {
@@ -32,6 +35,7 @@ const TYPES = {
   '.jpg':  'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.gif':  'image/gif',
   '.woff2':'font/woff2',
   '.mp3':  'audio/mpeg',
@@ -52,6 +56,19 @@ try {
   const names = fs.readFileSync(csv, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   if (names.length) MOCK_PLAYERS = names;
 } catch { /* файла немає — лишаємось на запасному списку */ }
+
+// Перевірка під навантаженням: /api/dev/players?n=1000 (або MOCK_N=1000 при запуску) доповнює список вигаданими ніками; n=0 — як було
+const MOCK_BASE = MOCK_PLAYERS, MOCK_FAKE = new Set();
+function setMockN(n) {
+  n = Math.min(5000, Math.max(0, Math.floor(+n) || 0)); MOCK_FAKE.clear(); if (!n) { MOCK_PLAYERS = MOCK_BASE; return; }
+  const A = ['dark', 'Мега', 'silent', 'турбо', 'Lucky', 'злой', 'pixel', 'Сонный', 'neon', 'Дикий', 'frost', 'mr', 'Капитан', 'crazy', 'тихий', 'Night', 'super', 'Бешеный', 'real', 'x', 'Старый', 'ultra', 'мамкин', 'Golden', 'just'];
+  const Z = ['wolf', 'Пельмень', 'raven', 'кот', 'Sniper', 'бобёр', 'panda', 'Гусь', 'fox', 'Барсук', 'storm', 'лось', 'Gamer', 'хомяк', 'ninja', 'Дракон', 'toad', 'Картошка', 'king', 'енот', 'shark', 'Борщ', 'pilot', 'медведь', 'coffee', 'Слот', 'zombie', 'капибара'];
+  const S = ['', '_', '', '_', '-'], E = ['', '', '77', '_ua', '228', '1337', 'TV', '_x', '2007', 'uwu'], out = MOCK_BASE.slice(0, n), seen = new Set(out.map(s => s.toLowerCase()));
+  let h = 7; const rn = k => { h = (Math.imul(h, 1103515245) + 12345) >>> 0; return (h >>> 12) % k; };
+  while (out.length < n) { let s = A[rn(A.length)] + S[rn(S.length)] + Z[rn(Z.length)] + E[rn(E.length)]; if (out.length % 97 === 0) s += '_with_a_long_nick'; s = s.slice(0, 25); if (seen.has(s.toLowerCase())) s = s.slice(0, 20) + out.length; if (seen.has(s.toLowerCase())) continue; seen.add(s.toLowerCase()); MOCK_FAKE.add(s); out.push(s); }
+  MOCK_PLAYERS = out;
+}
+if (process.env.MOCK_N) setMockN(process.env.MOCK_N);
 
 // кожен третій підставний учасник — «з YouTube», щоб перевіряти окремі списки й розіграші
 const mockYt = () => MOCK_PLAYERS.filter((_, i) => i % 3 === 2);
@@ -80,7 +97,9 @@ let MOCK_BL = [], MOCK_BL_REV = 0;   // блеклист у памʼяті пр�
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
 
-  if (url === '/api/live') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ run: runRelay.isOpen('main') })); }
+  if (url === '/api/live') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ run: !!liveGame(), eggs: liveGame() === 'eggs', gp: liveGame() === 'gp', br3: liveGame() === 'br3', stats: eggsRelay.stats('main'), gpStats: gpRelay.stats('main') })); }
+
+  if (url === '/api/dev/players') { setMockN(new URL(req.url, 'http://x').searchParams.get('n')); res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ count: MOCK_PLAYERS.length })); }
 
   // Живий чат (SSE) — щоб бачити, як виглядає панель чату під навантаженням
   if (url === '/api/chat/stream') {
@@ -96,10 +115,12 @@ const server = http.createServer((req, res) => {
   // аватарка Kick (як у bot.js, без черги — для перевірки верстки): 302 на картинку або 404
   if (url.startsWith('/api/avatar/')) {
     const name = decodeURIComponent(url.slice('/api/avatar/'.length).split('?')[0]);
+    if (MOCK_FAKE.has(name)) { res.writeHead(404, { 'Cache-Control': 'no-store' }); return res.end(); }   // вигаданих ніків на Kick не шукати
     fetch('https://kick.com/api/v1/users/' + encodeURIComponent(name), { headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0' } })
       .then(r => r.ok ? r.json() : null).catch(() => null)
       .then(j => {
         const u = j && (j.profilepic || j.profile_pic);
+        if (typeof u === 'string' && u.startsWith('https://') && /[?&]img=1\b/.test(req.url)) return fetch(u, { signal: AbortSignal.timeout(6000) }).then(async r => { const type = String(r.headers.get('content-type') || '').split(';')[0]; if (!r.ok || !/^image\/(webp|png|jpeg|gif|avif)$/.test(type)) throw 0; const body = Buffer.from(await r.arrayBuffer()); res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' }); res.end(body); }).catch(() => { res.writeHead(404, { 'Cache-Control': 'no-store' }); res.end(); });
         if (typeof u === 'string' && u.startsWith('https://')) res.writeHead(302, { Location: u, 'Cache-Control': 'private, max-age=86400' });
         else res.writeHead(404, { 'Cache-Control': 'no-store' });
         res.end();
@@ -147,8 +168,10 @@ const server = http.createServer((req, res) => {
       req.on('data', d => body += d);
       req.on('end', () => {
         try {
-          const { code, nick, plat } = JSON.parse(body);
-          const ok = playRelay.chatCode('main', String(nick || '').trim(), String(code || '')) || runRelay.chatCode('main', String(nick || '').trim(), '!' + String(code || ''), plat);
+          const { code, nick, plat, text } = JSON.parse(body);
+          if (text && br3Relay.isOpen('main') && /^Тест\d{4}$/.test(nick || '')) return res.end(JSON.stringify({ ok: br3Test(String(nick), String(text)) }));   // кнопка «Тест: войти без чата» в Батл Роялі
+          if (text) { for (const g of [eggsRelay, gpRelay, br3Relay]) g.chatCode('main', String(nick || '').trim(), String(text), plat); return res.end('{"ok":true}'); }   // довільне повідомлення (голос «1»–«3»)
+          const ok = playRelay.chatCode('main', String(nick || '').trim(), String(code || '')) || eggsRelay.chatCode('main', String(nick || '').trim(), '!' + String(code || ''), plat) || gpRelay.chatCode('main', String(nick || '').trim(), '!' + String(code || ''), plat) || br3Relay.chatCode('main', String(nick || '').trim(), '!' + String(code || ''), plat);
           res.end(JSON.stringify({ ok }));
         } catch { res.end('{"ok":false}'); }
       });
@@ -196,6 +219,7 @@ const server = http.createServer((req, res) => {
       const parts = MOCK_PLAYERS;   // тіньовий бан: заблоковані лишаються в списку (як у bot.js)
       return res.end(JSON.stringify({
         multistream: true, youtube: MOCK_YT_ON ? { handle: '@test', state: 'sleep', live: true, msgs: 0, lastMsgAgo: null, error: null } : { handle: '@test', off: true, state: 'off', live: false, msgs: 0 }, platform: MOCK_PLAT, twitch: { channel: MOCK_TW, state: MOCK_TW ? 'live' : 'off', msgs: 0, lastMsgAgo: null }, joinCmd: '!призы', accepting: true, subsOnly: MOCK_SUBS, subsAllowed: true,   // локально повзунок видно завжди (у проді — лише zloyn)
+        newModes: !OLD, stakeAllowed: true,      // телефон відкриває локалку за адресою 192.168…, плитки нових режимів мають бути й там
         participants: parts, count: parts.length, ytPlayers: mockYt(),
         game: null, winners: [], chatgameWinners: [], blacklist: MOCK_BL, blacklistRev: MOCK_BL_REV,
       }));
@@ -350,11 +374,16 @@ const server = http.createServer((req, res) => {
 
   // /play — сторінка гравця (у проді bot.js теж віддає її без сесії)
   const rel  = url === '/' ? 'index.html'
-             : url === '/play' ? (runRelay.isOpen('main') ? 'run.html' : 'play.html')
-             : url === '/run' ? 'run.html'
+             : url === '/play' ? ({ br3: 'br3/play.html', gp: 'gp/pilot.html', eggs: eggsRelay.ver('main') === 2 ? 'eggs2/play.html' : 'eggs/index.html' }[liveGame()] || 'play.html')
+             : url === '/phone' ? 'phone.html'
+             : url === '/eggs' ? 'eggs/index.html'
+             : url === '/gp' ? 'gp/pilot.html'
+             : url === '/br3' ? 'br3/play.html'
+             : url === '/br3/show' ? 'br3/index.html'
              : url.replace(/^\/assets\//, '/');
-  const file = path.resolve(ROOT, '.' + (rel.startsWith('/') ? rel : '/' + rel));
-  if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end('403'); }
+  let file = path.resolve(ROOT, '.' + (rel.startsWith('/') ? rel : '/' + rel));
+  if (!OLD && file.startsWith(ROOT + path.sep)) { const n = path.join(NEXT, path.relative(ROOT, file)); if (fs.existsSync(n)) file = n; }
+  if (!file.startsWith(ROOT) && !file.startsWith(NEXT + path.sep)) { res.writeHead(403); return res.end('403'); }
 
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('404'); }
@@ -368,7 +397,13 @@ const server = http.createServer((req, res) => {
 
 // Те саме реле /ws/play, що в bot.js; у моці хост приймається БЕЗ куки
 const playRelay = createPlayRelay({ server, hostRoom: () => 'main', playerRoom: () => 'main' });
-const runRelay = createRunRelay({ server, hostRoom: () => 'main', playerRoom: () => 'main' });
+const eggsRelay = createEggsRelay({ server, hostRoom: () => 'main', playerRoom: () => 'main' });
+const gpRelay = createGpRelay({ server, hostRoom: () => 'main', playerRoom: () => 'main' });
+const br3Relay = createBr3Relay({ server, hostRoom: () => 'main', playerRoom: () => 'main', dev: true });
+/* людина без чату: на карті спершу обирає клітинку, у фіналі й у бою бере бійця, за якого ще ніхто не зайшов (новий нік у складений список уже не потрапить) */
+function br3Test(nick, text) { const r = br3Relay.rooms.get('main'); let plat = 'kick'; if (r.phase === 'map') br3Relay.chatCode('main', nick, 'ABCDEFGHIJ'[Math.random() * 10 | 0] + (1 + Math.random() * 10 | 0), plat); else { const free = k => k !== 'host:' && !r.players.has(k), L = r.g ? [...r.g.ids].filter(([k, i]) => free(k) && r.g.M.S[i].alive).map(([k, i]) => ({ nick: r.g.M.S[i].nick, plat: r.g.M.S[i].plat })) : r.fin ? [...r.fin.by.values()].filter(v => free(v.key) && v.kind !== 2) : [], v = L[Math.random() * L.length | 0]; if (v) { nick = v.nick; plat = v.plat || plat; } } return br3Relay.chatCode('main', nick, text, plat); }
+const liveGame = () => { const e = eggsRelay.isOpen('main'), g = gpRelay.isOpen('main'); if (br3Relay.isOpen('main') && (br3Relay.hasHost('main') || !(e || g))) return 'br3'; return g && (!e || gpRelay.hasHost('main')) ? 'gp' : e ? 'eggs' : ''; };   // як у bot.js
+server.on('upgrade', (req, socket) => { socket.on('error', () => {}); if (!['/ws/play', '/ws/eggs', '/ws/gp', '/ws/br3'].includes((req.url || '').split('?')[0])) socket.destroy(); });   // як у bot.js
 
 server.listen(PORT, () => {
   console.log('');

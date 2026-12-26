@@ -1,0 +1,149 @@
+/* play.css — усе, що навколо гри: код, карта, завантаження, підсумок, меню. Прилади й кнопки в самій грі — view/hud.css. Пласкі площини, один акцент, мало слів. */
+:root{--vw:1vw;--vh:1vh;--il:env(safe-area-inset-left,0px);--ir:env(safe-area-inset-right,0px);--it:env(safe-area-inset-top,0px);--ib:env(safe-area-inset-bottom,0px);--ac:#53fc18;--ink:#0b0e10;--p0:#0f1214;--p1:#181c1f;--p2:#262b2f;--tx:#f2f4f0;--t2:#a9b0a8;--ln:#2b3135;--bad:#e5483a;--f:"Sofia Sans Condensed","Roboto Condensed","Arial Narrow",Arial,sans-serif}
+:root[data-plat="twitch"]{--ac:#a970ff}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--p0);color:var(--tx);font:600 19px/1.32 var(--f);-webkit-text-size-adjust:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,input{border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit}
+button{cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid var(--tx);outline-offset:2px}
+#g{position:fixed;inset:0;overflow:hidden;background:#0f1214;touch-action:none}
+#g .view{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* телефон сторч: гра лежить боком, для ока картинка не повертається */
+body.rl,body.rr{position:fixed;left:0;top:0;width:var(--bw);height:var(--bh);transform-origin:0 0}
+body.rl{transform:rotate(90deg) translateY(-100%);--il:env(safe-area-inset-top,0px);--it:env(safe-area-inset-right,0px);--ir:env(safe-area-inset-bottom,0px);--ib:env(safe-area-inset-left,0px)}
+body.rr{transform:rotate(-90deg) translateX(-100%);--il:env(safe-area-inset-bottom,0px);--it:env(safe-area-inset-left,0px);--ir:env(safe-area-inset-top,0px);--ib:env(safe-area-inset-right,0px)}
+
+/* ── сторінка ── */
+#p{position:fixed;inset:0;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--p0)}
+#s{min-height:100%;display:flex;flex-direction:column;justify-content:center;padding:max(20px,var(--it)) max(22px,var(--ir)) max(20px,var(--ib)) max(22px,var(--il))}
+h1{font-weight:850;font-size:clamp(34px,5.2vmin,58px);line-height:1;letter-spacing:-.012em;text-wrap:balance;overflow-wrap:anywhere}
+h2{font-weight:800;font-size:19px;color:var(--t2)}
+p{color:var(--t2);max-width:52ch}
+.big{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:10px 28px;background:var(--ac);color:var(--ink);font-weight:850;font-size:21px;line-height:1.1;text-align:center}
+.big:hover{filter:brightness(1.08)}
+.big:disabled{background:var(--p2);color:var(--t2);filter:none;cursor:default}
+.big.dim{background:var(--p2);color:var(--tx)}
+.big.bad{background:var(--p2);color:#ff8d80}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.mid{width:100%;max-width:640px;margin:auto;display:flex;flex-direction:column;align-items:flex-start;gap:18px}
+.code{padding:16px 30px 18px 24px;background:var(--p1);box-shadow:inset 6px 0 var(--ac);font-weight:900;font-size:clamp(64px,13vmin,120px);line-height:1;letter-spacing:.01em;font-variant-numeric:tabular-nums;-webkit-user-select:text;user-select:text}
+.steps{display:flex;flex-wrap:wrap;gap:8px 26px;color:var(--t2)}
+.steps b{color:var(--tx);font-weight:800;margin-right:7px}
+.load{width:100%;height:8px;background:var(--p2)}
+.load i{display:block;height:100%;background:var(--ac);transform-origin:0 0;transform:scaleX(0);transition:transform .25s}
+
+/* ── карта: острів і сітка; клітинку видно всю, числа — скільки там людей ── */
+.pick{display:grid;grid-template-columns:auto minmax(290px,400px);justify-content:center;align-items:stretch;gap:clamp(18px,3vw,52px);margin:auto}
+.isle{--c:min(9.05vh,calc((100vw - 460px)/10.6));position:relative;width:calc(10*var(--c) + 26px);padding:26px 0 0 26px}
+.isle .im{position:relative;width:calc(10*var(--c));height:calc(10*var(--c));background:#2c3d3d center/100% 100%;display:grid;grid-template:repeat(10,1fr)/repeat(10,1fr);touch-action:manipulation}
+.isle .ax{position:absolute;color:var(--t2);font-weight:800;font-size:16px;line-height:26px;text-align:center}
+.isle .im button{position:relative;padding:0;box-shadow:inset 1px 1px rgba(255,255,255,.16);font-weight:850;font-size:clamp(14px,calc(.34*var(--c)),30px);line-height:1;color:#fff;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px rgba(0,0,0,.75)}
+.isle .im button[data-n]{background:rgba(255,255,255,calc(.14 + .30*var(--k,0)))}
+.isle .im button[data-n]::before{content:attr(data-n)}
+@media (hover:hover){.isle .im button:hover{background:rgba(255,255,255,.34)}}
+.isle .im button.me{background:var(--ac);color:var(--ink);text-shadow:none;box-shadow:none;outline:3px solid var(--ink);outline-offset:-1px;z-index:2}
+.isle .im button.me::before{content:attr(aria-label)}
+.isle .im button:focus-visible{z-index:3}
+.isle.vt .im button:not(.v){background:rgba(9,12,14,.5);pointer-events:none}.isle.vt .v{outline:3px solid #fff;outline-offset:-2px;z-index:2;font-size:clamp(13px,calc(.4*var(--c)),30px)}.isle.vt .v::before{content:attr(aria-label)}
+@media (orientation:landscape){.trn{display:none}}
+.isle.off .im button{pointer-events:none}
+.side{display:flex;flex-direction:column;justify-content:space-between;gap:20px;min-height:0;padding-top:26px}
+.side>div{display:flex;flex-direction:column;align-items:flex-start;gap:14px}
+.tm{font-weight:900;font-size:clamp(58px,10vmin,104px);line-height:.86;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tm small{display:block;margin-bottom:10px;color:var(--t2);font-size:19px;font-weight:700;letter-spacing:0;line-height:1.1}
+.who{display:flex;gap:26px;color:var(--t2)}
+.who b{color:var(--tx);font-weight:850;font-size:26px;line-height:1;margin-right:7px;font-variant-numeric:tabular-nums}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;color:var(--t2);font-size:18px;line-height:1.2}
+.keys b{color:var(--tx);font-weight:800;white-space:nowrap}
+.side .big{width:100%}
+.lnk{padding:8px 0;color:var(--t2);font-weight:750;font-size:18px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--ln)}
+.lnk:hover{color:var(--tx)}
+
+/* ── підсумок ── */
+.res{width:100%;max-width:1060px;margin:auto;display:grid;grid-template-columns:minmax(260px,1fr) auto;gap:clamp(22px,4vw,64px);align-items:center}
+.res>div{display:flex;flex-direction:column;align-items:flex-start;gap:16px;min-width:0}
+.plc{font-weight:900;font-size:clamp(120px,27vmin,250px);line-height:.76;letter-spacing:-.035em;font-variant-numeric:tabular-nums;margin-left:-.03em}
+.plc small{display:block;margin-top:.16em;font-size:clamp(21px,3.2vmin,30px);line-height:1.1;letter-spacing:0;font-weight:750;color:var(--t2)}
+.plc.win{color:var(--ac)}
+.by{font-size:clamp(20px,2.7vmin,25px);line-height:1.25;color:var(--t2)}
+.by b{color:var(--tx);font-weight:850}
+.res .isle{--c:min(6.2vh,46px)}
+.nums{display:flex;flex-wrap:wrap;gap:10px 30px}
+.nums span{color:var(--t2);font-size:clamp(17px,2.2vmin,20px);line-height:1.1}
+.nums b{display:block;color:var(--tx);font-weight:850;font-size:clamp(27px,3.9vmin,36px);line-height:1.05;font-variant-numeric:tabular-nums}
+.way{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:3}
+.way path,.way circle{fill:none;stroke:var(--ac);stroke-width:5;stroke-linejoin:round;stroke-linecap:round}
+.way .u{stroke:rgba(11,14,16,.75);stroke-width:11}
+.way circle{fill:var(--ink)}
+.way .x{stroke:var(--bad);stroke-width:8}
+.way .w{stroke:#fff;stroke-width:8}
+.res .isle .ax{font-size:14px}
+
+/* ── поверх гри: клік, щоб грати; низ екрана після смерті ── */
+#o{position:absolute;inset:0;z-index:6;pointer-events:none}
+#o>div{pointer-events:auto}
+.click{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(9,11,12,.46);cursor:pointer}
+.click>b{font-weight:900;font-size:clamp(34px,6vh,60px);line-height:1;max-width:min(92vw,1200px);text-align:center}
+.click .keys{background:rgba(13,15,17,.80);padding:16px 20px;grid-template-columns:auto 1fr auto 1fr;gap:9px 16px;align-items:baseline;font-size:20px}
+.click .keys span{margin-right:14px}
+.strip{position:absolute;left:50%;bottom:calc(max(18px,var(--ib)) + 10*var(--vh));transform:translateX(-50%);display:flex;align-items:center;gap:20px;padding:12px 14px 12px 20px;background:rgba(13,15,17,.88);white-space:nowrap;max-width:calc(96*var(--vw))}
+.strip>b{font-weight:900;font-size:34px;line-height:1}
+.strip>span{color:var(--t2);overflow:hidden;text-overflow:ellipsis}
+.strip>span b{color:var(--tx);font-weight:850}
+.strip>.who{display:flex;align-items:center;gap:8px}.strip>.who svg{width:20px;height:20px;fill:var(--t2);flex:none}.strip>.ar{opacity:.7}
+.strip .big{min-height:46px;padding:8px 20px;font-size:19px}
+
+/* ── меню ── */
+#m{position:absolute;inset:0;z-index:8;display:flex;overflow:auto;background:rgba(9,11,12,.62);padding:max(12px,var(--it)) max(12px,var(--ir)) max(12px,var(--ib)) max(12px,var(--il))}
+#mi{width:min(640px,100%);margin:auto;padding:22px 26px 24px;background:var(--p1)}
+#mi .hd{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:10px}
+#mi .hd b{font-weight:900;font-size:28px;line-height:1}
+.opt{display:flex;align-items:center;gap:18px;width:100%;min-height:50px;padding:6px 0;border-bottom:1px solid var(--ln);text-align:left}
+.opt>span{flex:1;min-width:0}
+.opt small{display:block;color:var(--t2);font-size:16px;font-weight:550;line-height:1.2}
+.opt input{flex:none;width:44%;height:34px;accent-color:var(--ac);touch-action:pan-x}
+.opt output{flex:none;width:46px;text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+.opt i{flex:none;width:52px;height:28px;padding:4px;background:#3b4247}
+.opt i::before{content:"";display:block;width:20px;height:20px;background:var(--tx);transition:transform .14s}
+.opt[aria-checked="true"] i{background:var(--ac)}
+.opt[aria-checked="true"] i::before{transform:translateX(24px);background:var(--ink)}
+.opt .seg{display:flex;gap:2px;flex:none}
+.opt .seg button{min-height:40px;padding:4px 14px;background:var(--p2);font-weight:750;font-size:18px}
+.opt .seg button[aria-pressed="true"]{background:var(--ac);color:var(--ink);font-weight:850}
+#mi .row{margin-top:18px}
+#mi .row .big{flex:1}
+
+@media (max-width:900px),(max-height:520px){body,html{font-size:17px}.big{min-height:48px;font-size:19px;padding:8px 22px}.keys{font-size:16px}h2,.lnk,.tm small{font-size:17px}}
+/* телефон боком: карта на всю висоту, усе інше поруч */
+@media (max-height:520px) and (orientation:landscape){#s{padding-top:max(8px,var(--it));padding-bottom:max(8px,var(--ib))}.isle{--c:min(calc((100vh - 42px)/10),calc((100vw - 330px)/10.6));padding:20px 0 0 22px;width:calc(10*var(--c) + 22px)}.isle .ax{line-height:20px;font-size:14px}.pick{grid-template-columns:auto minmax(230px,340px);gap:18px}.side{padding-top:14px;gap:10px}.side>div{gap:9px}.tm{font-size:56px}.tm small{margin-bottom:6px}.side .keys.pc{display:none}.mid{gap:12px}.code{font-size:72px;padding:10px 22px 12px 18px}h1{font-size:32px}.res{gap:20px}.plc{font-size:112px}.res .isle{--c:min(calc((100vh - 60px)/10),30px)}.click .keys{font-size:15px}.strip{bottom:calc(max(8px,var(--ib)) + 2*var(--vh))}#mi{padding:14px 18px}}
+/* телефон сторч: карта зверху на всю ширину */
+@media (orientation:portrait){.pick{grid-template-columns:minmax(0,1fr);justify-items:center;gap:16px;margin:0 auto auto}.isle{--c:min(calc((100vw - 56px)/10),calc(58vh/10));padding:20px 0 0 22px;width:calc(10*var(--c) + 22px)}.isle .ax{line-height:20px;font-size:14px}.side{width:100%;max-width:560px;padding-top:0}.res{grid-template-columns:minmax(0,1fr);justify-items:start;gap:26px}.res .isle{--c:min(calc((100vw - 56px)/10),40px)}.click .keys{grid-template-columns:auto 1fr}.strip{flex-wrap:wrap;white-space:normal;justify-content:center}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* карта перед боєм: квадрат зони, ракети, кнопки стрімера */
+.zn,.rd{position:absolute;box-sizing:border-box;pointer-events:none;z-index:3}
+.zn{border:2px solid #7fd0ff;box-shadow:0 0 0 200vmax rgba(6,9,20,.62),0 0 18px rgba(90,190,255,.55),inset 0 0 14px rgba(90,190,255,.25);transition:left 2.2s cubic-bezier(.45,.05,.3,1),top 2.2s cubic-bezier(.45,.05,.3,1),width 2.2s cubic-bezier(.45,.05,.3,1),height 2.2s cubic-bezier(.45,.05,.3,1)}
+.rd{display:none;border:2px solid #ff4b3a;background:rgba(255,60,40,.28);z-index:4}
+.rd.on{display:block;animation:rdb .45s steps(2) infinite}.rd.boom{display:block;background:#ffe9c4;animation:rdo .7s ease-out forwards}
+@keyframes rdb{50%{background:rgba(255,60,40,.08)}}@keyframes rdo{to{opacity:0;transform:scale(1.12)}}
+.zap{animation:zap .9s ease-out}@keyframes zap{0%{background:#fff}30%{background:#7fd0ff}100%{background:transparent}}
+.lb{display:flex;align-items:baseline;gap:.5em}.lb b{font-size:2.2em}.lbm{min-height:2.8em;max-width:22em}.lbr{display:flex;gap:8px;margin:0 0 10px;width:400px;max-width:100%}.lbr button{flex:1}.lbh{margin:.4em 0 .6em;opacity:.7}
+.isle .im{overflow:hidden}.lbr button{flex:1;white-space:nowrap;min-height:44px;padding:0 .8em;font-weight:800;color:#fff;background:#2a3138}.lbr button:hover{background:#38424b}.lbr button:disabled,#go:disabled{opacity:.4;cursor:default}
+#zl{min-height:1.4em;margin:.35em 0 0;max-width:22em}
+.isle{align-self:start}   /* підписи рядків рахуються від низу карти: висока колонка поруч не має її розтягувати */
+@media (max-width:900px),(max-height:520px){.side>div:last-child{flex-flow:row wrap;align-items:center;gap:9px 20px}.side>div:last-child>.lbr,.side>div:last-child>.big{flex:1 0 100%;margin:0}.lbh{margin:0;flex:1 0 100%}.lbm{min-height:2.5em}.lb b{font-size:1.9em}}
+@media (max-height:520px) and (orientation:landscape){.side{padding-top:4px}.lbh{flex:0 1 auto;font-size:15px}.side .lnk,#ln{font-size:15px;padding:2px 0}}
+/* екран стрімера до бою (view/show.js): живий острів на весь екран, знизу панель */
+.ms{position:absolute;inset:0;z-index:5;font-family:var(--f);color:#fff}.ms-c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none}
+.ms-b{position:absolute;left:50%;top:22px;transform:translateX(-50%);max-width:70%;padding:9px 24px 10px;background:rgba(11,14,19,.88);font-weight:800;font-size:27px;line-height:1.15;text-align:center;opacity:0;pointer-events:none}.ms-b.on{opacity:1}.ms-b.hot{background:rgba(74,34,160,.92)}.ms-b.win{background:var(--ac);color:var(--ink);font-size:38px}
+.ms-d{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:11px 14px;background:rgba(11,14,19,.9)}
+.dg{width:82px;text-align:center;font-size:16px;line-height:1.1;color:#c3c9c4;font-weight:700}.dg span{display:block;margin-top:6px;white-space:nowrap}.dg i{display:grid;place-items:center;width:54px;height:54px;margin:0 auto;border-radius:50%;font-style:normal;font-weight:850;font-size:23px;color:#fff;background:radial-gradient(closest-side,#141920 78%,transparent 81%),conic-gradient(var(--c) calc(var(--k)*360deg),rgba(255,255,255,.14) 0)}
+.db{--p:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:104px;height:88px;font-weight:850;font-size:20px;line-height:1;color:#fff;background-image:linear-gradient(to top,rgba(0,0,0,.42) calc(var(--p)*100%),transparent 0)}.db svg{width:38px;height:38px}.db.z{background-color:#f5c037;color:#1f1700}.db.r{background-color:#e2412f}.db.f{background-color:#37a845}.db:hover:not(:disabled){filter:brightness(1.12)}.db:active:not(:disabled){transform:translateY(2px)}.db:disabled{filter:saturate(.35) brightness(.55);cursor:default}
+.dm{display:grid;gap:8px}.dm button{width:40px;height:40px;background:rgba(255,255,255,.1);font-size:20px;line-height:1}.dm button:hover{background:rgba(255,255,255,.2)}
+.ms-z{position:absolute;left:22px;bottom:22px;display:flex;gap:6px}.ms-z button{min-width:44px;height:44px;padding:0;background:rgba(11,14,19,.9);font-weight:800;font-size:26px;line-height:1;color:#fff}.ms-z .w{padding:0 15px;font-size:19px}.ms-z button:hover{background:rgba(38,46,56,.95)}.ms-z [hidden]{display:none}
+.ms-t{position:absolute;right:22px;bottom:22px}.ms-t input{width:206px;height:42px;padding:0 13px;background:rgba(11,14,19,.9);font-weight:700;font-size:18px;color:#fff}.ms-t input::placeholder{color:#9aa39c}
+.ms-f{position:absolute;right:34px;top:50%;transform:translateY(-50%);width:452px;max-height:92%;padding:26px 30px 24px;background:rgba(11,14,19,.95);display:flex;flex-direction:column}.ms-f h2{font-weight:850;font-size:44px;line-height:1}.ms-f p{margin-top:9px;font-size:20px}.ms-f .zz,.ms-f .sm{color:var(--t2);font-size:18px}.ms-f .lk{display:block;margin-top:10px;padding:11px 16px;background:var(--ac);color:var(--ink);font-weight:850;font-size:31px;line-height:1.1;text-align:center;user-select:text;overflow-wrap:anywhere}
+/* хто в клітинці під мишею; розміри в em, бо основа росте разом з екраном (show.js) */
+.ms-h{position:absolute;left:0;top:0;z-index:4;padding:.5em .85em .6em .8em;background:rgba(11,14,19,.95);border-left:.28em solid #fff;pointer-events:none;white-space:nowrap}.ms-h.pin{border-color:#ffd23f;pointer-events:auto}.ms-h b{font-weight:850;font-size:1.9em;line-height:1.05}.ms-h span{margin-left:.55em;font-weight:700;font-size:1.2em;color:#c3c9c4}
+.ms-h ul{list-style:none;margin:.4em 0 0;padding:0;display:grid;grid-template-columns:repeat(var(--n,1),auto);gap:.12em 1.5em;justify-content:start;max-height:calc(var(--r,20)*1.745em);overflow:hidden}.ms-h ul[hidden]{display:none}.ms-h li{position:relative;max-width:10em;height:1.3em;padding-left:.7em;font-size:1.25em;line-height:1.3;font-weight:700;overflow:hidden;text-overflow:ellipsis}.ms-h li::before{content:'';position:absolute;left:0;top:.3em;width:.28em;height:.76em;background:var(--c)}.ms-h li.b{color:#98a19a}.ms-h li.me{color:#6dff3a}.ms-h p{margin-top:.35em;font-weight:700;font-size:1.1em;color:#98a19a}.ms-h p:empty{display:none}
+.ms-f ul{list-style:none;margin:16px 0 0;padding:0;columns:2;column-gap:18px;overflow:auto;min-height:60px}.ms-f li{position:relative;padding:2px 0 2px 19px;font-size:19px;font-weight:700;color:#98a19a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;break-inside:avoid}.ms-f li::before{content:'';position:absolute;left:0;top:.62em;width:9px;height:9px;background:#5b635d}.ms-f li.in{color:#fff}.ms-f li.in::before{background:var(--ac)}.ms-f .gt{color:var(--t2)}.ms-f .bb{display:grid;gap:12px;margin-top:16px;justify-items:center}.ms-f .bb .big{width:100%}

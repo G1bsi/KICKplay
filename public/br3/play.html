@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- «Батл Рояль» — сторінка гравця. Її віддає /play, коли режим відкрито (адреси тут лише повні), або /br3. Поки людина не вибрала клітинку, ні 3D, ні моделей не вантажимо.
+     Без сервера: /br3?solo=1. Логіка сторінки — play.js, гра — view/game.js, прилади — view/hud.js. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1214">
+<meta name="robots" content="noindex">
+<title>Батл Рояль</title>
+<script>try { document.documentElement.dataset.plat = localStorage.getItem('kp_plat_theme') === 'twitch' ? 'twitch' : 'kick'; } catch (e) { document.documentElement.dataset.plat = 'kick'; }</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@500..900&display=swap">
+<link rel="stylesheet" href="/assets/br3/play.css">
+<link rel="stylesheet" href="/assets/br3/view/hud.css">
+</head>
+<body>
+<div id="g" hidden></div>
+<main id="p"><div id="s" aria-live="polite"></div></main>
+<div id="o" hidden></div>
+<div id="m" hidden><div id="mi"></div></div>
+<script type="module" src="/assets/br3/play.js"></script>
+</body>
+</html>

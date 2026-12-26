@@ -1,0 +1,10 @@
+/* tools/br3_shot.mjs — знімок будь-якої сторінки нового режиму в невидимому Chrome, з власним сервером на вільному порті.
+   node tools/br3_shot.mjs "/br3?solo=1&view=3" C:/…/out.png [--w 1600] [--h 900] [--phone] [--wait "window.READY"] [--eval "js"] [--ms 500] [--jpg] [--clip x,y,w,h,scale]
+   Кілька знімків за один запуск: --list файл.json — [{url, out, eval?, ms?, wait?}…]. Друкує результат eval, помилки консолі й закінчує кодом 1, якщо були винятки. */
+import fs from 'fs'; import { serve } from './br3_serve.mjs'; import { launch } from './br3_cdp.mjs';
+const a = process.argv.slice(2), opt = (k, d = null) => { const i = a.indexOf('--' + k); return i < 0 ? d : a[i + 1]; }, has = k => a.includes('--' + k), sleep = ms => new Promise(r => setTimeout(r, ms));
+const fix = u => { const i = u.indexOf('/br3'); return i >= 0 ? u.slice(i) : '/' + u.replace(/^\/+/, ''); };   // Git Bash перетворює «/br3» на «E:/Git/br3» — повертаємо
+const phone = has('phone'), w = +opt('w', phone ? 812 : 1600), h = +opt('h', phone ? 375 : 900), list = opt('list') ? JSON.parse(fs.readFileSync(opt('list'), 'utf8')) : [{ url: a[0], out: a[1] && !a[1].startsWith('--') ? a[1] : null, eval: opt('eval'), ms: opt('ms'), wait: opt('wait') }];
+const s = await serve({ port: 0 }), b = await launch({ w, h, solo: has('solo') }); let bad = 0; if (phone) await b.size(w, h, true, 2);
+try { for (const q of list) { const n = b.logs.length; try { await b.goto(`http://localhost:${s.port}${fix(q.url)}`, q.wait || 'window.READY', +opt('timeout', 60000)); if (q.eval) console.log(JSON.stringify(await b.eval(q.eval))); if (q.ms) await sleep(+q.ms); if (q.out) { const clip = q.clip || (opt('clip') ? opt('clip').split(',').map(Number) : null); await b.shot(q.out, clip); console.log('знімок', q.out); } } catch (e) { bad++; console.log('ПОМИЛКА', q.url, e.message); } const L = b.logs.slice(n); if (L.some(l => /^EXCEPTION|^error/.test(l))) bad++; if (L.length) console.log(L.slice(-25).join('\n')); } } finally { await b.close(); await s.close(); }
+process.exit(bad ? 1 : 0);

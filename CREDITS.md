@@ -88,6 +88,7 @@
 - **HK 416 Assault Rifle - Low Poly** — автор derek_flanagan (автомат). https://sketchfab.com/3d-models/fbdf159836224d67b193ca527d4f4333
 
 Звуки бою й атмосфери (`public/sfx/br-*.mp3`) — згенеровані в ElevenLabs.
+Звуки «Чипи Гайс» (`public/sfx/eg-*.mp3`) і «Гран-при» (`public/sfx/gp-*.mp3`) — згенеровані в ElevenLabs.
 
 ### Крейзи — карти «Выше-ниже» (`public/img/stake/cards/*.jpg`)
 
@@ -98,8 +99,38 @@
 
 Текстури матеріалів Крейзи (`public/img/stake/*.jpg`) — Poly Haven, CC0. Кубик (`public/models/stake/die.glb`) — власна модель.
 
-## Забег
+## Гран-при
 
-- **Animated Platformer Character** — Quaternius, CC0. https://poly.pizza/m/kKtL4zvS3n (`public/models/run/runner.glb`, підготовлено в Blender: лише потрібні анімації).
-- Небо `public/img/run/sky.jpg` — HDRI **Kloofendal 48d Partly Cloudy (Pure Sky)**, Greg Zaal, Jarod Guest, Poly Haven, CC0.
-- Текстури платформ `public/img/run/tiles_*.jpg` — **Rubber Tiles** (Amal Kumar), `foam_*.jpg` — **Polystyrene** (Dario Barresi, Dimitrios Savva), Poly Haven, CC0.
+Траса, болід, трибуни, небо, текстури й вигадані команди та спонсори — власні, пораховані кодом (`blender/gp_*.py`, `tools/gp_*`, `public/gp/`). Сторонніх файлів немає.
+
+Фізика машини гравця (`public/gp/drive.js`) — модель і числа з проєкту **fastest-lap**, автор Juan Manzanero, ліцензія MIT:
+https://github.com/juanmanzanero/fastest-lap (шина, вага на колесах, аеродинаміка, привід; набір `limebeer-2014`). Перенесено на JavaScript вручну й
+пристосовано до гри: свій крок, допомога гравцеві, покриття, удари. Файлів проєкту на сайті немає.
+
+Характер керування болідом (шина, що тримає за межею; обертання йде за кермом; гасіння бокового зносу) — за проєктом **apex-formula-2026**,
+Copyright 2026 Avi Hacker, J.D., ліцензія Apache-2.0 (текст — `licenses/Apache-2.0.txt`): https://github.com/ahacker-1/apex-formula-2026
+(`js/vehicleDynamics.js`). Переписано й змінено під наш крок і наші числа.
+
+```
+MIT License
+
+Copyright (c) 2021 Juan Manzanero
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

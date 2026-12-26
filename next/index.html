@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KICKPLAY</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2353fc18'/%3E%3Cpath d='M36 8 16 38h12l-4 18 24-32H34l6-16z' fill='%230a0a0c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@500;700;800&family=Oswald:wght@500;600;700&display=swap">
+<!-- тема платформи: клік по «KICK» у логотипі → «TWITCH» і фіолетовий акцент; вибір пам'ятає браузер (ставимо до малювання, без миготіння) -->
+<script>try { if (localStorage.getItem('kp_plat_theme') === 'twitch') document.documentElement.classList.add('tw'); } catch (e) {}</script>
+<link rel="stylesheet" href="/assets/tokens.css?v=20261225g">
+<link rel="stylesheet" href="/assets/app.css?v=20261225h">
+<link rel="stylesheet" href="/assets/shell.css?v=20261225l">
+<link rel="stylesheet" href="/assets/chatgame.css?v=20261225g">
+<link rel="stylesheet" href="/assets/royale.css?v=20261225h">
+<link rel="stylesheet" href="/assets/br/br.css?v=20261225h">
+<link rel="stylesheet" href="/assets/br/br-dock.css?v=20261214a">
+<link rel="stylesheet" href="/assets/br/br-final.css?v=20261221a">
+<link rel="stylesheet" href="/assets/marbles.css?v=20261225h">
+<link rel="stylesheet" href="/assets/marbles2/mb2.css?v=20261225b">
+<!-- стилі гонки лишаються навіть коли режим прихований: вони ховають розмітку #f1-overlay -->
+<link rel="stylesheet" href="/assets/f1race.css">
+<link rel="stylesheet" href="/assets/dnd.css?v=20261225b">
+<link rel="stylesheet" href="/assets/stake.css?v=20261225h">
+<link rel="stylesheet" href="/assets/wheel.css?v=20261225g">
+<script>try { for (const k of ['kp_rev2', 'kp_plinko3', 'kp_cashhunt2', 'kp_stake2', 'kp_marbles3', 'kp_dnd2']) localStorage.setItem(k, '1'); localStorage.removeItem('kp_default2'); } catch (e) {}</script>
+<script src="/assets/kpspeed.js?v=20261225e"></script>
+<script src="/assets/kpconfirm.js?v=20261202a"></script>
+<!-- three.js качається одразу, а виконується внизу, перед скриптами режимів: сторінка малюється, не чекаючи півтора мегабайта (версія — та сама, що в three-load.js) -->
+<link rel="preload" as="script" href="/assets/vendor/three-r187.js?v=20261216a">
+</head>
+<body>
+
+<!-- Тло: неонові відсвіти + ледь помітна сітка (лише декор, клікам не заважає) -->
+<div class="bg-fx" aria-hidden="true"><span class="bg-glow g1"></span><span class="bg-glow g2"></span><span class="bg-glow g3"></span></div>
+
+<!-- ── Топбар: бренд · живі лічильники · статус чату ─────────── -->
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32"><path d="M18.5 3 7 18h7.5L12 29l13-16h-7.8z"/></svg>
+    </span>
+    <span class="brand-text">
+      <span class="brand-name"><span id="brand-plat" class="brand-plat" role="button" tabindex="0" title="Сменить платформу: Kick / Twitch">KICK</span><em>PLAY</em></span>
+      <span class="brand-sub">розыгрыши для стрима</span>
+    </span>
+  </div>
+  <script>
+  (function () {
+    const el = document.getElementById('brand-plat'), H = document.documentElement;
+    const apply = () => { const tw = H.classList.contains('tw'); el.textContent = tw ? 'TWITCH' : 'KICK'; document.title = (tw ? 'TWITCH' : 'KICK') + 'PLAY'; };
+    const flip = () => { H.classList.toggle('tw'); const p = H.classList.contains('tw') ? 'twitch' : 'kick'; try { localStorage.setItem('kp_plat_theme', p); } catch (e) {} apply(); if (window.kpSetPlatform) kpSetPlatform(p); };
+    window.kpThemeApply = apply;
+    el.addEventListener('click', flip); el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+    apply();
+  })();
+  </script>
+  <!-- канал Twitch (видно лише в режимі TWITCH) — праворуч від логотипу -->
+  <div class="reg-tw" title="Твой канал на Twitch — регистрация пойдёт из его чата">
+    <input type="text" id="tw-channel" placeholder="название канала" autocomplete="off" spellcheck="false" aria-label="Канал на Twitch" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" onchange="kpSetTwitch(this.value)">
+    <i class="reg-tw-dot" id="tw-dot"></i>
+  </div>
+  <div class="top-stats">
+    <div class="tstat"><span class="tstat-k">Участники</span><span class="tstat-v" id="tstat-part">0</span></div>
+    <div class="tstat gold"><span class="tstat-k">Победители</span><span class="tstat-v" id="tstat-win">0</span></div>
+    <div class="tstat mode"><span class="tstat-k">Режим</span><span class="tstat-v" id="tstat-mode">—</span></div>
+  </div>
+  <!-- «Связь»: крапка — загальний стан; при наведенні — Kick і YouTube (YouTube — лише якщо в STREAMERS вказано youtube) -->
+  <div id="floating-status" class="status-pill conn-pill" tabindex="0">Связь <span class="dot closed" id="conn-dot"></span>
+    <div class="conn-pop" role="tooltip">
+      <div class="conn-row"><span class="dot closed" id="conn-kick-dot"></span><b>Kick</b><span class="conn-txt" id="conn-kick-txt">—</span></div>
+      <div class="conn-row" id="conn-yt" hidden><span class="dot idle" id="conn-yt-dot"></span><b>YouTube</b><span class="conn-txt" id="conn-yt-txt">—</span>
+        <label class="conn-sw" title="Включить / выключить чат YouTube"><input type="checkbox" id="conn-yt-on" checked onchange="kpSetYouTube(this.checked)"><span class="reg-sw"></span></label></div>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- ── Ліва колонка: пульт ─────────────────────────────── -->
+  <aside class="stack deck">
+
+    <section class="card reg-card">
+      <div class="card-head">
+        <h2>Регистрация</h2>
+      </div>
+      <!-- слово для участия і кнопка старт/стоп — одна смуга -->
+      <div class="reg-bar">
+        <input type="text" id="raffle-cmd" value="" placeholder="любое сообщение" title="Пусто — участвует любое сообщение в чате" aria-label="Слово для участия" onkeydown="if(event.key==='Enter'){event.preventDefault();if(!raffleOpen)toggleRegistration();else saveRaffleCmd();}">
+        <button type="button" id="btn-reg-toggle" class="btn-green" title="Начать регистрацию" onclick="toggleRegistration()"><span class="rb-ico">▶</span></button>
+      </div>
+      <label class="reg-subs" id="reg-subs-row" style="display:none" title="Из чата Kick в розыгрыш попадут только те, у кого есть значок подписчика. На зрителей YouTube это не действует">
+        <input type="checkbox" id="reg-subs" onchange="setSubsOnly(this.checked)"><span class="reg-sw"></span><span>Только платные подписчики</span>
+      </label>
+      <label class="reg-subs" id="reg-duo-row" style="display:none" title="Два списка участников и два розыгрыша: свой победитель у Kick и свой у YouTube. Работает в Дефолте, Револьвере, Плинко и Cash Hunt">
+        <input type="checkbox" id="reg-duo" onchange="KPDuo.set(this.checked)"><span class="reg-sw"></span><span>Kick и YouTube отдельно</span>
+      </label>
+      <div class="field" style="display:none;"><input type="number" id="winners-count" value="1" min="1" max="200"></div>
+      <span id="saved-msg"></span>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Режим игры</h2>
+        <!-- вкладки-категорії будує ui.js -->
+        <div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="Тип режима" hidden></div>
+      </div>
+      <!-- Плитки режимів будує ui.js із GAME_MODES (app.js); карусель лишається прихованою — app.js оновлює її -->
+      <div class="mode-grid" id="mode-grid"></div>
+      <div class="mode-carousel" hidden>
+        <button type="button" class="mode-arrow" onclick="cycleGameMode(-1)" aria-label="Предыдущий режим">&#8249;</button>
+        <div class="mode-current" id="mode-current"><span class="mc-icon">🎰</span><span class="mc-label">Дефолт</span></div>
+        <button type="button" class="mode-arrow" onclick="cycleGameMode(1)" aria-label="Следующий режим">&#8250;</button>
+      </div>
+
+      <div id="race-count-field" style="display:none;">
+        <div class="field-row" style="margin-top:8px;">
+          <div class="field">
+            <label class="field-label">Участников гонки</label>
+            <input type="number" id="race-count" value="20" min="2" max="24">
+          </div>
+          <div class="field small">
+            <label class="field-label">Кругов</label>
+            <input type="number" id="race-laps" value="2" min="1" max="3">
+          </div>
+        </div>
+      </div>
+
+      <div class="subfield">
+        <label class="field-label">Время на ответ победителя</label>
+        <div class="stepper">
+          <button type="button" class="step-btn" onclick="adjustConfirmSeconds(-1)" aria-label="Меньше времени">−</button>
+          <div class="time-current" id="confirm-display">1 мин</div>
+          <button type="button" class="step-btn" onclick="adjustConfirmSeconds(1)" aria-label="Больше времени">+</button>
+        </div>
+        <input type="number" id="confirm-seconds" value="60" min="0" max="600" style="display:none;">
+        <input type="checkbox" id="toggle-confirm" checked style="display:none;">
+      </div>
+    </section>
+
+    <!-- Головна дія -->
+    <section class="hero-actions">
+      <button class="btn-primary hero-start" onclick="startGame()">
+        <span class="hs-glyph" aria-hidden="true">▶</span><span class="hs-text">СТАРТ</span>
+      </button>
+      <div class="hero-secondary">
+        <button class="btn-dark" onclick="downloadCSV()">⬇ Список CSV</button>
+        <button class="btn-dark btn-danger-soft" onclick="resetRaffle()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.34-5.66"/><path d="M4 4v5h5"/></svg>Сброс</button>
+      </div>
+    </section>
+
+    <!-- Приховані службові вузли: JS чистить їх при скиданні гри -->
+    <span id="hint" hidden></span>
+    <span id="progress" hidden></span>
+  </aside>
+
+  <!-- ── Центр: сцена учасників ──────────────────────────── -->
+  <main class="card stage" id="participants-col">
+    <div class="card-head">
+      <h2>Участники</h2>
+      <span class="count-badge" id="participants-count-title">0</span>
+      <span class="head-spacer"></span>
+      <span class="live-tag" id="reg-live-tag"><span class="rl-eq" aria-hidden="true"><i></i><i></i><i></i></span>идёт набор</span>
+    </div>
+    <div class="box" id="main-box">
+      <div class="empty-box eb eb-users"><i class="eb-ico"></i><span class="eb-t">Регистрация закрыта</span></div>
+    </div>
+    <div class="btn-row" id="game-controls" style="display:none;">
+      <button class="btn-gold" id="btn-go" onclick="startReveal()" disabled><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.6"/><path d="M12 1.8v4.4M12 17.8v4.4M1.8 12h4.4M17.8 12h4.4"/></svg>Выстрел</button>
+      <button class="btn-dark" onclick="reroll()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Рерол</button>
+    </div>
+  </main>
+
+  <!-- ── Права колонка: переможці + живий чат ─────────────── -->
+  <aside class="side">
+    <section class="card winners-card">
+      <div class="card-head">
+        <h2>Победители</h2>
+        <span class="count-badge gold" id="winners-count-title">0</span>
+        <span class="head-spacer"></span>
+        <button class="btn-icon" onclick="deleteAllWinners()" title="Удалить всех победителей"><svg class="kp-ico kp-ico-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></svg></button>
+      </div>
+      <div class="box" id="winners-box">
+        <div class="empty-box eb eb-trophy"><i class="eb-ico"></i><span class="eb-t">Пока без победителей</span></div>
+      </div>
+    </section>
+
+    <section class="card chat-card" id="chat-col">
+      <div class="card-head">
+        <h2>Чат</h2>
+        <span class="head-spacer"></span>
+        <span class="live-tag violet">live</span>
+      </div>
+      <div class="box chat-flow" id="chat-box">
+        <div class="empty-box eb eb-chat"><i class="eb-ico"></i></div>
+      </div>
+    </section>
+  </aside>
+
+</div>
+
+<!-- Тестові учасники — непомітна панель у лівому нижньому куті -->
+<details class="test-section-fixed" id="test-section-fixed">
+  <summary title="Тест без стрима">🧪</summary>
+  <div class="field-row">
+    <input type="text" id="test-name" placeholder="имя игрока" onkeydown="if(event.key==='Enter')addTestPlayer()">
+    <button class="btn-green btn-small" onclick="addTestPlayer()">+1</button>
+    <button class="btn-dark btn-small" onclick="addBulkTest()">+10</button>
+  </div>
+  <div style="margin-top:6px;">
+    <input type="file" id="csv-upload" accept=".csv,.txt" style="display:none" onchange="uploadCSVParticipants(this)">
+    <button class="btn-dark btn-small" style="width:100%;" onclick="document.getElementById('csv-upload').click()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2.5h8A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>CSV учасники</button>
+  </div>
+  <span id="test-msg"></span>
+</details>
+
+<!-- Оголошення переможця -->
+<div id="winner-announce">
+  <canvas id="wa-fx" aria-hidden="true"></canvas>
+  <div class="wa-stage">
+    <div class="wa-hero">
+      <div class="wa-rays" aria-hidden="true"></div>
+      <svg class="wa-ring" viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="wa-ring-bg" cx="100" cy="100" r="92"></circle>
+        <circle class="wa-ring-fg" id="wa-ring" cx="100" cy="100" r="92"></circle>
+      </svg>
+      <div class="wa-avatar" id="wa-avatar"><span id="wa-av-letter"></span><img id="wa-av-img" alt=""></div>
+      <div class="wa-timer kp-timer" id="wa-timer" data-st="idle"></div>
+    </div>
+    <div class="wa-card">
+      <div class="wa-label">Победитель</div>
+      <div class="wa-name" id="wa-name">—</div>
+    </div>
+    <div class="wa-sub" id="wa-sub">Напишите сообщение в чат</div>
+    <div class="wa-msg" id="wa-msg" style="display:none;"></div>
+    <a class="wa-source" id="wa-source" target="_blank" rel="noopener"></a>
+    <button class="wa-close" onclick="closeAnnounce()">Закрыть</button>
+  </div>
+</div>
+
+<!-- Оверлей Cash Hunt -->
+<div id="cashhunt-overlay">
+  <!-- Табло: згенерована 3D-рама (board.png), сітка живе у її внутрішній зоні -->
+  <div id="cashhunt-area">
+    <div id="cashhunt-title">CASH&nbsp;HUNT</div>
+    <div id="cashhunt-grid-wrap">
+      <div class="grid" id="cashhunt-grid"></div>
+    </div>
+  </div>
+  <div id="cashhunt-hint"></div>
+  <div id="cashhunt-progress-overlay"></div>
+  <!-- Прицільна пушка: ствол повертається на вибрану клітинку і стріляє при розкритті -->
+  <div id="cannon" aria-hidden="true">
+    <div id="cannon-laser"></div>
+    <div id="cannon-barrel">
+      <div id="cannon-muzzle"></div>
+    </div>
+    <div id="cannon-base"></div>
+  </div>
+  <!-- Слот фіксованої висоти: кнопки з'являються/зникають, а табло не стрибає -->
+  <div class="ch-controls-slot">
+    <div id="cashhunt-controls" style="display:none;">
+      <button class="btn-orange" onclick="reroll()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Рерол</button>
+      <button class="btn-dark" onclick="closeCashhuntOverlay()">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<!-- Оверлей гонки -->
+<div id="race-overlay">
+  <div id="race-overlay-hint"></div>
+  <div id="race-track-area">
+    <button class="race-close-btn" onclick="closeRaceOverlay()">✕</button>
+    <div id="race-standings"></div>
+    <!-- Підказки генеруються динамічно в JS -->
+  </div>
+  <div id="race-overlay-controls" style="display:none;">
+    <button class="btn-dark" onclick="reroll()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Рерол</button>
+    <button class="btn-primary" onclick="closeRaceOverlay()">Завершить</button>
+  </div>
+</div>
+
+<!-- Оверлей рулетки -->
+<div id="roulette-overlay">
+  <div id="roulette-overlay-hint"></div>
+  <div id="roulette-track-area">
+    <div id="roulette-pointer"></div>
+    <div id="roulette-track">
+      <div id="roulette-strip"></div>
+    </div>
+  </div>
+  <!-- Кнопки після прокруту: одна скляна панель, іконки — SVG (без емодзі) -->
+  <div id="roulette-overlay-controls" class="kp-dock" style="display:none;">
+    <button class="kp-dock-btn" onclick="reroll()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Рерол</button>
+    <button class="kp-dock-btn kp-dock-fast" onclick="fastReroll()"><svg class="kp-ico kp-ico-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 5 13.5h6.2L10.5 22 19 10.4h-6.2z"/></svg>Фаст рерол</button>
+    <button class="kp-dock-btn kp-dock-go" onclick="closeRouletteOverlay()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Завершить</button>
+  </div>
+</div>
+
+<div id="royale-overlay">
+  <!-- Верхній HUD: ALIVE, фаза зони, стан входу, статус -->
+  <div class="rl-hud">
+    <div class="rl-title"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 7 0 0 1 18 0z"/><path d="M3 11l9 9 9-9M12 11v9"/></svg>БАТЛ РОЯЛЬ</div>
+    <div class="rl-chips">
+      <span class="rl-chip rl-alive">ALIVE <b id="rl-alive-n">0</b></span>
+      <span class="rl-chip" id="rl-zone-chip">ЗОНА <b>ОЖИДАНИЕ</b></span>
+      <span class="rl-chip rl-lock-open" id="rl-lock-chip">🔓 <b>ВХОД ОТКРЫТ</b></span>
+    </div>
+    <div class="rl-status" id="rl-status">Зрители пишут координаты (A1, G4…) чтобы занять клетку</div>
+  </div>
+
+  <div class="rl-main">
+    <aside class="rl-side rl-alive-side">
+      <div class="rl-side-head"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Живые<span class="rl-cnt" id="rl-alive-cnt">0</span></div>
+      <div class="rl-list" id="rl-alive-list"></div>
+    </aside>
+
+    <!-- Мінімапа: SVG будує royale.js -->
+    <div class="rl-stage" id="rl-stage">
+      <div class="rl-map" id="rl-map"></div>
+      <div class="rl-tip" id="rl-tip"></div>
+      <div class="rl-banner" id="rl-banner">
+        <div class="rl-banner-c"><svg viewBox="0 0 24 24" fill="#ffd23f" aria-hidden="true"><path d="M3 18h18l-1.5-10-4.5 4-3-7-3 7-4.5-4z"/></svg></div>
+        <div class="rl-banner-k">Последний выживший</div>
+        <div class="rl-banner-n" id="rl-banner-nick"></div>
+      </div>
+    </div>
+
+    <aside class="rl-side rl-dead-side">
+      <div class="rl-side-head"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v4l2 2v3h3v-2h4v2h3v-3l2-2v-4a7 7 0 0 0-7-7z"/><circle cx="9" cy="11" r="1.4"/><circle cx="15" cy="11" r="1.4"/></svg>Выбыли<span class="rl-cnt" id="rl-dead-cnt">0</span></div>
+      <div class="rl-list" id="rl-dead-list"></div>
+    </aside>
+  </div>
+
+  <!-- Кнопки стрімера -->
+  <!-- Панель стрімера в стилі «умінь» MOBA -->
+  <div class="rl-dock" id="rl-dock">
+    <div class="rl-dock-stats">
+      <div class="rl-g rl-g-alive" title="В живых">
+        <div class="rl-g-ic"><svg viewBox="0 0 44 44" aria-hidden="true"><circle class="rl-ring-bg" cx="22" cy="22" r="18"/><circle class="rl-ring-fg" id="rl-d-ring" cx="22" cy="22" r="18"/></svg><b id="rl-d-alive">0</b></div>
+        <span>живых</span>
+      </div>
+      <div class="rl-g rl-g-zone" title="Зона">
+        <div class="rl-g-ic"><canvas id="rl-d-zmap" width="88" height="88"></canvas></div>
+        <span id="rl-d-zone">зона</span>
+      </div>
+      <div class="rl-g rl-g-seat" title="Места на острове">
+        <div class="rl-g-ic"><svg viewBox="0 0 44 44" aria-hidden="true"><circle class="rl-ring-bg" cx="22" cy="22" r="18"/><circle class="rl-ring-fg" id="rl-d-sring" cx="22" cy="22" r="18"/></svg><b id="rl-d-seat">0</b></div>
+        <span id="rl-d-seat-k">мест</span>
+      </div>
+    </div>
+    <div class="rl-slots">
+      <button class="rl-slot rl-s-zone" id="rl-zone-btn" type="button" onclick="royaleShrinkZone()" title="Сжать зону">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="2.5" stroke-dasharray="3.2 2.6"/><rect x="8" y="8" width="8" height="8" rx="1.5"/><path d="M3.5 3.5 7 7M20.5 3.5 17 7M3.5 20.5 7 17M20.5 20.5 17 17"/></svg>
+        <span class="rl-slot-k">Зона</span>
+      </button>
+      <button class="rl-slot rl-s-red" id="rl-red-btn" type="button" onclick="royaleRedZone()" title="Ракетный удар">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5v4"/><path d="M9 6.5h6l-.6 7.2a2.4 2.4 0 0 1-4.8 0z"/><path d="M9.6 9.5 7.5 8M14.4 9.5l2.1-1.5"/><path d="M4 21.5l2.5-2.5M20 21.5 17.5 19M12 22v-3"/></svg>
+        <span class="rl-slot-k">Ракеты</span>
+      </button>
+      <button class="rl-slot rl-s-fight" id="rl-fight-btn" type="button" onclick="royLaunchFight()" title="Начать финал">
+        <em class="rl-slot-n" id="rl-fight-n"></em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="M13 19l6-6M16 16l4 4M19 21l2-2"/><path d="M14.5 6.5 18 3h3v3l-3.5 3.5M5 14l4 4M7 17l-3 3M3 19l2 2"/></svg>
+        <span class="rl-slot-k">Финал</span>
+      </button>
+    </div>
+    <div class="rl-dock-side">
+      <button class="rl-mini rl-mini-map" type="button" onclick="rlMapPick()" title="Сменить карту: остров или большая 1×1 км"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.5v13.5l6-2.500 6 2.500 6-2.500V4l-6 2.500z"/><path d="M9 4v13.500M15 6.500V20"/></svg></button>
+      <button class="rl-mini" type="button" onclick="royNewGame()" title="Новая игра"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
+      <button class="rl-mini" type="button" onclick="closeRoyaleOverlay()" title="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+  </div>
+
+  <!-- Тестова панель-олівець: заливка ніків без стріма -->
+  <button class="rl-test-btn" onclick="royToggleTestForm()" title="Тест: загрузить игроков без стрима"><svg class="kp-ico kp-ico-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/><path d="M14 7l3 3"/></svg></button>
+  <button class="rl-roam-quick" id="rl-roam-quick" onclick="royRoam()" title="Только на локальном сервере: побегать по острову от первого лица, пострелять, покидать гранаты, добавить ботов">Побегать по карте</button>
+  <div class="rl-test-form" id="rl-test-form">
+    <div class="form-title">Тест без стрима</div>
+    <div class="rl-test-bots">
+      <label>Ботов <input type="number" id="rl-bot-n" value="40" min="1" max="1000"></label>
+      <label>Тактика <select id="rl-bot-tac">
+        <option value="mix">Как чат (микс)</option>
+        <option value="center">В центр</option>
+        <option value="smart">Рандом в зоне</option>
+        <option value="lazy">Ленивые (стоят)</option>
+        <option value="chaos">Хаос (куда угодно)</option>
+      </select></label>
+      <button class="btn-primary btn-small" onclick="royTestBots()">🤖 Запустить ботов</button>
+      <button class="btn-dark btn-small" id="rl-map-btn" onclick="royToggleMap()" style="display:none" title="Только на локальном сервере: прототип большой карты"></button>
+      <button class="btn-dark btn-small" id="rl-roam-btn" onclick="royRoam()" title="Побегать по острову от первого лица, пострелять, добавить ботов">Побегать по карте</button>
+    </div>
+    <textarea id="rl-test-area" placeholder="Ники — по одному в строке или через запятую"></textarea>
+    <div class="rl-test-row">
+      <button class="btn-dark btn-small" onclick="royTestAddList()">＋ Добавить</button>
+      <button class="btn-dark btn-small" onclick="document.getElementById('rl-test-file').click()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2.5h8A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>Файл</button>
+    </div>
+    <button class="btn-dark btn-small" id="rl-test-part-btn" onclick="royTestFromParticipants()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>Из участников</button>
+    <input type="file" id="rl-test-file" accept=".txt,.csv" style="display:none;" onchange="royTestLoadFile(event)">
+    <div class="rl-test-msg" id="rl-test-msg"></div>
+  </div>
+</div>
+
+<!-- Фінал Батл Рояля 2.0 — HUD і canvas будує shootout.js -->
+<div id="royale-shootout"></div>
+
+<!-- Оверлей режима ЧАТ (Бонусбуря) -->
+<div id="chatgame-overlay">
+  <!-- Ліва колонка: список переможців -->
+  <div id="chatgame-right">
+    <div id="chatgame-right-title">
+      <span class="cg-h">Победители <b id="chatgame-count">0</b></span>
+      <button class="btn-icon" onclick="deleteAllChatgameWinners()" title="Удалить всех победителей"><svg class="kp-ico kp-ico-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></svg></button>
+    </div>
+    <div id="chatgame-winners-list">
+      <div class="empty-box eb eb-trophy"><i class="eb-ico"></i><span class="eb-t">Пока без победителей</span></div>
+    </div>
+    <button class="btn-dark cg-add-btn" onclick="showCGAddForm()"><span>＋</span> Добавить вручную</button>
+    <div id="cg-add-form" style="display:none;">
+      <input type="text" id="cg-add-nick" placeholder="Никнейм" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('cg-add-msg').focus();}else if(event.key==='Escape')hideCGAddForm();">
+      <input type="text" id="cg-add-msg" placeholder="Сообщение (колл)" onkeydown="if(event.key==='Enter'){event.preventDefault();submitCGAdd();}else if(event.key==='Escape')hideCGAddForm();">
+      <div class="cg-form-row">
+        <button class="btn-primary" onclick="submitCGAdd()">Добавить</button>
+        <button class="btn-dark" onclick="hideCGAddForm()">Отмена</button>
+      </div>
+    </div>
+  </div>
+  <!-- Центральна колонка: поточний переможець + його повідомлення + кнопки -->
+  <div id="chatgame-left">
+    <div class="wc-hero cg-hero">
+      <div class="wc-rays" aria-hidden="true"></div>
+      <svg class="wc-ring" viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="wc-ring-bg" cx="100" cy="100" r="92"></circle>
+        <circle class="wc-ring-fg" id="cg-ring" cx="100" cy="100" r="92"></circle>
+      </svg>
+      <div class="wc-avatar" id="cg-avatar"><span></span><img alt=""></div>
+      <div id="chatgame-timer-block">
+        <div id="chatgame-timer" class="kp-timer" data-st="idle"></div>
+      </div>
+    </div>
+    <div class="wc-card cg-card">
+      <div class="wc-name" id="chatgame-winner-name">—</div>
+    </div>
+    <div class="kp-winfo" id="cg-winfo"></div>
+    <div id="chatgame-sub">ВРЕМЯ НА ОТВЕТ</div>
+    <div id="chatgame-msgs-label"><span>💬 Сообщения победителя</span></div>
+    <div id="chatgame-msgs">
+      <div id="chatgame-no-msgs"></div>
+    </div>
+    <div id="chatgame-controls">
+      <button class="btn-orange cg-next" onclick="chatgameNextWinner()"><span class="cg-next-ico"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></span>Следующий</button>
+      <button class="btn-dark" onclick="closeChatgameOverlay()">Закрыть</button>
+    </div>
+  </div>
+  <!-- Права колонка: живий чат стріму -->
+  <div id="chatgame-chat-panel">
+    <div id="chatgame-chat-title"><span class="cg-h">Чат</span><span class="live-tag violet">live</span></div>
+    <div id="chatgame-chat-box">
+      <div class="empty-box eb eb-chat"><i class="eb-ico"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- Оверлей Револьвера -->
+<div id="revolver-overlay">
+  <div id="revolver-overlay-hint">Заряжаем барабан...</div>
+  <!-- Барабан — згенерований 3D-рендер (revolver/cylinder.png), камори-патрони
+       накладаються поверх отворів; курок зверху б'є при пострілі -->
+  <div id="revolver-area">
+    <div id="revolver-frame"></div>
+    <div id="revolver-cylinder"></div>
+    <div id="revolver-barrel-indicator"></div>
+    <img id="revolver-bullet" src="/assets/revolver/bullet.webp" alt="" draggable="false">
+  </div>
+  <!-- Слот фіксованої висоти: кнопки з'являються/зникають, а барабан не стрибає -->
+  <div class="rev-controls-slot">
+    <div id="revolver-overlay-controls" style="display:none;">
+      <button class="btn-dark" onclick="startRevolverGame()"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>Ещё раз</button>
+      <button class="btn-primary" onclick="closeRevolverOverlay()">Завершить</button>
+    </div>
+  </div>
+</div>
+
+<!-- 🔮 Марблс — 3D-гонка кульок (фізика Rapier + рендер Three.js у marbles.js, стилі в marbles.css) -->
+<div id="marbles-overlay">
+  <canvas id="mb-canvas"></canvas>
+  <!-- HUD як у грі: пігулка режим | кульки | таймер, поруч червоний відлік після першого фінішу -->
+  <div id="mb-hud">
+    <div class="mb-pill" id="mb-pill">
+      <span class="mb-pill-name" id="mb-pill-name">🔮 Шарики</span>
+      <span class="mb-pill-item"><span class="mb-ico-ball"></span><span id="mb-alive">0/0</span></span>
+      <span class="mb-pill-item"><span class="mb-ico-clock"></span><span id="mb-timer">00:00.000</span></span>
+    </div>
+    <div class="mb-pill mb-cd" id="mb-cd">00:60</div>
+  </div>
+  <!-- Живий лідерборд топ-10: плашки створює/переставляє marbles.js -->
+  <div id="mb-board"></div>
+  <div id="mb-count"></div>
+  <div id="mb-podium"></div>
+  <div id="mb-cambar">
+    <button class="mb-cambtn" id="mb-fly-btn" onclick="mbToggleFly()" title="Свободный полёт"><svg class="kp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 21 3l-8 18-2-8z"/></svg>Полёт</button>
+    <button class="mb-cambtn" onclick="mbAutoCam()" title="Камера за лидером">🎥 Авто</button>
+  </div>
+  <div class="mb-flyhint" id="mb-flyhint">WASD — движение · мышь — обзор · Space/E — вверх · C/Q — вниз · Shift — ускорение · колесо — скорость</div>
+  <div id="mb-controls">
+    <button class="btn-dark" onclick="mbRestartRace()">🔄 Ещё раз</button>
+    <button class="btn-dark" onclick="mbChangeMap()">🗺 Другая карта</button>
+    <button class="btn-primary" onclick="closeMarblesOverlay()">Закрыть</button>
+  </div>
+  <!-- Вибір карти перед стартом: картки будує marbles.js з реєстру MB_MAPS -->
+  <div id="mb-picker">
+    <div class="mb-pk-head">
+      <div class="mb-pk-eyebrow">🔮 Шарики</div>
+      <div class="mb-picker-title">Выбери трассу</div>
+      <div class="mb-picker-sub">клавиши 1…<span id="mb-pk-n">5</span> — быстрый выбор</div>
+    </div>
+    <div id="mb-picker-cards"></div>
+    <button class="btn-dark" onclick="closeMarblesOverlay()">Закрыть</button>
+  </div>
+</div>
+
+<!-- 🏎️ Гонка — Гран-прі у стилі прямого ефіру F1 (рендер і режисура в f1race.js, графіка в f1race.css) -->
+<div id="f1-overlay">
+  <canvas id="f1-canvas"></canvas>
+  <div id="f1-tower"><div class="f1-tower-head"><span class="f1-tower-logo">KP</span><span id="f1-lap">LAP 1/2</span></div><div id="f1-rows"></div></div>
+  <div id="f1-bug"><span class="f1-live">LIVE</span><span>KICKPLAY GRAND PRIX</span></div>
+  <div id="f1-camtag"></div>
+  <div id="f1-lights"><div class="f1-lamp"></div><div class="f1-lamp"></div><div class="f1-lamp"></div><div class="f1-lamp"></div><div class="f1-lamp"></div></div>
+  <div id="f1-msg"></div>
+  <div id="f1-battle"></div>
+  <div id="f1-lower"></div>
+  <div id="f1-flag"></div>
+  <div id="f1-podium"></div>
+  <div id="f1-loading">ЖЕРЕБЬЁВКА ПИЛОТОВ…</div>
+  <div id="f1-controls">
+    <button class="f1-cbtn on" data-cam="" onclick="f1Cam('auto')" title="Камеры выбирает режиссёр трансляции">🎬 Режиссёр</button>
+    <button class="f1-cbtn" data-cam="onboard" onclick="f1Cam('onboard')">📹 Онборд</button>
+    <button class="f1-cbtn" data-cam="chase" onclick="f1Cam('chase')">🎥 Сзади</button>
+    <button class="f1-cbtn" data-cam="heli" onclick="f1Cam('heli')">🚁 Вертолёт</button>
+    <button class="f1-cbtn" onclick="closeF1Race()" title="Закрыть">✕</button>
+  </div>
+  <div id="f1-done"><button class="btn-dark" onclick="f1Again()">🔄 Ещё гонка</button><button class="btn-primary" onclick="closeF1Race()">Закрыть</button></div>
+</div>
+
+<script src="/assets/vendor/three-load.js?v=20261216a"></script>
+<script src="/assets/kpsfx.js?v=20261225a"></script>
+<script src="/assets/app.js?v=20261225w"></script>
+<script src="/assets/ui.js?v=20261225m"></script>
+<script src="/assets/blacklist.js?v=20261225a"></script>
+<script src="/assets/revolver3d.js?v=20261224a"></script>
+<script src="/assets/cashhunt3d.js?v=20261225b"></script>
+<script src="/assets/roulette2.js?v=20261225t"></script>
+<script src="/assets/winner-card.js?v=20261225a"></script>
+<script src="/assets/wincard-modes.js?v=20261225h"></script>
+<script src="/assets/duo.js?v=20261225a"></script>
+<script src="/assets/cashhunt2/host.js?v=20261225w"></script>
+<script src="/assets/revolver2/host.js?v=20261225w"></script>
+<script src="/assets/plinko.js?v=20261217b"></script>
+<script src="/assets/plinko3/host.js?v=20261225m"></script>
+<script src="/assets/plinko2/host.js?v=20261225b"></script>
+<!-- «Нищий кейс»: телефон банкіра — «Western Electric 500 Vintage Rotary Telephone» by Skyice (sketchfab.com/vicky12218), CC BY 4.0, змінено. Див. CREDITS.md -->
+<script src="/assets/kpwarm.js?v=20261225b"></script>
+<script type="text/plain" class="kp-later" data-mode="dnd" src="/assets/dnd.js?v=20261225t"></script><!-- «сплячий»: вмикає kpLater() в app.js, коли режим навели, вибрали або сторінка в спокої -->
+<script src="/assets/dnd2/host.js?v=20261225f"></script><!-- «Нищий кейс» у новому вигляді: ключ kp_dnd2 або ?dnd2=1; ?dnd2=0 — старий dnd.js -->
+<script src="/assets/stake.js?v=20261225s"></script>
+<script src="/assets/stake2/host.js?v=20261225c"></script>
+<script src="/assets/eggs/eggs-host.js?v=20261225d"></script>
+<script src="/assets/gp/gp-host.js?v=20261225w"></script>
+<script src="/assets/br3/br3-host.js?v=20261225t"></script>
+<script src="/assets/wheel.js?v=20261225g"></script>
+<script src="/assets/br/brcore.js?v=20261221a"></script>
+<script src="/assets/royale.js?v=20261223a"></script>
+<script src="/assets/shootout.js?v=20261221a"></script>
+<!-- Гонка прихована — не вантажимо ~70КБ на кожне відкриття панелі. Щоб повернути, розкоментуй:
+<script src="/assets/f1race.js"></script>
+-->
+<!-- 🔮 Шарики — 3D-гонка (ядро marbles.js + карти) -->
+<!-- Шарики 2.0: власна фізика на 1000 кульок (mb2-core.js) + рендер (mb2.js), траси з Blender (blender/mb2_*.py) -->
+<script src="/assets/marbles3/host.js?v=20261225k"></script>
+<!-- Стара версія Шариків (Rapier) прихована. Щоб повернути — розкоментуй і в app.js приберіть виклик startMarbles2Game:
+<script src="/assets/marbles.js?v=20261217a"></script>
+<script src="/assets/marbles-maps/sky.js"></script>
+<script src="/assets/marbles-maps/zeus.js"></script>
+<script src="/assets/marbles-maps/dog.js"></script>
+<script src="/assets/marbles-maps/tumble.js"></script>
+-->
+</body>
+</html>

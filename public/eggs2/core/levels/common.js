@@ -1,0 +1,10 @@
+// Спільне для рівнів: старт, фініш, кульки довкола, кільце-огорожа.
+export const T = Math.PI * 2;
+export function start(B, y, w) { B.spawn(0, y, 5, w - 3, 8.5); B.floor(0, y, 3, w, 16, { m: 'floorB', pt: 'chevron', ps: 3 }); for (const s of [-1, 1]) B.rail(s * w / 2, y, 3, 15.6); B.railX(0, y, 11, w - .6); B.box(0, y + .015, -3.6, w - .8, .05, 1.6, { m: 'goal', pt: 'checks', ps: .8, e: .02 }); }
+export function end(B, y, z, w) { B.floor(0, y, z - 7.5, w, 15, { m: 'floorA', pt: 'star', ps: 2.4 }); B.box(0, y + .015, z - 5.4, w - 1, .05, 2.4, { m: 'goal', pt: 'checks', ps: 1.2, e: .02 }); B.arch(0, y, z - 5.4, w - 4); for (const s of [-1, 1]) B.rail(s * w / 2, y, z - 7.5, 14.4); B.railX(0, y, z - 15, w - .6); B.finish(0, y, z - 6.3, w - 4); }
+const PT = ['stripes', 'dots', 'star', 'none'];
+export function balloon(B, i, x, y, z) { const R = B.rnd, r = 1.1 + R() * 1.4, mv = { t: 'slide', d: [0, 1.4, 0], per: 5 + R() * 3, ph: R() }; B.sph(x, y, z, r, { m: 'prop' + (1 + i % 4), pt: PT[i % 4], ps: r, ghost: true, mv }); B.cap(x, y - r - 1.5, z, .05, 3, { m: 'white', ghost: true, mv }); }
+export function along(B, len, side, y0, y1) { for (let i = 0; i < 16; i++) { const s = i % 2 ? 1 : -1; balloon(B, i, s * (side + B.rnd() * 16), y0 + (y1 - y0) * i / 16 + 1 + B.rnd() * 9, 2 - i * len / 15); } }
+export function pool(B, D, lane = 0) { const off = (x, z) => lane && z < 0 && Math.abs(x) < lane;      // lane — смуга перед ареною, яку лишити вільною
+  for (let i = 0; i < 12; i++) { const a = i / 12 * T, b = a + T / 24; if (!off(Math.cos(a) * D, Math.sin(a) * D)) { B.cap(Math.cos(a) * D, -4, Math.sin(a) * D, .7, 7, { m: 'post', pt: 'stripes', ps: 1.4 }); B.sph(Math.cos(a) * D, 0, Math.sin(a) * D, 1.05, { m: 'gold' }); } if (!off(Math.cos(b) * D, Math.sin(b) * D)) B.cap(Math.cos(b) * D * .966, -2.2, Math.sin(b) * D * .966, .42, D * .5, { m: 'rail', pt: 'stripes', ps: 1.4, q: B.LAY(-b) }); }
+  for (let i = 0; i < 16; i++) { const a = i / 16 * T, d = D + 6 + B.rnd() * 14; if (!off(Math.cos(a) * d, Math.sin(a) * d)) balloon(B, i, Math.cos(a) * d, 2 + B.rnd() * 14, Math.sin(a) * d); } }

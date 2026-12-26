@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<!-- «Батл Рояль» — сторінка стріму: карта, куди чат пише клітинки, фінал, трансляція бою й підсумок. Відкривається в панелі (рамка з br3-host.js), окремим вікном або джерелом в OBS.
+     Логіка — main.js; карта — tv/mapscreen.js; графіка бою — tv/tvhud.js; пульт — tv/tools.js. Стилі карти (.ms) спільні зі сторінкою гравця — play.css. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1214">
+<meta name="robots" content="noindex">
+<title>Батл Рояль</title>
+<link rel="icon" href="data:,">
+<script>try { document.documentElement.dataset.plat = localStorage.getItem('kp_plat_theme') === 'twitch' ? 'twitch' : 'kick'; } catch (e) { document.documentElement.dataset.plat = 'kick'; }</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="gf" rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@500..900&display=swap">
+<link rel="stylesheet" href="/assets/br3/play.css">
+<link rel="stylesheet" href="/assets/br3/view/hud.css">
+<link rel="stylesheet" href="/assets/br3/tv/tv.css">
+</head>
+<body class="stream">
+<div id="g"></div>
+<div id="u" aria-live="off"></div>
+<div id="fade"></div>
+<div id="net" hidden></div>
+<div id="note" hidden></div>
+<div id="box" hidden></div>
+<script type="module" src="/assets/br3/main.js"></script>
+</body>
+</html>

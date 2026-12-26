@@ -1,0 +1,203 @@
+/* ══════════════════════════════════════════════════════════════
+   hud.css — телевізійна графіка гонки: пласкі графітові плашки поверх картинки.
+   Одиниця --u — «піксель» полотна 1080p (її рахує hud.js: min(висота / 1080, ширина / 1400)), тому всі розміри — calc(N * var(--u)).
+   Висоти плашок, що стоять одна на одній, — ще й через round(): дробова межа пропускала б волосину яскравого фону.
+   Кольори за змістом:  білий рядок/плашка — машина, яка зараз на камері;  акцент — лідер, події, переможець;
+   колір команди — лише вузька смужка.  Рух — короткі механічні шторки (clip-path) і зсуви (transform).
+   ══════════════════════════════════════════════════════════════ */
+.gh {
+  --ac: #53fc18; --ink: #0c0f11;                         /* акцент і темний текст на світлому */
+  --p1: rgba(23, 26, 30, .93); --p2: rgba(12, 14, 16, .95); --p3: rgba(35, 39, 44, .94);   /* плашка · темна шапка · світліша смуга */
+  --ln: rgba(255, 255, 255, .085); --tx: #f4f6f7; --t2: #b7bec4; --t3: #8a9299; --wh: #f2f4f5;
+  --fc: "Sofia Sans Condensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --fx: "Sofia Sans Extra Condensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --fd: "Unbounded", "Arial Black", "Segoe UI", sans-serif;
+  --ez: cubic-bezier(.3, 0, .12, 1);
+  position: absolute; inset: 0; overflow: hidden; contain: strict; will-change: transform; pointer-events: none;   /* власний шар: текст згладжується сірим, без кольорових облямівок ClearType, що псують стиснене відео */ -webkit-user-select: none; user-select: none;
+  font: 750 calc(28 * var(--u))/1 var(--fc); font-stretch: 75%; font-variant-numeric: tabular-nums lining-nums; letter-spacing: 0; color: var(--tx); text-align: left; text-transform: none;
+  -webkit-font-smoothing: antialiased; font-synthesis: none; text-rendering: geometricPrecision;   /* ширина літер росте рівно з кеглем: інакше на малих вікнах Chrome округлює їх до пікселя, і нік не збігається з виміряним */
+}
+:root[data-plat="twitch"] .gh, :root.tw .gh { --ac: #a970ff; }
+.gh *, .gh *::before, .gh *::after { box-sizing: border-box; margin: 0; padding: 0; }
+.gh i, .gh b, .gh em { font-style: normal; font-weight: inherit; }
+.gh svg, .gh canvas { display: block; }
+.gh .x { font-family: var(--fx); }                       /* довгий нік — вужчий кегль тієї самої родини, висота літер та сама */
+.gh .d { font-family: var(--fd); font-weight: 800; font-stretch: normal; }
+.gh .nk { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* шторка: закрито — вирізано справа; .on — відкрито */
+.gh .wp { clip-path: inset(0 100% 0 0); visibility: hidden; transition: clip-path .22s var(--ez), visibility 0s .22s; }
+.gh .wp.on { clip-path: inset(0 0 0 0); visibility: visible; transition: clip-path .3s var(--ez), visibility 0s; }
+.gh .wp.wr { clip-path: inset(0 0 0 100%); } .gh .wp.wr.on { clip-path: inset(0 0 0 0); }   /* права колонка відкривається від свого краю */
+.gh .wp.now { transition: none; }
+/* цифри місць центруємо так само, як ніки (flex + той самий міжрядковий), — тоді базові лінії збігаються */
+.gh-ps, .gh-np, .gh-bp, .gh-g > b, .gh-rr > b { display: flex; align-items: center; justify-content: center; line-height: 1.3; }
+.gh .gh-ck { background: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0) 0 0 / var(--ck, 50% 50%); }   /* шаховий візерунок */
+
+/* «БОТ»: щоб нікого не сплутати з людиною. Псевдоелемент стоїть одразу за ніком — те, що правіше, відсуваємо через order */
+.gh .bot::after { content: "БОТ"; flex: none; align-self: center; margin-left: calc(9 * var(--u)); padding: 0 calc(6 * var(--u)); font: 800 .6em/1.42 var(--fc); font-stretch: 75%; letter-spacing: .04em; color: var(--t2); background: rgba(255, 255, 255, .13); }
+.gh .bot > .gh-mk, .gh .bot > .gh-vl { order: 1; }
+.gh .f.bot::after, .gh .me.bot::after, .gh .w.bot::after { color: var(--ink); background: rgba(0, 0, 0, .13); }
+
+/* ── таблиця позицій ─────────────────────────────────────────── */
+.gh-tw { position: absolute; left: var(--mx); top: var(--my); width: var(--tw); }
+.gh-tw.wp { transition-duration: .3s, 0s; }
+.gh-th { display: flex; align-items: center; height: calc(54 * var(--u)); height: round(calc(54 * var(--u)), 1px); padding: 0 calc(14 * var(--u)); background: var(--p2); border-top: calc(4 * var(--u)) solid var(--ac); }
+.gh-th svg { width: calc(24 * var(--u)); height: calc(24 * var(--u)); margin-right: calc(10 * var(--u)); fill: var(--ac); }
+.gh-th b { font-size: calc(23 * var(--u)); letter-spacing: -.02em; }
+.gh-th em { margin-left: calc(9 * var(--u)); font-size: calc(23 * var(--u)); color: var(--ac); }
+.gh-tl { position: relative; display: flex; align-items: center; justify-content: space-between; height: calc(44 * var(--u)); height: round(calc(44 * var(--u)), 1px); padding: 0 calc(12 * var(--u)) 0 calc(14 * var(--u)); background: var(--p3); transition: background-color .2s, color .2s; }
+.gh-tl b { font-size: calc(31 * var(--u)); font-weight: 850; letter-spacing: .01em; }
+.gh-tl i { font-size: calc(22 * var(--u)); font-weight: 650; color: var(--t2); letter-spacing: .02em; }
+.gh-tl.l { background: var(--ac); color: var(--ink); }
+.gh-tl.l i { color: var(--ink); }
+.gh-tl.f { background: var(--wh); color: var(--ink); }
+.gh-tl.f i { color: var(--ink); }
+.gh-tl.pr { justify-content: center; } .gh-tl.pr b { font-size: calc(29 * var(--u)); } .gh-tl.pr i { display: none; }
+/* підкладка й роздільники — нерухомі, рядки прозорі: коли двоє міняються місцями, крізь таблицю не блимає яскравий фон */
+.gh-rs { position: relative; height: calc(var(--n) * var(--row)); font-size: calc(var(--row) * .755); overflow: hidden; background: repeating-linear-gradient(180deg, var(--ln) 0 1px, transparent 1px var(--row)), linear-gradient(90deg, var(--p2) calc(46 * var(--u)), var(--p1) 0); }
+.gh-ps { position: absolute; left: 0; width: calc(46 * var(--u)); height: var(--row); font-weight: 800; }
+.gh-ps.p1 { background: var(--ac); color: var(--ink); } .gh-ps.f { background: var(--wh); color: var(--ink); } .gh-ps.p1.f { background: var(--ac); }
+.gh-rw { position: absolute; left: calc(46 * var(--u)); right: 0; top: 0; height: var(--row); display: flex; align-items: center; padding: 0 calc(12 * var(--u)) 0 calc(10 * var(--u)); transition: transform .3s var(--ez); }
+.nt .gh-rw { transition: none; }
+.gh-rw.mv { z-index: 2; background: rgb(33, 37, 41); }
+.gh-rw.f { background: var(--wh); color: var(--ink); z-index: 1; }
+.gh-rw.f.mv { z-index: 3; background: var(--wh); }
+.gh-br { flex: none; width: calc(5 * var(--u)); height: calc(var(--row) * .6); margin-right: calc(9 * var(--u)); background: var(--c); }
+.gh-rw .nk { flex: 1 1 0; min-width: 0; line-height: 1.3; }
+.gh-mk { flex: none; width: calc(13 * var(--u)); height: calc(10 * var(--u)); margin: 0 calc(6 * var(--u)); visibility: hidden; }
+.gh-rw.up .gh-mk { visibility: visible; background: var(--ac); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.gh-rw.dns { opacity: .5; } .gh-rw.dns .gh-br, .gh-rr.dn .gh-br { background: var(--t3); } .gh-rw.ot { opacity: .55; } .gh-rw.ot .gh-br { background: var(--t3); }
+.gh-rw.dn .gh-mk { visibility: visible; background: var(--t3); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.gh-rw.f.up .gh-mk { background: #168a00; } :root[data-plat="twitch"] .gh-rw.f.up .gh-mk, :root.tw .gh-rw.f.up .gh-mk { background: #7a35e6; }
+.gh-rw.fn .gh-mk { visibility: visible; background: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0) 0 0 / 50% 50%; clip-path: none; width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
+.gh-vl { flex: none; width: var(--vw, calc(78 * var(--u))); text-align: right; font-size: .83em; font-weight: 700; color: var(--t2); white-space: nowrap; }
+.gh-rw.f .gh-vl { color: #3b4349; }
+.gh-rw.ld .gh-vl { color: var(--ac); } .gh-rw.ld.f .gh-vl { color: var(--ink); }
+
+/* ── стартова решітка ────────────────────────────────────────── */
+.gh-gr { position: absolute; left: var(--mx); width: calc(1040 * var(--u)); }
+.gh-gh { display: flex; align-items: center; justify-content: space-between; height: calc(76 * var(--u)); height: round(calc(76 * var(--u)), 1px); padding: 0 calc(24 * var(--u)); background: var(--p2); border-top: calc(4 * var(--u)) solid var(--ac); }
+.gh-gh b { font-size: calc(35 * var(--u)); letter-spacing: -.01em; }
+.gh-gh svg { width: calc(32 * var(--u)); height: calc(32 * var(--u)); fill: var(--ac); }
+.gh-gs { height: calc(46 * var(--u)); height: round(calc(46 * var(--u)), 1px); line-height: calc(46 * var(--u)); padding: 0 calc(24 * var(--u)); background: var(--p3); color: var(--tx); font-size: calc(28 * var(--u)); font-weight: 650; }
+.gh-gs b { font-weight: 850; color: var(--ac); }
+.gh-gc { position: relative; margin-top: calc(10 * var(--u)); height: calc(var(--gh) * 1px); }
+.gh-g { position: absolute; display: flex; align-items: center; width: calc(50% - 5 * var(--u)); height: var(--gs); background: var(--p1); font-size: calc(var(--gs) * .66); }
+.gh-g > b { flex: none; width: calc(74 * var(--u)); height: 100%; background: var(--p2); font-weight: 850; }
+.gh-g .gh-br { width: calc(7 * var(--u)); height: 58%; margin: 0 calc(14 * var(--u)); }
+.gh-g .nk { flex: 1 1 0; min-width: 0; line-height: 1.3; padding-right: calc(12 * var(--u)); } .gh .gh-g.bot::after { margin: 0 calc(16 * var(--u)) 0 0; }
+.gh-g.wp { transition-duration: .2s, 0s; } .gh-g.wp.on { transition-duration: .32s, 0s; transition-delay: var(--dl), var(--dl); }
+
+/* ── верх кадру: світлофор, «СТАРТ», повідомлення, фініш ─────── */
+.gh-tp { position: absolute; left: 50%; top: var(--my); width: 0; height: 0; }
+.gh-lt { position: absolute; left: calc(-280 * var(--u)); top: 0; width: calc(560 * var(--u)); height: calc(128 * var(--u)); height: round(calc(128 * var(--u)), 1px); display: flex; background: var(--p2); }
+.gh-lt div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: calc(6 * var(--u)) 0; }
+.gh-lt div + div { box-shadow: inset 1px 0 var(--ln); }
+.gh-lt i { width: calc(44 * var(--u)); height: calc(44 * var(--u)); border-radius: 50%; background: #2b2f33; }
+.gh-lt .on i { background: #ff2a1c; }
+.gh-go { position: absolute; left: calc(-280 * var(--u)); top: 0; width: calc(560 * var(--u)); height: calc(128 * var(--u)); height: round(calc(128 * var(--u)), 1px); display: flex; align-items: center; justify-content: center; background: var(--ac); color: var(--ink); font-size: calc(84 * var(--u)); letter-spacing: -.01em; }
+.gh .gh-go.d { font-weight: 900; }
+
+/* повідомлення: шапка + тіло; на екрані завжди одне */
+.gh-nt { position: absolute; left: calc(-280 * var(--u)); top: 0; width: calc(560 * var(--u)); }
+.gh-nh { display: flex; align-items: center; justify-content: space-between; height: calc(42 * var(--u)); height: round(calc(42 * var(--u)), 1px); padding: 0 calc(18 * var(--u)); background: var(--ac); color: var(--ink); font-size: calc(29 * var(--u)); font-weight: 850; letter-spacing: .015em; }
+.gh-nh i { font-size: calc(26 * var(--u)); font-weight: 750; letter-spacing: 0; }
+.gh-nb { position: relative; height: calc(104 * var(--u)); height: round(calc(104 * var(--u)), 1px); background: var(--p1); overflow: hidden; }
+.gh-np { position: absolute; left: 0; top: 0; width: calc(64 * var(--u)); height: calc(52 * var(--u)); background: var(--p2); font-size: calc(38 * var(--u)); font-weight: 850; }
+.gh-np.b { top: calc(52 * var(--u)); color: var(--t2); box-shadow: inset 0 1px var(--ln); }
+.gh-nr { position: absolute; left: calc(64 * var(--u)); right: 0; top: 0; height: calc(52 * var(--u)); display: flex; align-items: center; padding: 0 calc(16 * var(--u)) 0 calc(14 * var(--u)); }
+.gh-nr .gh-br { width: calc(6 * var(--u)); height: 58%; margin-right: calc(14 * var(--u)); }
+.gh-nr .nk { flex: 1 1 0; min-width: 0; line-height: 1.3; }
+.gh-nt.overtake .gh-nr.a { transform: translateY(100%); z-index: 1; background: rgb(33, 37, 41); }
+.gh-nt.overtake.sw .gh-nr { transition: transform .32s var(--ez); } .gh-nt.overtake.sw .gh-nr.a { transform: none; } .gh-nt.overtake.sw .gh-nr.b { transform: translateY(100%); color: var(--t2); }
+.gh-nt.lead .gh-nb, .gh-nt.fastest .gh-nb { height: calc(76 * var(--u)); height: round(calc(76 * var(--u)), 1px); }
+.gh-nt.lead .gh-nr, .gh-nt.fastest .gh-nr { height: 100%; } .gh-nt.fastest .gh-nr { left: 0; right: calc(170 * var(--u)); padding-left: calc(18 * var(--u)); }
+.gh-nt.lead .gh-np { width: calc(76 * var(--u)); height: 100%; font-size: calc(56 * var(--u)); background: var(--ac); color: var(--ink); } .gh-nt.lead .gh-nr { left: calc(76 * var(--u)); }
+.gh-nt.lead .b, .gh-nt.fastest .b, .gh-nt.fastest .gh-np, .gh-nt.final .gh-nb, .gh-nt.final .gh-nh { display: none; }
+.gh-nv { display: none; position: absolute; right: calc(18 * var(--u)); top: 0; line-height: calc(78 * var(--u)); font-size: calc(46 * var(--u)); font-weight: 800; }
+.gh-nt.fastest .gh-nv { display: block; }
+/* вибивання: хто вгорі, кого внизу */
+.gh-nt.ko .gh-nh { background: #e8392b; color: #fff; } .gh-nt.ko .gh-nr.b { transform: translateY(100%); color: var(--t2); } .gh-nt.ko .gh-np.b { color: #ff5a4c; }
+/* пригода: один низький рядок — місце, нік і що сталося */
+.gh-nt.inc .gh-nh, .gh-nt.inc .gh-nr.b, .gh-nt.inc .gh-np.b { display: none; } .gh-nt.inc .gh-nb { display: flex; height: calc(56 * var(--u)); height: round(calc(56 * var(--u)), 1px); }
+.gh-nt.inc .gh-np, .gh-nt.inc .gh-nr, .gh-nt.inc .gh-nv { position: static; flex: none; height: 100%; } .gh-nt.inc .gh-np { order: -1; } .gh-nt.inc .gh-nr { flex: 1 1 0; min-width: 0; } .gh-nt.inc .gh-nr .nk { font-weight: 750; }
+.gh-nt.inc .gh-nv { display: flex; align-items: center; padding: 0 calc(20 * var(--u)); background: var(--wh); color: var(--ink); font-size: calc(29 * var(--u)); font-weight: 850; line-height: 1.3; letter-spacing: .01em; white-space: nowrap; }
+.gh-nf { display: none; align-items: center; justify-content: center; height: calc(104 * var(--u)); height: round(calc(104 * var(--u)), 1px); background: var(--ac); color: var(--ink); font-size: calc(40 * var(--u)); letter-spacing: -.015em; }
+.gh-nt.final .gh-nf { display: flex; } .gh .gh-nf.d { font-weight: 900; }
+
+.gh-ff { position: absolute; left: calc(-280 * var(--u)); top: 0; width: calc(560 * var(--u)); height: calc(128 * var(--u)); height: round(calc(128 * var(--u)), 1px); display: flex; align-items: center; justify-content: space-between; background: var(--wh); color: var(--ink); }
+.gh-ff i { width: calc(64 * var(--u)); height: 100%; --ck: calc(64 * var(--u)) calc(64 * var(--u)); }
+.gh-ff b { font-size: calc(67 * var(--u)); letter-spacing: -.02em; } .gh .gh-ff .d { font-weight: 900; }
+.gh-fw { position: absolute; left: calc(-280 * var(--u)); top: 0; width: calc(560 * var(--u)); }
+.gh-fb { display: flex; align-items: center; height: calc(92 * var(--u)); height: round(calc(92 * var(--u)), 1px); padding: 0 calc(22 * var(--u)); background: var(--p1); }
+.gh-fb .gh-br { width: calc(8 * var(--u)); height: 60%; margin-right: calc(18 * var(--u)); } .gh-fb .nk { flex: 1 1 0; min-width: 0; line-height: 1.25; font-weight: 850; }
+.gh-fb.m .gh-br { display: none; } .gh-fb.m .nk { font-size: calc(35 * var(--u)); font-weight: 750; text-align: center; }   /* першим приїхав бот — людей ще чекаємо */
+
+/* ── низ кадру: підпис машини на камері, битва, телеметрія ───── */
+.gh-lo { position: absolute; left: var(--mx); bottom: var(--my); height: calc(118 * var(--u)); height: round(calc(118 * var(--u)), 1px); display: flex; }
+.gh-bx { position: relative; width: calc(580 * var(--u)); height: 100%; background: var(--p1); }
+.gh-cp, .gh-bt { position: absolute; inset: 0; display: flex; } .gh-bt { display: none; } .gh-bx.b .gh-bt { display: flex; } .gh-bx.b .gh-cp { display: none; }
+.gh-cp > b { flex: none; width: calc(108 * var(--u)); height: 100%; background: var(--wh); color: var(--ink); text-align: center; font-size: calc(92 * var(--u)); font-weight: 850; line-height: calc(121 * var(--u)); letter-spacing: -.02em; }
+.gh-cp > i { flex: none; width: calc(8 * var(--u)); background: var(--c); }
+.gh-cp > div { flex: 1; min-width: 0; padding: calc(13 * var(--u)) calc(20 * var(--u)) 0; }
+.gh-cp .nk { height: calc(58 * var(--u)); line-height: calc(58 * var(--u)); font-weight: 800; }
+.gh-ct { display: flex; align-items: center; margin-top: calc(4 * var(--u)); font-size: calc(27 * var(--u)); font-weight: 650; color: var(--t2); white-space: nowrap; }
+.gh-ct b { margin-right: calc(12 * var(--u)); padding: 0 calc(8 * var(--u)); height: calc(30 * var(--u)); line-height: calc(31 * var(--u)); background: var(--c); color: var(--ci); font-weight: 850; }
+/* битва: дві машини одна під одною, праворуч — живий розрив */
+.gh-bl { position: relative; flex: 1; overflow: hidden; }
+.gh-bp { position: absolute; left: 0; width: calc(60 * var(--u)); height: 50%; background: var(--p2); font-size: calc(40 * var(--u)); font-weight: 850; top: 0; }
+.gh-bp.b { top: 50%; box-shadow: inset 0 1px var(--ln); }
+.gh-bn { position: absolute; left: calc(60 * var(--u)); right: 0; top: 0; height: 50%; display: flex; align-items: center; padding: 0 calc(12 * var(--u)); background: rgb(24, 27, 31); } .gh-bl.an .gh-bn { transition: transform .3s var(--ez); }
+.gh-bn .gh-br { width: calc(6 * var(--u)); height: 58%; margin-right: calc(12 * var(--u)); } .gh-bn .nk { flex: 1 1 0; min-width: 0; line-height: 1.3; }
+.gh-bn.me { background: var(--wh); color: var(--ink); z-index: 1; }
+.gh-bg { flex: none; width: calc(150 * var(--u)); padding: calc(13 * var(--u)) calc(16 * var(--u)) 0; background: var(--p2); }
+.gh-bg i { display: block; font-size: calc(21 * var(--u)); font-weight: 650; color: var(--t2); } .gh-bg b { display: block; margin-top: calc(1 * var(--u)); font-size: calc(54 * var(--u)); font-weight: 850; }
+.gh-bb { height: calc(8 * var(--u)); margin-top: calc(6 * var(--u)); background: rgba(255, 255, 255, .17); } .gh-bb i { height: 100%; background: var(--ac); transform-origin: 0 50%; }
+/* телеметрія (бортові камери) — права колонка над мінікартою: низ кадру посередині лишається вільним */
+.gh-te { position: absolute; right: var(--mx); bottom: calc(var(--my) + 140 * var(--u)); width: calc(316 * var(--u)); height: calc(188 * var(--u)); height: round(calc(188 * var(--u)), 1px); background: var(--p1); }
+.gh-tr { position: absolute; left: 0; right: 0; top: 0; height: calc(20 * var(--u)); background: linear-gradient(90deg, var(--wh) 80%, var(--ac) 80%); overflow: hidden; }
+.gh-tr i { position: absolute; inset: 0; background: #2d3237; transform-origin: 100% 50%; }
+.gh-tr::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(19.2 * var(--u)), #15181b calc(19.2 * var(--u)) calc(21.2 * var(--u))); }
+.gh-t1, .gh-t2 { position: absolute; top: calc(34 * var(--u)); } .gh-t1 { left: calc(16 * var(--u)); } .gh-t2 { left: calc(143 * var(--u)); width: calc(74 * var(--u)); text-align: center; }
+.gh-te b { display: block; font-size: calc(76 * var(--u)); line-height: calc(60 * var(--u)); font-weight: 850; letter-spacing: -.02em; } .gh-t1 i, .gh-t2 i { display: block; margin-top: calc(3 * var(--u)); font-size: calc(21 * var(--u)); font-weight: 600; color: var(--t2); } .gh-t1 i { padding-left: calc(2 * var(--u)); }
+.gh-t3 { position: absolute; left: calc(16 * var(--u)); right: calc(16 * var(--u)); bottom: calc(16 * var(--u)); display: flex; gap: calc(14 * var(--u)); font-size: calc(20 * var(--u)); font-weight: 700; color: var(--t2); }
+.gh-t3 span { flex: 1; } .gh-t3 div { height: calc(12 * var(--u)); margin-top: calc(5 * var(--u)); background: rgba(255, 255, 255, .17); } .gh-t3 i { display: block; height: 100%; background: var(--ac); transform-origin: 0 50%; } .gh-t3 .br i { background: var(--wh); }
+.gh-t4 { position: absolute; right: calc(16 * var(--u)); top: calc(37 * var(--u)); width: calc(74 * var(--u)); height: calc(74 * var(--u)); } .gh-t4 .a { fill: none; stroke: var(--wh); stroke-width: 5.5; } .gh-t4 .b { fill: var(--wh); } .gh-t4 .c { fill: none; stroke: var(--ac); stroke-width: 9; }
+
+/* ── праворуч: покриття й годинник, сповільнення, мінікарта ──── */
+.gh-wx { position: absolute; right: var(--mx); top: var(--my); width: calc(316 * var(--u)); }
+.gh-w1 { display: flex; align-items: center; height: calc(54 * var(--u)); height: round(calc(54 * var(--u)), 1px); padding: 0 calc(14 * var(--u)); background: var(--p2); border-top: calc(4 * var(--u)) solid var(--ac); font-size: calc(33 * var(--u)); font-weight: 850; }
+.gh-w1 svg { width: calc(30 * var(--u)); height: calc(30 * var(--u)); margin-right: calc(9 * var(--u)); fill: var(--tx); } .gh-w1 em { margin-left: auto; }
+.gh-w2 { display: flex; justify-content: space-between; height: calc(40 * var(--u)); height: round(calc(40 * var(--u)), 1px); line-height: calc(40 * var(--u)); padding: 0 calc(14 * var(--u)); background: var(--p1); font-size: calc(24 * var(--u)); font-weight: 600; color: var(--t2); } .gh-w2 b { margin-left: calc(7 * var(--u)); font-weight: 800; color: var(--tx); }
+.gh-sl { position: absolute; right: var(--mx); top: calc(var(--my) + 102 * var(--u)); display: flex; align-items: center; height: calc(42 * var(--u)); height: round(calc(42 * var(--u)), 1px); padding: 0 calc(16 * var(--u)) 0 calc(12 * var(--u)); background: var(--wh); color: var(--ink); font-size: calc(28 * var(--u)); font-weight: 850; }
+.gh-sl svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); margin-right: calc(9 * var(--u)); fill: var(--ink); } .gh-sl .r, .gh-sl.rp .s { display: none; } .gh-sl.rp .r { display: inline; }
+.gh-mp { position: absolute; right: var(--mx); bottom: var(--my); width: calc(316 * var(--u)); height: calc(132 * var(--u)); height: round(calc(132 * var(--u)), 1px); background: var(--p1); } .gh-mp canvas { width: 100%; height: 100%; }
+
+/* ── фініш: шахова шторка, підсумки ──────────────────────────── */
+/* смуга вгорі в мить, коли переможець перетинає лінію */
+.gh-sw { position: absolute; left: 0; top: var(--my); width: 100%; height: calc(128 * var(--u)); z-index: 8; visibility: hidden; background: conic-gradient(#101214 25%, #f2f4f5 0 50%, #101214 0 75%, #f2f4f5 0) 0 0 / calc(64 * var(--u)) calc(64 * var(--u)); transform: translateX(-101%); }
+.gh-sw.go { visibility: visible; animation: gh-sw .9s cubic-bezier(.4, .1, .45, .95) both; }
+@keyframes gh-sw { from { transform: translateX(-101%); } to { transform: translateX(101%); } }
+/* перебивка перед підсумками: графітова плита з шаховими краями й нашим знаком */
+.gh-st { position: absolute; inset: 0; z-index: 9; visibility: hidden; display: flex; align-items: center; justify-content: center; background: #101214; transform: translateX(-120%); }
+.gh-st > i { position: absolute; top: 0; bottom: 0; right: 100%; width: calc(180 * var(--u)); background: conic-gradient(#101214 25%, #f2f4f5 0 50%, #101214 0 75%, #f2f4f5 0) 0 0 / calc(180 * var(--u)) calc(180 * var(--u)); } .gh-st > i + i { right: auto; left: 100%; }
+.gh-st svg { width: calc(112 * var(--u)); height: calc(112 * var(--u)); margin-right: calc(40 * var(--u)); fill: var(--ac); } .gh-st b { font-size: calc(108 * var(--u)); letter-spacing: -.02em; } .gh .gh-st .d { font-weight: 900; } .gh-st em { margin-left: .32em; font-size: calc(108 * var(--u)); color: var(--ac); }
+.gh-st.go { visibility: visible; animation: gh-st 1.3s both; }
+@keyframes gh-st { from { transform: translateX(-120%); animation-timing-function: cubic-bezier(.3, 0, .15, 1); } 40% { transform: none; } 60% { transform: none; animation-timing-function: cubic-bezier(.7, 0, .6, 1); } to { transform: translateX(120%); } }
+.gh-rl { position: absolute; left: var(--mx); bottom: var(--my); width: var(--lw); } .gh-re { visibility: hidden; } .gh-re.on { visibility: visible; }
+.gh-rh { display: flex; align-items: center; justify-content: space-between; height: calc(58 * var(--u)); height: round(calc(58 * var(--u)), 1px); padding: 0 calc(16 * var(--u)); background: var(--p2); border-top: calc(4 * var(--u)) solid var(--ac); font-size: calc(33 * var(--u)); font-weight: 850; } .gh-rh i { font-size: calc(26 * var(--u)); font-weight: 650; color: var(--t2); }
+.gh-rr { display: flex; align-items: center; height: var(--rq); font-size: calc(var(--rq) * .73); background: var(--p1); padding-right: calc(14 * var(--u)); box-shadow: inset 0 1px var(--ln); }
+.gh-rr > b { flex: none; width: calc(56 * var(--u)); height: 100%; background: var(--p2); font-weight: 850; }
+.gh-rr .gh-br { width: calc(6 * var(--u)); height: 58%; margin: 0 calc(12 * var(--u)); } .gh-rr .nk { flex: 1 1 0; min-width: 0; line-height: 1.3; } .gh-rr .gh-vl { width: auto; padding-left: calc(8 * var(--u)); font-size: .84em; }
+.gh-rr.bot .nk { flex: 0 1 auto; } .gh-rr.bot .gh-vl { margin-left: auto; } .gh-rr.bot .nk, .gh-rr.dn .nk { color: var(--t2); } .gh-rr.dn .gh-vl { font-size: .62em; color: var(--t2); }
+.gh-rr.w, .gh-rr.w > b { background: var(--ac); color: var(--ink); } .gh-rr.w .gh-vl, .gh-rr.w .nk { color: var(--ink); } .gh-rr.w .gh-br { background: var(--ink); }
+.gh-rr.wp.on { transition-delay: var(--dl), var(--dl); }
+.gh-rp { position: absolute; left: calc(var(--mx) + var(--lw) + 14 * var(--u)); right: var(--mx); bottom: var(--my); background: rgba(20, 23, 26, .97); } .gh-rp.wp.on { transition: clip-path .42s var(--ez) .16s, visibility 0s .16s; }
+.gh-rc { height: calc(44 * var(--u)); height: round(calc(44 * var(--u)), 1px); color: #101214; background-color: var(--wh) !important; --ck: calc(44 * var(--u)) calc(44 * var(--u)); }
+.gh-r1 { display: flex; align-items: baseline; justify-content: space-between; padding: calc(34 * var(--u)) calc(48 * var(--u)) 0; font-size: calc(46 * var(--u)); font-weight: 850; letter-spacing: .02em; color: var(--ac); white-space: nowrap; } .gh-r1 i { font-size: calc(30 * var(--u)); font-weight: 650; letter-spacing: 0; color: var(--t2); }
+.gh-r2 { height: calc(176 * var(--u)); padding: 0 calc(48 * var(--u)); display: flex; align-items: center; overflow: hidden; } .gh-r2 .nk { transform: translateY(125%); } .gh-rp.on .gh-r2 .nk { transform: none; transition: transform .42s var(--ez) .4s; } .gh-r2 .nk { flex: 1 1 0; min-width: 0; line-height: 1.2; } .gh .gh-r2 .nk.d { font-weight: 900; letter-spacing: -.02em; } .gh .gh-r2 .nk.x { font-weight: 900; }
+.gh-r3 { display: flex; align-items: flex-end; justify-content: space-between; padding: 0 calc(48 * var(--u)) calc(34 * var(--u)); } .gh-r3 .gh-ct { font-size: calc(40 * var(--u)); color: var(--tx); } .gh-r3 .gh-ct b { height: calc(46 * var(--u)); line-height: calc(48 * var(--u)); padding: 0 calc(12 * var(--u)); margin-right: calc(16 * var(--u)); }
+.gh-rt { display: flex; align-items: baseline; } .gh-rt i { margin-right: calc(14 * var(--u)); font-size: calc(30 * var(--u)); font-weight: 650; color: var(--t2); } .gh-rt b { font-size: calc(58 * var(--u)); font-weight: 850; line-height: calc(50 * var(--u)); }
+.gh-r4 { display: flex; align-items: center; height: calc(66 * var(--u)); height: round(calc(66 * var(--u)), 1px); padding: 0 calc(48 * var(--u)); background: var(--p2); font-size: calc(38 * var(--u)); } .gh-r4 > i:first-child { margin-right: calc(24 * var(--u)); font-size: calc(30 * var(--u)); font-weight: 650; color: var(--t2); white-space: nowrap; }
+.gh-r4 .gh-br { width: calc(6 * var(--u)); height: 52%; margin-right: calc(12 * var(--u)); } .gh-r4 .nk { flex: 1 1 0; min-width: 0; line-height: 1.25; } .gh-r4 b { margin-left: calc(20 * var(--u)); font-weight: 850; }
+.gh-ms { position: absolute; visibility: hidden; white-space: nowrap; font-size: 100px; font-weight: 800; } .gh-ms span { position: absolute; }
