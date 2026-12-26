@@ -237,6 +237,13 @@ function sendJson(req, res, body) {   // великий список стиск�
   if (body.length < 4096 || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) { res.writeHead(200, h); res.end(body); return; }
   zlib.gzip(body, { level: 4 }, (e, z) => { if (!e) h['Content-Encoding'] = 'gzip'; res.writeHead(200, h); res.end(e ? body : z); });
 }
+// картинки учасників з YouTube приходять лише разом із повідомленням — перепитати нема де, тож тримаємо їх у файлі стану (інакше після перезапуску лишались літери)
+const YT_PIC = 'https://yt3.ggpht.com/';
+function ytPics(T) {
+  const out = {};
+  for (const n of [...T.ytPlayers].slice(-5000)) { const c = avatarCache.get('youtube:' + n.toLowerCase()); if (c && c.url) out[n] = c.url.startsWith(YT_PIC) ? c.url.slice(YT_PIC.length) : c.url; }
+  return out;
+}
 function hasPlayer(T, name) {
   let s = T._ps;
   if (!s || s.arr !== T.players || s.n > T.players.length) s = T._ps = { arr: T.players, n: 0, set: new Set(), rev: Math.random().toString(36).slice(2, 10) };
@@ -249,7 +256,7 @@ process.on('SIGTERM', () => { for (const T of TENANTS) if (T._saveT) saveState(T
 function saveState(T) {
   { let extra = T.plats.size - T.players.length - 5000; if (extra > 0) for (const n of T.plats.keys()) { T.plats.delete(n); if (--extra <= 0) break; } }   // памʼятаємо й минулі розіграші (переможці), але не без кінця; нинішні учасники — завжди найновіші
   const state = {
-    rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000), ytPlayers: [...T.ytPlayers],
+    rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000), ytPlayers: [...T.ytPlayers], ytPics: ytPics(T),
     platform: T.platform || 'kick', twitchChannel: T.twitch || '', ytOn: T.ytOn !== false, twNames: [...T.twNames].slice(-5000),
     plats: [...T.plats].map(([n, p]) => p[0] + ':' + n),   // «k:нік» / «t:нік» / «y:нік»
     savedWinners: T.savedWinners, savedChatgameWinners: T.savedChatgameWinners, raffleBlacklist: T.blacklist, raffleBlacklistRev: T.blacklistRev || 0,
@@ -276,6 +283,7 @@ function loadState(T) {
     T.plats     = new Map((Array.isArray(state.plats) ? state.plats : []).map(x => [String(x).slice(2), { k: 'kick', t: 'twitch', y: 'youtube' }[String(x)[0]]]).filter(x => x[0] && x[1]));
     // старий файл без ytPlayers — визначаємо за ніками, що писали з YouTube
     T.ytPlayers = new Set(Array.isArray(state.ytPlayers) ? state.ytPlayers : T.players.filter(n => T.ytNames.has(String(n).toLowerCase())));
+    for (const [n, u] of Object.entries(state.ytPics || {})) if (typeof u === 'string') avatarDone('youtube:' + n.toLowerCase(), /^https:\/\//.test(u) ? u : YT_PIC + u, 30 * 24 * 3600e3);
     T.platform  = state.platform === 'twitch' ? 'twitch' : 'kick';
     T.ytOn      = state.ytOn !== false;
     if (state.twitchChannel) T.twitch = normTwitchChannel(state.twitchChannel);
