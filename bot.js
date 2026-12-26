@@ -80,14 +80,15 @@ var YT_DEFAULTS = Object.fromEntries((process.env.YOUTUBE_CHANNELS ?? 'zloyn=@ZL
 const SUBS_CHANNELS = (process.env.SUBS_CHANNELS ?? 'zloyn').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 const subsAllowed = T => SUBS_CHANNELS.includes(String(T.channel || '').toLowerCase());
 // Тестовий профіль: каналам зі списку TEST_CHANNELS (за замовчуванням g1bsi — канал власника, і skillzor, з ним тестуємо; порожнє значення вимикає) відкриті ВСІ режими:
-// «Крейзи», «Колесо стрима» і нові — Egg Guys та Гран-при. Самі канал і пароль, як і в інших стрімерів, задаються в STREAMERS.
+// «Крейзи» і нові — Egg Guys, Гран-при, Батл Рояль 3 (крім «Колеса стрима» — воно лише в WHEEL_CHANNELS). Самі канал і пароль, як і в інших стрімерів, задаються в STREAMERS.
 const TEST_CHANNELS = (process.env.TEST_CHANNELS ?? 'g1bsi,skillzor').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 const isTestChannel = T => TEST_CHANNELS.includes(String(T.channel || '').toLowerCase());
-// Нові режими (Egg Guys, Гран-при) на сайті бачить лише тестовий профіль; NEW_MODES=all на Render відкриває їх усім стрімерам. На локалці видні завжди.
-const newModesAllowed = T => isTestChannel(T) || (process.env.NEW_MODES || '').trim().toLowerCase() === 'all';
-// Режим «Крейзи» на сайті — лише для каналів зі списку STAKE_CHANNELS (за замовчуванням stanislaw89; інший список — змінною на Render, через кому); на локалці він видний завжди.
+// Нова версія панелі й нові режими з 26.12.2026 відкриті ВСІМ стрімерам. Аварійний відкат без коду: NEW_MODES=test на Render — нове лишиться тільки в TEST_CHANNELS, решті повернеться стара панель.
+const NEW_FOR_ALL = (process.env.NEW_MODES || 'all').trim().toLowerCase() === 'all';
+const newModesAllowed = T => NEW_FOR_ALL || isTestChannel(T);
+// Режим «Крейзи» з 26.12.2026 теж у всіх; за NEW_MODES=test — лише для каналів зі списку STAKE_CHANNELS (за замовчуванням stanislaw89; інший список — змінною на Render, через кому); на локалці він видний завжди.
 const STAKE_CHANNELS = (process.env.STAKE_CHANNELS ?? 'stanislaw89').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
-const stakeAllowed = T => isTestChannel(T) || STAKE_CHANNELS.includes(String(T.channel || '').toLowerCase());
+const stakeAllowed = T => NEW_FOR_ALL || isTestChannel(T) || STAKE_CHANNELS.includes(String(T.channel || '').toLowerCase());
 const isSubscriber = badges => Array.isArray(badges) && badges.some(b => b && /^(subscriber|founder)$/i.test(String(b.type || '')));
 function newKickState() {
   return { state: 'init', subscribed: false, msgs: 0, lastMsgAt: 0, lastError: '', reconnects: 0, since: Date.now() };
@@ -224,9 +225,9 @@ function isValidSession(token) { return !!sessionTenant(token); }
 
 // ── Збереження стану (кожен стрімер — свій файл) ────────────
 const WHEEL_CHANNELS = (process.env.WHEEL_CHANNELS ?? 'kosteze231').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
-// «Колесо стрима» (і вкладки «Розыгрыш / Другое» в панелі) — лише для каналу kosteze231 й тестового профілю; інший список — змінною WHEEL_CHANNELS на Render,
+// «Колесо стрима» (і вкладки «Розыгрыш / Другое» в панелі) — лише для каналу kosteze231 (рішення власника 26.12.2026: тестовим каналам теж не показуємо); інший список — змінною WHEEL_CHANNELS на Render,
 // порожнє значення вимикає режим усім (локальне превʼю показує завжди)
-function wheelEnabled(T) { return isTestChannel(T) || WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
+function wheelEnabled(T) { return WHEEL_CHANNELS.includes(String(T.channel || '').toLowerCase()); }
 function saveState(T) {
   const state = {
     rafflePlayers: T.players, raffleAccepting: T.accepting, raffleJoinCmd: T.joinCmd, raffleSubsOnly: !!T.subsOnly, ytNames: [...T.ytNames].slice(-5000), ytPlayers: [...T.ytPlayers],
@@ -278,9 +279,9 @@ setInterval(() => { for (const T of TENANTS) if (T.players.length > 0) saveState
 // DEV=1: перечитується з диска на кожен запит — правка CSS → F5 в OBS,
 //        без рестарту процесу, без реконекту до Kick і без втрати активної гри.
 const PUBLIC_DIR = path.join(__dirname, 'public');
-// Нова версія сайту — поки лише для тестового профілю (newModesAllowed). У теці next/ лежать тільки ті файли зі старих, які в новій версії інші;
+// Нова версія сайту — для всіх (newModesAllowed; NEW_MODES=test повертає її лише тестовим каналам). У теці next/ лежать тільки ті файли зі старих, які в новій версії інші;
 // решта береться з public/. Усе, що новій версії потрібно, вона просить за адресою /next/… (адреси /assets/ у її файлах сервер переписує сам),
-// тому в решти стрімерів не міняється нічого, і кеші двох версій не змішуються. Відкрити всім: NEW_MODES=all або перенести next/ у public/.
+// тому в решти стрімерів не міняється нічого, і кеші двох версій не змішуються. Стару версію тримаємо для відкату.
 const NEXT_DIR = path.join(__dirname, 'next');
 // `npm run dev` або `node bot.js --dev` — прапорець працює і на Windows,
 // де інлайнове DEV=1 перед командою не задається.
@@ -509,7 +510,7 @@ const server = http.createServer((req, res) => {
   // з телефонів без пароля; привʼязка до ніка йде через код у чаті
   // Одне посилання на все: поки в каналі йде Egg Guys, Гран-при або новий Батл Рояль — тут сторінка цієї гри, інакше — фінал старого Батл Рояля
   if (MP_ENABLED && (req.url === '/play' || req.url === '/play/' || req.url.startsWith('/play?'))) {
-    const g = liveGame(req); sendAsset(req, res, g === 'br3' ? 'br3/play.html' : g === 'gp' ? 'gp/pilot.html' : g === 'eggs' ? (eggsRelay.ver(urlRoom(req)) === 2 ? 'eggs2/play.html' : 'eggs/index.html') : 'play.html', 'no-cache', !!g);
+    const g = liveGame(req); sendAsset(req, res, g === 'br3' ? 'br3/play.html' : g === 'gp' ? 'gp/pilot.html' : g === 'eggs' ? (eggsRelay.ver(urlRoom(req)) === 2 ? 'eggs2/play.html' : 'eggs/index.html') : 'play.html', 'no-cache', !!g || NEW_FOR_ALL);
     return;
   }
   // яку гру зараз показувати за посиланням /play (сторінки перепитують і перезавантажуються, коли гра змінилась)
@@ -626,7 +627,7 @@ const server = http.createServer((req, res) => {
     if (req.url.startsWith('/api/')) {
       res.writeHead(401); res.end();
     } else {
-      sendAsset(req, res, 'login.html', 'no-cache');
+      sendAsset(req, res, 'login.html', 'no-cache', NEW_FOR_ALL);
     }
     return;
   }
@@ -1157,7 +1158,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (MP_ENABLED && /^\/br3\/show\/?(\?|$)/.test(req.url)) { sendAsset(req, res, 'br3/index.html', 'no-cache', true); return; }   // Батл Рояль 3: сторінка стріму (у панелі — в iframe, в OBS — окремо; сесія вже перевірена)
-  sendAsset(req, res, 'index.html', 'no-cache', newModesAllowed(T));   // тестовий профіль — нова версія панелі (next/), решта — та сама, що й була
+  sendAsset(req, res, 'index.html', 'no-cache', newModesAllowed(T));   // нова версія панелі (next/); за NEW_MODES=test решті — стара
 });
 
 /* ── Мультиплеєр перестрілки: реле /ws/play на ТОМУ Ж http-сервері ──
