@@ -1459,7 +1459,7 @@ function joinCmdMatch(text, cmd) {
   return t.startsWith(c) && !/^[\p{L}\p{N}\p{M}_]/u.test(t.slice(c.length));
 }
 // ── одне повідомлення чату (Kick або YouTube): панель, коди /play і Egg Guys, прогнози, відповідь переможця, реєстрація ──
-function handleChat(T, { username, content, color, badges, avatar, platform = 'kick', noJoin = false }) {
+function handleChat(T, { username, content, color, badges, avatar, platform = 'kick', owner = false }) {
   // Відправляємо повідомлення у кастомний чат на фронтенді
   // у режимі TWITCH чат Kick у панелі не показуємо, у режимі KICK — чат Twitch (YouTube — як і було, за своїм тумблером)
   const offPlat = platform !== 'youtube' && platform !== (T.platform || 'kick');
@@ -1496,18 +1496,18 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
 
   // слово збігається з точністю до знаку «!»: стрімер пише в панель «призи»,
   // а глядачі в чаті — «!призи» (і навпаки), і реєстрація мовчки не працювала
-  // слово не задане — бере участь будь-яке повідомлення (крім самого стрімера і чат-ботів)
+  // слово не задане — бере участь будь-яке повідомлення, і стрімера теж (рішення власника 26.12.2026); чат-боти — ніколи
   const unameL = username.toLowerCase();
-  const isOwner = unameL.replace(/_/g, '-') === String(T.channel || '').replace(/_/g, '-');   // нік stas_refund — канал kick.com/stas-refund
-  // оголошення «призы — пишите в чат» від бота чи самого стрімера — не реєстрація (стрімер може зайти, написавши рівно слово)
+  const isOwner = owner || unameL.replace(/_/g, '-') === String(T.channel || '').replace(/_/g, '-');   // нік stas_refund — канал kick.com/stas-refund
+  // оголошення «призы — пишите в чат» від бота чи самого стрімера — не реєстрація (коли слово задане, стрімер заходить, лише написавши рівно його)
   const onlyCmd = lower.trim().replace(/^!+/, '') === T.joinCmd.replace(/^!+/, '');
-  const cmdMatch = !CHAT_BOTS.has(unameL) && (!isOwner || (!!T.joinCmd && onlyCmd)) && (!T.joinCmd || joinCmdMatch(lower, T.joinCmd));
+  const cmdMatch = !CHAT_BOTS.has(unameL) && (!isOwner || !T.joinCmd || onlyCmd) && (!T.joinCmd || joinCmdMatch(lower, T.joinCmd));
   // реєстрація — лише з чату платформи, обраної в панелі (KICK / TWITCH); YouTube (мультистрім) — завжди, як і було
   const platOk = platform === 'youtube' || platform === (T.platform || 'kick');
   // «Только подписчики» не стосується YouTube: платної підписки Kick там бути не може, тож звідти беруть участь усі (поки YouTube увімкнено)
-  const subOk = platform === 'youtube' || !(T.subsOnly && subsAllowed(T)) || isSubscriber(badges);
+  const subOk = platform === 'youtube' || !(T.subsOnly && subsAllowed(T)) || isOwner || isSubscriber(badges);   // на себе стрімер не підписаний
   if (platform === 'youtube' && avatar && T.ytPlayers.has(username)) avatarDone('youtube:' + unameL, avatar);   // після перезапуску сервера картинки YouTube забуто — беремо з наступного повідомлення
-  if (T.accepting && cmdMatch && platOk && !noJoin && subOk) {
+  if (T.accepting && cmdMatch && platOk && subOk) {
     if (!T.players.includes(username)) {
     T.players.push(username);
     if (platform === 'youtube') T.ytPlayers.add(username);
@@ -1541,10 +1541,9 @@ function startYouTube(T) {
       if (m.owner) badges.push({ type: 'broadcaster', text: 'Владелец канала' });
       if (m.mod) badges.push({ type: 'moderator', text: 'Модератор' });
       if (m.member) badges.push({ type: 'subscriber', text: 'Спонсор YouTube' });
-      if (m.owner) return;   // сам стрімер у розіграші не бере участі (як на Kick)
       const nl = m.name.toLowerCase();
       if (!T.ytNames.has(nl)) { T.ytNames.add(nl); if (T.ytNames.size > 5000) T.ytNames.delete(T.ytNames.values().next().value); }
-      handleChat(T, { username: m.name, content: m.text, color: '#ff4e45', badges, avatar: m.avatar, platform: 'youtube' });
+      handleChat(T, { username: m.name, content: m.text, color: '#ff4e45', badges, avatar: m.avatar, platform: 'youtube', owner: m.owner });
     },
   });
   console.log(`[YT ${T.id}] Чат YouTube: ${T.youtube}`);
@@ -1565,9 +1564,8 @@ function startTwitch(T) {
       if (m.vip) badges.push({ type: 'vip', text: 'VIP' });
       if (m.sub) badges.push({ type: 'subscriber', text: 'Подписчик Twitch' });
       const nl = m.name.toLowerCase();
-      if (!m.owner && !T.twNames.has(nl)) { T.twNames.add(nl); if (T.twNames.size > 5000) T.twNames.delete(T.twNames.values().next().value); }
-      // сам стрімер у розіграші не бере участі (як на Kick), але його повідомлення видно в чаті панелі
-      handleChat(T, { username: m.name, content: m.text, color: m.color || '#a970ff', badges, platform: 'twitch', noJoin: m.owner });
+      if (!T.twNames.has(nl)) { T.twNames.add(nl); if (T.twNames.size > 5000) T.twNames.delete(T.twNames.values().next().value); }
+      handleChat(T, { username: m.name, content: m.text, color: m.color || '#a970ff', badges, platform: 'twitch', owner: m.owner });
     },
   });
 }

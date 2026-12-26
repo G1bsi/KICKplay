@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════
    tv/tools.js — пульт стрімера під час бою. Плаский рядок унизу: з'являється від руху миші, сам ховається (глядачі бачать цю сторінку), H ховає його зовсім.
-   const T = createTools({ root, on })     on = { cam(режим), next(±1), shell(), crate(), fast(), stop(), nicks(), vol(0…1), sheet(), follow(id), kick(id), full(), leave() | null }
-     T.set({ cam, nick, paused, phase, nicks, vol, used: { shell, crate } })     показати стан;   T.show(bool)   T.poke()   T.hidden (bool, H)   T.list(рядки | null)   T.isList
+   const T = createTools({ root, on })     on = { cam(режим), next(±1), shell(), crate(), fast(), play(), nicks(), vol(0…1), sheet(), follow(id), kick(id), full(), leave() | null }
+     T.set({ cam, nick, paused, phase, nicks, vol, used: { shell, crate }, mine })     показати стан;   T.show(bool)   T.poke()   T.hidden (bool, H)   T.list(рядки | null)   T.isList
    createSheet({ root, conf, on })         налаштування: один плаский аркуш на мапу й на бій; кожна зміна — on(ключ, значення)
    ══════════════════════════════════════════════════════════════ */
 import { el } from './mapscreen.js';
@@ -10,11 +10,10 @@ export const CAMS = [['auto', 'Режиссёр'], ['eyes', 'Глазами'], [
 const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">${d}</svg>`, SND = svg('<path d="M4 9.500h3.500L12 5v14l-4.500-4.500H4z" fill="currentColor"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>'), MUTE = svg('<path d="M4 9.500h3.500L12 5v14l-4.500-4.500H4z" fill="currentColor"/><path d="M16 9.500l5 5M21 9.500l-5 5"/>'), FULL = svg('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'), CLOSE = svg('<path d="M5 5l14 14M19 5L5 19"/>'), GEAR = svg('<path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><path d="M12 4h5v6h-5zM6 14h5v6H6z" fill="currentColor" stroke="none"/>');
 
 export function createTools({ root, on }) {
-  const box = el('div', 'tl', null, root), L = el('div', 'tl-l', null, box), R = el('div', 'tl-r', null, box), cams = {}; let vis = false, off = false, dead = 0, held = false, st = {}, stopT = 0, over = false;
+  const box = el('div', 'tl', null, root), L = el('div', 'tl-l', null, box), R = el('div', 'tl-r', null, box), cams = {}; let vis = false, off = false, dead = 0, held = false, st = {}, over = false;
   const b = (p, t, title, f, c = '') => { const e = el('button', c, t, p); if (title) e.title = title; e.onclick = () => { e.blur(); f(e); poke(); }; return e; };
   const seg = el('div', 'sg', null, L); for (const [k, t] of CAMS) cams[k] = b(seg, t, '', () => on.cam(k)); const w = el('div', 'nx', null, L); b(w, '‹', 'Предыдущий (Q)', () => on.next(-1)); const nick = b(w, '', 'Все бойцы', () => on.list(), 'nk'); b(w, '›', 'Следующий (E)', () => on.next(1));
-  const shell = b(R, 'Обстрел', 'Один раз за бой: выбери место на карте', () => on.shell()), crate = b(R, 'Ящик', 'Один раз за бой: выбери клетку на карте', () => on.crate()), fast = b(R, 'Сжать круг', 'Круг начнёт сжиматься сейчас', () => on.fast());
-  const stop = b(R, 'Остановить', '', e => { if (performance.now() - stopT < 3000) { stopT = 0; e.textContent = 'Остановить'; e.classList.remove('sure'); on.stop(); } else { stopT = performance.now(); e.textContent = 'Точно?'; e.classList.add('sure'); setTimeout(() => { e.textContent = 'Остановить'; e.classList.remove('sure'); }, 3000); } });
+  const shell = b(R, 'Обстрел', 'Один раз за бой: выбери место на карте', () => on.shell()), crate = b(R, 'Ящик', 'Один раз за бой: выбери клетку на карте', () => on.crate()), fast = b(R, 'Сжать круг', 'Круг начнёт сжиматься сейчас', () => on.fast()), play = b(R, 'Играть самому', '', () => on.play());
   const snd = b(R, '', 'Звук (M)', () => on.mute(), 'ic'), vol = el('input', '', null, R); vol.type = 'range'; vol.min = 0; vol.max = 100; vol.setAttribute('aria-label', 'Громкость'); vol.oninput = () => { on.vol(vol.value / 100); poke(); }; const gear = b(R, '', 'Настройки', () => on.sheet(), 'ic'); gear.innerHTML = GEAR; b(R, '', 'На весь экран', () => on.full(), 'ic').innerHTML = FULL; if (on.leave) b(R, '', 'Закрыть игру', () => on.leave(), 'ic').innerHTML = CLOSE;
   box.onpointerenter = () => { over = true; }; box.onpointerleave = () => { over = false; poke(); };
 
@@ -27,7 +26,7 @@ export function createTools({ root, on }) {
   const api = { el: box, get hidden() { return off; }, poke, get isList() { return !list.hidden; }, get on() { return box.classList.contains('on'); },
     toggle() { off = !off; if (off) list.hidden = true; else poke(); apply(); return off; }, show(v) { vis = v; if (!v) list.hidden = true; apply(); }, hold(v) { held = v; apply(); },
     list(rows) { if (rows) fill(rows); list.hidden = !rows; apply(); },
-    set(s) { st = { ...st, ...s }; for (const k in cams) cams[k].classList.toggle('on', st.cam === k); nick.textContent = st.nick || 'Все бойцы'; const f = st.phase === 'fight', u = st.used || {}; shell.hidden = !!u.small; crate.hidden = !!u.small; shell.disabled = !f || !!u.shell; crate.disabled = !f || !!u.crate; shell.classList.toggle('on', st.pick === 'shell'); crate.classList.toggle('on', st.pick === 'crate'); fast.disabled = !f; stop.hidden = !/drop|fight|paused/.test(st.phase); snd.innerHTML = st.vol > 0 ? SND : MUTE; if (document.activeElement !== vol) vol.value = Math.round((st.vol || 0) * 100); vol.style.setProperty('--v', vol.value + '%'); },
+    set(s) { st = { ...st, ...s }; for (const k in cams) cams[k].classList.toggle('on', st.cam === k); nick.textContent = st.nick || 'Все бойцы'; const f = st.phase === 'fight', u = st.used || {}; shell.hidden = !!u.small; crate.hidden = !!u.small; shell.disabled = !f || !!u.shell; crate.disabled = !f || !!u.crate; shell.classList.toggle('on', st.pick === 'shell'); crate.classList.toggle('on', st.pick === 'crate'); fast.disabled = !f; play.hidden = !st.mine; snd.innerHTML = st.vol > 0 ? SND : MUTE; if (document.activeElement !== vol) vol.value = Math.round((st.vol || 0) * 100); vol.style.setProperty('--v', vol.value + '%'); },
     dispose() { clearInterval(timer); box.remove(); list.remove(); } };
   return api;
 }
