@@ -79,9 +79,9 @@ var YT_DEFAULTS = Object.fromEntries((process.env.YOUTUBE_CHANNELS ?? 'zloyn=@ZL
 // Повзунок є лише в каналів зі списку SUBS_CHANNELS (за замовчуванням zloyn; інший список — змінною на Render, як WHEEL_CHANNELS).
 const SUBS_CHANNELS = (process.env.SUBS_CHANNELS ?? 'zloyn').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 const subsAllowed = T => SUBS_CHANNELS.includes(String(T.channel || '').toLowerCase());
-// Тестовий профіль: каналам зі списку TEST_CHANNELS (за замовчуванням g1bsi — канал власника; порожнє значення вимикає) відкриті ВСІ режими:
+// Тестовий профіль: каналам зі списку TEST_CHANNELS (за замовчуванням g1bsi — канал власника, і skillzor, з ним тестуємо; порожнє значення вимикає) відкриті ВСІ режими:
 // «Крейзи», «Колесо стрима» і нові — Egg Guys та Гран-при. Самі канал і пароль, як і в інших стрімерів, задаються в STREAMERS.
-const TEST_CHANNELS = (process.env.TEST_CHANNELS ?? 'g1bsi').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+const TEST_CHANNELS = (process.env.TEST_CHANNELS ?? 'g1bsi,skillzor').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 const isTestChannel = T => TEST_CHANNELS.includes(String(T.channel || '').toLowerCase());
 // Нові режими (Egg Guys, Гран-при) на сайті бачить лише тестовий профіль; NEW_MODES=all на Render відкриває їх усім стрімерам. На локалці видні завжди.
 const newModesAllowed = T => isTestChannel(T) || (process.env.NEW_MODES || '').trim().toLowerCase() === 'all';
