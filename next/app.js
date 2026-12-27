@@ -836,8 +836,12 @@ function kpLater(mode) {
     document.body.appendChild(s);
   }));
 }
-// режим відкрито: щось іде або видно вікно гри. «Угадайка» спокійна, для неї браузер у повний екран (F11) не переводимо
-const kpGameOn = () => gameMode !== 'guess' && (phase !== 'idle' || [...document.querySelectorAll('[id$="-overlay"]')].some(e => { const r = e.getBoundingClientRect(); return r.width > innerWidth * 0.6 && r.height > innerHeight * 0.6 && getComputedStyle(e).visibility !== 'hidden'; }));
+// повний екран (F11) — лише в «Гран-при», «Батл Рояле» й «Чипи Гайс» і лише коли гра вже почалась: не в меню, лобі, на карті чи в практиці. Решті режимів він не потрібен
+const kpGameOn = () => {
+  const w = id => { const f = document.querySelector('#' + id + '-overlay iframe'); return (f && f.contentWindow) || {}; };
+  const gp = w('gp').__gp, br = w('br3').__br3, eg = w('eggs').EGGS;
+  return !!((gp && /^(race|end)$/.test(gp.st)) || (br && br.on) || (eg && (eg.SH || eg.winner)));
+};
 async function startGame() {
   if (window.KPFull) KPFull.panel(kpGameOn);   // на весь екран, поки йде гра (full.js)
   if (gameMode === 'dnd' && typeof startDnd !== 'function') {

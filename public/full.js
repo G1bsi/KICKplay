@@ -1,7 +1,7 @@
 /* Повний екран на час гри й захист від випадкового Ctrl+W (Ctrl — присісти, W — уперед).
      KPFull.play(() => bool)   сторінка гравця: поки функція каже «йде гра», перший клік чи клавіша відкриває повний екран; гра скінчилась — виходимо
      KPFull.play(fn, { touch: true })  те саме й на телефоні (для ігор, які самі цього не роблять)
-     KPFull.panel(() => bool)  панель стрімера: кличе startGame(); щойно режим справді відкрився — повний екран, закрився — виходимо
+     KPFull.panel(() => bool)  панель стрімера: функція каже, чи почалась гра (не меню й не лобі); почалась — повний екран, скінчилась — виходимо
    Браузер дає відкрити повний екран лише у відповідь на клік або клавішу, самому по таймеру — ні. А Ctrl+W, Ctrl+T, Ctrl+N сторінка може перехопити
    лише в повному екрані (Keyboard Lock: Chrome, Edge, Opera, Brave). В інших браузерах і у вікні лишається запитання «Покинути сторінку?».
    iPhone взагалі не має повного екрана для сторінок, а сховати панель Safari сторінка не може ні сама, ні кнопкою. Зате панель ховається, коли людина гортає сторінку,
@@ -9,7 +9,7 @@
    Esc навмисно не чіпаємо: він завжди виводить із повного екрана. */
 window.KPFull = (() => {
   const D = document, R = D.documentElement, TOP = window === window.top, TOUCH = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-  let busy = null, armed = false, mine = false, idle = 0, timer = 0, phoned = false;
+  let busy = null, armed = false, mine = false, idle = 0, timer = 0, phoned = false, calm = 6;
   const on = () => !!(D.fullscreenElement || D.webkitFullscreenElement), playing = () => { try { return !!(busy && busy()); } catch (e) { return false; } };
   // решту сполучень сторінка й так може скасувати; Alt+Tab і клавішу Windows не перехоплюємо
   const KEYS = ['KeyW', 'KeyT', 'KeyN', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'KeyO', 'KeyP', 'KeyR', 'KeyU', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'F4'];
@@ -27,7 +27,7 @@ window.KPFull = (() => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || !KEYS.includes(e.code)) return; const t = e.target, typing = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
     if (/^(KeyW|F4)$/.test(e.code) || (!typing && (playing() || !TOP))) e.preventDefault();
   }, true);
-  const watch = () => { if (timer) return; timer = setInterval(() => { if (playing()) { idle = 0; return; } if (mine && ++idle > 6) leave(); }, 500); };
+  const watch = () => { if (timer) return; timer = setInterval(() => { if (playing()) { idle = 0; return; } if (mine && ++idle > calm) leave(); }, 500); };
   function play(fn, o) {
     busy = fn; watch(); if (TOUCH) { if (R.requestFullscreen) { if (o && o.touch) addEventListener('pointerup', () => { if (playing() && !on()) enter(); }); } else phone(); return; }             // решта ігор на Android відкриває повний екран сама
     const go = () => setTimeout(() => { if (playing() && !on()) enter(); }, 30);   // спершу гра забирає мишку, потім екран
@@ -58,11 +58,15 @@ window.KPFull = (() => {
       if (scrollY > 40 && performance.now() - t0 > 900) { tries++; t0 = performance.now(); scrollTo(0, 0); }                      // догорнули, а панель на місці — ще раз із початку
     }, 150);
   }
+  // Кнопка старту гри — в iframe, але дозвіл від кліку там бачить і панель (userActivation), він живе 5 с. Гра почалась пізніше — вистачить першого кліку чи клавіші в ній.
+  // Вийшов сам через Esc — більше не нав'язуємось до початку наступної гри
+  let was = false, eye = 0;
   function panel(fn) {
-    busy = fn; watch(); if (TOUCH || on()) return; armed = true; let n = 0;
-    const w = setInterval(() => { if (on() || ++n > 32) return clearInterval(w); if (playing()) { clearInterval(w); enter(); } }, 120);   // дозвіл від кліку живе 5 с
+    busy = fn; calm = 2; watch(); if (TOUCH || eye) return;
+    eye = setInterval(() => {
+      const p = playing(), u = navigator.userActivation; if (p !== was) { was = p; armed = p && !on(); }
+      if (!armed || on() || (u && !u.isActive)) return; if (!u) armed = false; enter();
+    }, 150);
   }
-  // гра відкрилась не одразу (довге завантаження, спершу питає «хто грає») — вистачить першого кліку в ній; вийшов сам через Esc — більше не нав'язуємось до наступного СТАРТ
-  addEventListener('click', () => { if (armed) setTimeout(() => { if (armed && playing() && !on()) enter(); }, 250); });
   return { play, panel, enter, leave };
 })();

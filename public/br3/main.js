@@ -163,6 +163,7 @@ let beat = 0, listN = -1; let stuck = 0; setInterval(() => { stuck = view === 's
 
 // ═══ ПАНЕЛЬ ═══
 addEventListener('message', e => { if (!IN || e.source !== parent || e.origin !== location.origin || !e.data || typeof e.data.br3 !== 'string') return; const m = e.data; switch (m.br3) { case 'init': { if (m.set && typeof m.set === 'object') for (const k in conf) if (k in m.set && typeof m.set[k] === typeof conf[k]) conf[k] = m.set[k]; only = m.only || null; main = m.main || main; if (m.run === true) M.runner(); inited = true; if (link.up) openRoom(); if (T) T.volume(volume()); if (hud) hud.cam(conf.webcam); tool(); break; } case 'only': only = m.only || null; send({ t: 'only', only }); break; case 'again': fresh(); break; case 'esc': dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' })); break; case 'bye': if (/map|final/.test(phase)) send({ t: 'close' }); link.close(); own.end(); adm.end(); break; default: } });
+window.__br3 = { get on() { return view === 'end' || /^(lock|drop|fight|paused|over)$/.test(phase); }, get phase() { return phase; } };   // чи йде бій: панель тоді відкриває повний екран
 post({ br3: 'ready' }); if (IN) setTimeout(() => { if (!inited) { inited = true; openRoom(); } }, 2500);
 /* шрифт іде з чужого сервера: сторінка його не чекає, а коли прийде — перемальовуємо те, що написано на полотнах */
 { const f = $('gf'), go = () => document.fonts.load('800 40px "Sofia Sans Condensed"', 'АЯ19').then(() => dispatchEvent(new Event('resize')), () => {}); if (f) { if (f.sheet) go(); else f.addEventListener('load', go); } }
