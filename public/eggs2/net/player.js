@@ -1,7 +1,7 @@
 // Egg Guys 2 — сторона глядача: своє яйце рухається одразу (передбачення), стан від стрімера його лише поправляє; решта яєць — за знімками, продовжені до «зараз».
 import { createGame } from '../core/rules.js'; import { groundAt, advance, progress } from '../core/world.js'; import { ALL } from '../core/levels/index.js';
 import { REC, OWN, EVERY, getRec, getOwn, getWorld, tilts, putKeys, ackOf, unRound, unTick } from './wire.js';
-const HN = 160, LIM = 15, SOLID = 9, SOFT = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'st', 'stT', 'coy', 'buf', 'dcd', 'pcd', 'hurt', 'cut', 'jmp', 'roll', 'pb', 'chk', 'gvx', 'gvz'];
+const HN = 160, LIM = 15, SOLID = 9, SOFT = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'st', 'stT', 'coy', 'buf', 'dcd', 'pcd', 'hurt', 'cut', 'jmp', 'roll', 'pb', 'trap', 'chk', 'gvx', 'gvz'];
 export function createPlayer({ send, now = () => performance.now() }) {
   let G = null, me = null, T = [], r = -1, R = [], hist = [], keys = [], out = [], base = null, lead = 7, frac = 0, off = [0, 0, 0], fresh = false, nn = 0, got = 0, dl = []; const need = [], NW = 100; const st = { fix: 0, err: 0, snaps: 0, mrg: 0, jump: 0 };
   const copy = e => { const c = { ...e }; delete c.inp; return c; }, snap = () => { hist[(G.tick + 1000) % HN] = { k: G.tick, e: copy(me) }; };
@@ -11,7 +11,7 @@ export function createPlayer({ send, now = () => performance.now() }) {
   // після такту: запамʼятати, куди зсунуло; show — додати залишок поправки, який ще тане (зіткнення рахуються без нього)
   function settle() { for (const q of R) if (q) { const e = q.e; q.t = G.tick; q.p[0] = e.x; q.p[1] = e.z; q.u[0] = e.vx; q.u[1] = e.vz; } }
   function show() { for (const q of R) if (q) { const e = q.e; e.st = q.st; e.x += q.o[0]; e.y += q.o[1]; e.z += q.o[2]; } }
-  function floor() { for (const q of R) if (q && q.st < 2 && me && Math.abs(q.e.x - me.x) + Math.abs(q.e.z - me.z) < 16) { const g = groundAt(G.W, q.e.x, q.e.y + 1, q.e.z, 1.05); if (g && g.y > q.e.y && g.ny > .7) q.e.y = g.y; } }
+  function floor() { for (const q of R) if (q && q.st < 2 && me && Math.abs(q.e.x - me.x) + Math.abs(q.e.z - me.z) < 16) { const g = groundAt(G.W, q.e.x, q.e.y + 1, q.e.z, 1.05); if (g && g.y > q.e.y && g.ny > .7 && !G.W.pieces[g.piece].trap) q.e.y = g.y; } }
   function put(k) { const q = keys[(k + 1000) % HN]; const I = me.inp; if (q && q.k === k) { I.mx = q.x / 127; I.mz = q.z / 127; I.b = q.b; } else I.b &= 1; I.yaw = 0; }
   const N = {
     st, get G() { return G; }, get r() { return r; }, get me() { return me; }, get off() { return off; }, get R() { return R; }, get lead() { return lead; }, i: -1,

@@ -18,6 +18,8 @@ import { createPlayRelay } from '../ws-play.js';
 import { createEggsRelay } from '../ws-eggs.js';
 import { createGpRelay } from '../ws-gp.js';
 import { createBr3Relay } from '../ws-br3.js';
+import { createGuess } from '../guess.js';
+import { strokes } from '../guess-ai.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const NEXT = path.join(ROOT, '..', 'next'), OLD = !!process.env.OLD;   // next/ — нова версія старих файлів (на сайті — лише тестовий профіль, див. bot.js); OLD=1 — сайт очима решти стрімерів
@@ -77,6 +79,25 @@ let lastWinnersN = 1;   // скільки переможців було на м�
 const mockChecks = {};  // таймери підтвердження переможців — як raffleChecks у bot.js
 
 /* кольори — як шле реальний Kick (sender.identity.color): у кожного свій */
+// «Угадайка» на локалці: справжнє ядро (guess.js), вигадані глядачі сиплють варіантами, підказки — заготовка замість ШІ
+const MOCK_SSE = new Set(); let MOCK_ANS = '';
+const line = (d, color, width, fill = 'none') => ({ d, color, width, fill });
+// зразок малюнка (кіт), щоб дивитись «Рисунок» без ключа ШІ
+const MOCK_PIC = strokes([
+  line('M6 74 C30 70 90 70 114 74 L114 84 L6 84 Z', 'lightgreen', 0.6, 'lightgreen'), line('M6 74 C30 70 90 70 114 74', 'green', 1.6),
+  line('M84 68 C104 68 108 50 98 42 C95 39 91 42 94 46 C99 53 94 60 82 58', 'black', 1.6, 'orange'), line('M42 76 C38 52 48 42 62 42 C78 42 88 54 86 76 Z', 'black', 1.8, 'orange'),
+  line('M54 76 C52 62 56 54 63 54 C70 54 74 62 72 76 Z', 'beige', 0.6, 'beige'), line('M50 76 C48 72 58 72 58 76 Z', 'black', 1.4, 'white'), line('M68 76 C68 72 78 72 77 76 Z', 'black', 1.4, 'white'),
+  line('M84 54 L77 56 M86 61 L78 62 M86 68 L79 68', 'brown', 1.8), line('M40 30 C40 14 82 14 82 30 C82 46 72 50 61 50 C50 50 40 46 40 30 Z', 'black', 1.8, 'orange'),
+  line('M61 19 L61 25 M55 20 L56 25 M67 20 L66 25', 'brown', 1.8), line('M52 40 C52 35 70 35 70 40 C70 47 52 47 52 40 Z', 'beige', 0.6, 'beige'), line('M59 38 L63 38 L61 40.5 Z', 'black', 0.8, 'pink'),
+  line('M61 41 C61 44 56 45 55 42 M61 41 C61 44 66 45 67 42', 'black', 1.2), line('M52 28 C49 28 49 35 52 35 C55 35 55 28 52 28 Z', 'black', 1, 'black'), line('M70 28 C67 28 67 35 70 35 C73 35 73 28 70 28 Z', 'black', 1, 'black'),
+  line('M48 39 L34 36 M48 42 L34 43 M74 39 L88 36 M74 42 L88 43', 'black', 0.9), line('M42 24 L41 8 L54 17 Z', 'black', 1.8, 'orange'), line('M80 24 L81 8 L68 17 Z', 'black', 1.8, 'orange'), line('M44 19 L44 13 L49 16.5 Z M78 19 L78 13 L73 16.5 Z', 'pink', 0.6, 'pink'),
+]);
+const GUESS = createGuess({ draw: () => new Promise(ok => setTimeout(ok, 3000, MOCK_PIC)), emit: o => MOCK_SSE.forEach(r => r.write('data: ' + JSON.stringify(o) + '\n\n')), hints: () => new Promise(ok => setTimeout(ok, 1500, ['Первая подсказка, совсем туманная (пример)', 'Вторая, уже ближе (пример)', 'Третья, почти понятно (пример)', 'Четвёртая (пример)', 'Пятая, самая простая (пример)'])) });
+setInterval(() => {
+  const g = GUESS.view(); if (!g || g.phase !== 'play') return; const R = Math.random, nick = 'viewer_' + (R() * 400 | 0);
+  const text = R() < 0.006 ? MOCK_ANS : g.kind === 'num' ? String(g.a + Math.floor(R() * (g.b - g.a + 1))) : g.mask.map(c => c || 'абвгдежзиклмнопрстуя'[R() * 20 | 0]).join('');
+  GUESS.chat({ nick, plat: ['kick', 'kick', 'youtube'][R() * 3 | 0], text, at: Date.now() });
+}, 160);
 const MOCK_CHAT = [
   ['katya_777',    '!призы меня меня меня', '#e9709b'],
   ['ЗлойПельмень', 'го уже крути',          '#f86754'],
@@ -102,8 +123,15 @@ const server = http.createServer((req, res) => {
   if (url === '/api/dev/players') { setMockN(new URL(req.url, 'http://x').searchParams.get('n')); res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ count: MOCK_PLAYERS.length })); }
 
   // Живий чат (SSE) — щоб бачити, як виглядає панель чату під навантаженням
+  if (url === '/api/guess/state') return res.end(JSON.stringify({ g: GUESS.view(true), ai: true, draw: process.env.GUESS_DRAW === '1' }));
+  if (/^\/api\/guess\/(start|hint|stop|close)$/.test(url) && req.method === 'POST') {
+    let body = ''; req.on('data', d => body += d);
+    req.on('end', () => { const j = JSON.parse(body || '{}'), w = url.slice(11), r = w === 'start' ? GUESS.start(j) : w === 'hint' ? { ok: GUESS.hint(j.what) } : (GUESS[w](), { ok: true }); if (r.ok && w === 'start') MOCK_ANS = String(j.answer); res.statusCode = r.err ? 400 : 200; res.end(JSON.stringify(r)); });
+    return;
+  }
   if (url === '/api/chat/stream') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
+    MOCK_SSE.add(res); req.on('close', () => MOCK_SSE.delete(res));
     const timer = setInterval(() => {
       const [username, content, color] = MOCK_CHAT[Math.floor(Math.random() * MOCK_CHAT.length)];
       res.write('data: ' + JSON.stringify({ username, content, color, badges: [] }) + '\n\n');

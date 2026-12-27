@@ -67,7 +67,7 @@ export function createTwitchChat({ channel, onMessage, log = console.log, url = 
         const badges = String(m.tags.badges || '').split(',').filter(Boolean).map(b => b.split('/')[0]);
         st.msgs++; st.lastMsgAt = Date.now(); { const s = Math.floor(st.lastMsgAt / 1000); if (s !== sec) { sec = s; secN = 0; } if (++secN > st.peak) st.peak = secN; }
         try {
-          onMessage({ name, login, text: m.text.replace(/^\u0001ACTION (.*)\u0001$/, '$1').trim(), color: m.tags.color || '',
+          onMessage({ name, login, text: m.text.replace(/^\u0001ACTION (.*)\u0001$/, '$1').trim(), at: +m.tags['tmi-sent-ts'] || 0, color: m.tags.color || '',
             owner: badges.includes('broadcaster'), mod: badges.includes('moderator'), vip: badges.includes('vip'),
             sub: badges.includes('subscriber') || badges.includes('founder') });
         } catch (e) { log('[TW] помилка обробки:', e.message); }

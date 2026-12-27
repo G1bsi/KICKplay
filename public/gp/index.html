@@ -51,6 +51,7 @@
     <button type="button" class="lb-back" id="b-setup">Назад</button>
     <div class="lb-f"><small>Пилоты</small><div class="lb-num"><button type="button" data-k="n" data-d="-1" aria-label="Меньше пилотов">−</button><b class="v-n"></b><button type="button" data-k="n" data-d="1" aria-label="Больше пилотов">+</button></div></div>
     <div class="lb-f"><small>Круги</small><div class="lb-num"><button type="button" data-k="laps" data-d="-1" aria-label="Меньше кругов">−</button><b class="v-laps"></b><button type="button" data-k="laps" data-d="1" aria-label="Больше кругов">+</button></div></div>
+    <button type="button" class="lb-sw" id="b-me" role="switch" aria-checked="false"><i></i><span>Играть самому</span></button>
     <button type="button" class="lb-bots" id="b-bots">Показать заезд ботов</button>
     <button type="button" class="go" id="b-next"></button>
     <button type="button" class="go" id="b-pick">Ехать тем, кто есть</button>
@@ -74,17 +75,21 @@
 <aside class="gl" aria-label="Пилоты">
   <header><b>Практика</b><span id="g-n"></span></header>
   <div id="g-rows"></div>
+  <button type="button" class="gl-miss" id="b-drive"></button>
   <button type="button" class="gl-miss" id="b-miss" hidden></button>
   <button type="button" class="go" id="b-start"><b>Старт гонки</b><small id="b-dns" hidden></small></button>
 </aside>
 <!-- практика: обраного ще немає — показуємо, як зайти -->
-<div class="jn" id="join" hidden><div id="qr2"></div><p><b id="url2"></b><span>Выбрали тебя? Открой ссылку и напиши в чат код с экрана</span></p></div>
+<div class="jn" id="join" hidden><div id="qr2"></div><p><b id="url2"></b><span>Выбрали тебя? Открой ссылку и напиши в чат код с экрана</span><button type="button" id="b-copy2">Скопировать ссылку</button></p></div>
+
+<!-- стрімер сам за кермом: сторінка пілота поверх ефіру; у практиці — ліворуч від списку пілотів -->
+<div id="cab" hidden></div>
 
 <!-- камера стрімера: за ким дивитись і звідки. Видно, коли рухається мишка; у таблиці ліворуч можна клацнути пілота -->
 <nav class="cb" id="cb" aria-label="Камера">
   <button type="button" id="c-auto">Режиссёр</button><i></i>
   <button type="button" id="c-prev" aria-label="Предыдущий пилот">‹</button><b id="c-nick"></b><button type="button" id="c-next" aria-label="Следующий пилот">›</button><i></i>
-  <button type="button" data-c="tv">Трасса</button><button type="button" data-c="onboard">Борт</button><button type="button" data-c="chase">Погоня</button><button type="button" data-c="heli">Вертолёт</button>
+  <button type="button" data-c="tv">Трасса</button><button type="button" data-c="onboard">Борт</button><button type="button" data-c="chase">Погоня</button><button type="button" data-c="heli">Вертолёт</button><i id="c-sep" hidden></i><button type="button" id="c-me" hidden>За руль</button>
 </nav>
 
 <!-- кнопки: у гонці видно, лише коли рухається мишка -->

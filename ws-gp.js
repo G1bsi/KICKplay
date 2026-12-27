@@ -24,8 +24,9 @@
      двійкове [1][u32 такт][u8 n] n×CAR  — 15/с: 7 найближчих щоразу, решта — кожен третій; власна машина лише під автопілотом. age = такт − car.tick
      двійкове [4][u32 такт] SZ×f64  — власний стан двічі на секунду, щоб звірити прогноз
    Ведучий → сервер: {t:'hello',role:'host'} open{cfg:{seats,laps,bots},only} cfg{…} seats{pilots:[{nick,plat}]} swap{i,pilot|null}
+     me{nick,plat} (стрімер сідає за кермо сам: місце в заїзді й token для сторінки пілота; розіграш він не виграє)
      start{test?} (test — заїзд самих ботів, коли людей не обрано) again close
-   Сервер → ведучий: hosted{room,open,phase,cfg,only,list,cast,st}, add{id,nick,plat}, left{id}, cast{cast}, st{i,st,p}, lobby{…}, ev, result, mini, err{m}, closed
+   Сервер → ведучий: hosted{room,open,phase,cfg,only,list,cast,st}, add{id,nick,plat}, left{id}, cast{cast}, st{i,st,p}, lobby{…}, ev, result, mini, err{m}, closed, ticket{k}
      session{…,f0,ev,dns?}  — dns: [{nick,plat}] — кого обрали, але до старту вони не прийшли (заїзд без ботів); f0: з якого кадру підуть двійкові; ev: усі події дотепер (сторінку ведучого перезавантажили посеред гонки)
      end{f}  — кадрів більше не буде (останній — f−1)
      двійкове [3][u32 кадр][u8 n] n×FR  — 30/с
@@ -82,7 +83,7 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
   const rooms = new Map(), rid = id => String(id || 'main').toLowerCase().slice(0, 64);
   const room = id => {
     id = rid(id); let r = rooms.get(id);
-    if (!r) rooms.set(id, r = { id, open: false, only: null, key: '', host: null, hostGoneAt: 0, socks: new Set(), players: new Map(), tokens: new Map(), codes: new Map(), nextId: 1,
+    if (!r) rooms.set(id, r = { id, open: false, only: null, me: '', key: '', host: null, hostGoneAt: 0, socks: new Set(), players: new Map(), tokens: new Map(), codes: new Map(), nextId: 1,
       phase: 'lobby', cfg: { seats: 20, laps: 3, bots: true }, seats: [], dns: [], ses: null, sesId: 0, res: null, lobT: null, lobAt: 0, lobSoft: false, timer: null, out: 0, cpu: 0, bad: 0 });
     return r;
   };
@@ -127,7 +128,7 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
   function admit(r, ws) {   // хто вже привʼязувався — заходить за token-ом, решті — код
     if (ws._p) return; if (r.key && ws._k !== r.key) { send(ws, { t: 'old' }); return; }   // сторінку відкрито за посиланням іншої гонки
     const w = ws._token && r.tokens.get(ws._token);
-    if (w && allowed(r, w.plat) && !(isBanned && isBanned(r.id, w.nick))) bind(r, ws, w.nick, w.plat, ws._token); else giveCode(r, ws);
+    if (w && (w.me || allowed(r, w.plat)) && !(isBanned && isBanned(r.id, w.nick))) bind(r, ws, w.nick, w.plat, ws._token); else giveCode(r, ws);
   }
   function gone(r, p) {   // людина відʼєдналась; хто має місце — лишається в списку й може повернутись
     p.ws = null; p.load = 0; p.goneAt = Date.now(); leave(r, p); send(r.host, { t: 'left', id: p.id }); if (p.seat) stat(r, p.seat); else r.players.delete(p.key); lobby(r, true);
@@ -175,13 +176,13 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
   // новий заїзд: інший ключ, усі люди, коди й token-и зникають. Ведучий сам повернувся зі своїм ключем (сервер перезапускався) — лишаємо його
   function setKey(r, k) {
     if (k === r.key) return false;
-    stop(r); r.key = k; r.seats = []; r.dns = []; r.res = null; r.phase = 'lobby'; r.tokens.clear(); r.codes.clear(); r.players.clear();
+    stop(r); r.key = k; r.me = ''; r.seats = []; r.dns = []; r.res = null; r.phase = 'lobby'; r.tokens.clear(); r.codes.clear(); r.players.clear();
     for (const ws of [...r.socks]) { ws._code = null; ws._p = null; if (r.open) admit(r, ws); }
     return true;
   }
   function openRoom(r, on) {
     if (r.open === on) return;
-    stop(r); r.open = on; r.phase = 'lobby'; r.seats = []; r.res = null; r.lobAt = 0; if (on) { r.bad = 0; world(); }
+    stop(r); r.open = on; r.me = ''; r.phase = 'lobby'; r.seats = []; r.res = null; r.lobAt = 0; if (on) { r.bad = 0; world(); }
     for (const p of r.players.values()) p.seat = null;
     for (const ws of [...r.socks]) { if (on) { if (!ws._p) admit(r, ws); } else { dropCode(r, ws); ws._p = null; send(ws, { t: 'closed' }); } }
     if (!on) { r.players.clear(); r.codes.clear(); clearTimeout(r.lobT); r.lobT = null; }
@@ -230,6 +231,17 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
         if (!list.length) return err(r, 'Не выбран ни один пилот.');
         stop(r); r.res = null; for (const q of r.seats) if (seen.has(q.key) && q.p) { q.p.seat = null; q.p = null; } else unseat(r, q);
         takeSeats(r, list); r.dns = []; r.phase = 'grid'; begin(r, false); lobby(r); return;
+      }
+      case 'me': {   // стрімер їде сам. Місця ще немає — додаємо, практика починається заново (найкращі кола лишаються)
+        const o = person(m); if (!o) return; const has = r.seats.some(q => q.key === o.key);
+        if (!has) {
+          if (r.phase !== 'grid') return err(r, 'Сесть за руль можно до старта гонки.');
+          if (r.seats.length >= 20) return err(r, 'Все 20 мест заняты — сначала уберите одного пилота.');
+          const free = (n, f) => { let i = 0; while (r.seats.some(q => f(q) === i)) i++; return i < n ? i : 0; }, use = TEAMS.map((_, i) => r.seats.filter(q => q.team === i).length); let num; do num = crypto.randomInt(2, 99); while (r.seats.some(q => q.num === num));
+          r.seats.push(newSeat(r, free(20, q => q.slot), num, use.indexOf(Math.min(...use)), o)); begin(r, false); lobby(r);
+        }
+        r.me = o.key; for (const [t, w] of r.tokens) if (key(w.nick) === o.key) r.tokens.delete(t);
+        const k = crypto.randomBytes(16).toString('hex'); r.tokens.set(k, { nick: o.nick, plat: o.plat, me: true }); send(r.host, { t: 'ticket', k }); return;
       }
       case 'swap': {
         const s = r.ses, q = (s ? s.list : r.seats)[m.i]; if (!q || !(r.phase === 'grid' || (r.phase === 'race' && !m.pilot))) return;
@@ -289,7 +301,7 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
   const toHostSession = (r, s) => { send(r.host, { t: 'cast', cast: castOf(s.list) }); send(r.host, sesMsg(r, s, { f0: 0, ev: [] })); };
   function newCar(s, q, i) {
     const { D } = W, c = { i, q, car: D.spawn(s.race ? i : q.slot, { go: s.tGo, laps: s.race ? s.laps : 0 }), live: s.race || q.bot, own: false, lost: false, drv: null, o: { i, S: 0, d: 0, v: 0, fin: 0, bot: true }, oth: [], xs: [0, 0, 0], cut: 0, side: 1,
-      qb: new Uint8Array(RING * IN), qt: new Int32Array(RING).fill(-1), hi: 0, at: 0, sync: 0, syncs: 0, dirty: false, now: false, chk: false, us: 0, dd: false, gone: false, outAt: 0, by: -1, byT: -1e9, autoN: 0, drove: 0, l0: 0, best: 0, place: 0, mk: 1, fl: 0,
+      qb: new Uint8Array(RING * IN), qt: new Int32Array(RING).fill(-1), hi: 0, at: 0, sync: 0, syncs: 0, dirty: false, now: false, chk: false, us: 0, dd: false, gone: false, outAt: 0, by: -1, byT: -1e9, autoN: 0, drove: 0, l0: 0, best: s.race ? 0 : q.best || 0, place: 0, mk: 1, fl: 0,
       fr: Buffer.alloc(FRN * FR), fS: new Float64Array(FRN), fV: new Float32Array(FRN), fD: new Float32Array(FRN), fF: new Uint8Array(FRN), fB: new Float32Array(FRN), fH: new Float32Array(FRN), ofA: -9, ofOn: false, spA: -9, htA: -9 };
     park(s, c); return c;
   }
@@ -392,7 +404,7 @@ export function createGpRelay({ server, hostRoom, playerRoom, isBanned, speed = 
     if (s.win < 0 && fair(r, c)) { s.win = x.i; ev(s, x.t, 'winner', { a: x.i }); }
   }
   const alive = c => !c.q.bot && c.drove >= HZ;   // переможець розіграшу — людина, яка справді їхала (хоч секунду сама), а не порожнє місце під автопілотом
-  const fair = (r, c) => alive(c) && !(isBanned && isBanned(r.id, c.q.nick));   // забанили вже під час заїзду — доїде, але не переможе
+  const fair = (r, c) => alive(c) && c.q.key !== r.me && !(isBanned && isBanned(r.id, c.q.nick));   // забанили вже під час заїзду — доїде, але не переможе
   function passed(s, i, j, t) {   // i обійшов j
     const c = s.cars[i], n = s.n, x = i < j ? i * n + j : j * n + i, pos = s.fp[x] || c.pos, S = s.fs[x] || 0, e = { a: i, b: j, pos, ...where(S, W.L), side: c.side };
     ev(s, t, 'overtake', e); if (pos === 1 && s.lead !== i) { ev(s, t, 'lead', { ...e, b: s.lead, side: undefined }); s.lead = i; }

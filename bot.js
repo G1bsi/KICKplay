@@ -15,6 +15,8 @@ import { createTwitchChat, normTwitchChannel } from './twitch-chat.js';
 import { createKickApi } from './kick-api.js';
 import { createSevenTv } from './seventv.js';
 import { createTwitchAvatars } from './twitch-avatars.js';
+import { createGuess } from './guess.js';
+import { createAI } from './guess-ai.js';
 const MP_ENABLED = process.env.MP !== '0';   // мультиплеєр фіналу Батл Рояля (фіналісти грають самі); MP=0 — вимкнути
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -900,6 +902,21 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // ── «Угадайка» (guess.js): стан, старт, підказка, показ відповіді, закриття ──
+  if (req.url === '/api/guess/state') {
+    sendJson(req, res, JSON.stringify({ g: guessOf(T).view(true), ai: !!guessAI, draw: guessDraw })); return;
+  }
+  if (/^\/api\/guess\/(start|hint|stop|close)$/.test(req.url) && req.method === 'POST') {
+    let body = ''; const what = req.url.slice(11), G = guessOf(T);
+    req.on('data', d => { body += d; if (body.length > 4096) req.destroy(); });
+    req.on('end', () => {
+      let j; try { j = JSON.parse(body || '{}') || {}; } catch { res.writeHead(400); res.end(); return; }
+      const r = what === 'start' ? G.start(j) : what === 'hint' ? { ok: G.hint(j.what) } : (G[what](), { ok: true });
+      res.writeHead(r.err ? 400 : 200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(r));
+    });
+    return;
+  }
+
   if (req.url === '/api/raffle/reset' && req.method === 'POST') {
     T.players = [];
     T.ytPlayers.clear();
@@ -1485,7 +1502,7 @@ function joinCmdMatch(text, cmd) {
   return t.startsWith(c) && !/^[\p{L}\p{N}\p{M}_]/u.test(t.slice(c.length));
 }
 // ── одне повідомлення чату (Kick або YouTube): панель, коди /play і Egg Guys, прогнози, відповідь переможця, реєстрація ──
-function handleChat(T, { username, content, color, badges, avatar, platform = 'kick', owner = false }) {
+function handleChat(T, { username, content, color, badges, avatar, platform = 'kick', owner = false, at = 0 }) {
   // Відправляємо повідомлення у кастомний чат на фронтенді
   // у режимі TWITCH чат Kick у панелі не показуємо, у режимі KICK — чат Twitch (YouTube — як і було, за своїм тумблером)
   const offPlat = platform !== 'youtube' && platform !== (T.platform || 'kick');
@@ -1532,6 +1549,10 @@ function handleChat(T, { username, content, color, badges, avatar, platform = 'k
   const platOk = platform === 'youtube' || platform === (T.platform || 'kick');
   // «Только подписчики» не стосується YouTube: платної підписки Kick там бути не може, тож звідти беруть участь усі (поки YouTube увімкнено)
   const subOk = platform === 'youtube' || !(T.subsOnly && subsAllowed(T)) || isOwner || isSubscriber(badges);   // на себе стрімер не підписаний
+  // «Угадайка»: вгадують усі в чаті, без набору. Стрімер знає відповідь, тож не грає; заблоковані й чат-боти теж ні
+  if (T.guess && T.guess.isOpen() && platOk && subOk && !isOwner && !CHAT_BOTS.has(unameL) && !isBanned(T, username)) {
+    try { T.guess.chat({ nick: username, plat: platform, text: content, at, avatar }); } catch (e) { console.error('[УГАДАЙКА]', e.message); }
+  }
   if (platform === 'youtube' && avatar && T.ytPlayers.has(username)) avatarDone('youtube:' + unameL, avatar);   // після перезапуску сервера картинки YouTube забуто — беремо з наступного повідомлення
   if (T.accepting && cmdMatch && platOk && subOk) {
     if (!hasPlayer(T, username)) {
@@ -1560,7 +1581,7 @@ function startYouTube(T) {
     handle: T.youtube, keys: YT_KEYS,
     // як часто опитувати: 2 — йде реєстрація або чекаємо відповідь переможця; 1 — відкрита панель; 0 — панель закрита
     // читаємо YouTube лише під час набору, поки відкрито гру для глядачів (вхід кодом із чату) або коли чекаємо відповідь переможця — інакше квота не витрачається
-    busy: () => T.ytOn === false ? 0 : (T.accepting || eggsRelay.isOpen(T.id) || gpRelay.isOpen(T.id) || br3Relay.isOpen(T.id) || Object.values(T.checks).some(c => c && c.active)) ? 2 : 0,   // вимкнено тумблером — спить
+    busy: () => T.ytOn === false ? 0 : (T.accepting || (T.guess && T.guess.isOpen()) || eggsRelay.isOpen(T.id) || gpRelay.isOpen(T.id) || br3Relay.isOpen(T.id) || Object.values(T.checks).some(c => c && c.active)) ? 2 : 0,   // вимкнено тумблером — спить
     onMessage: m => {
       if (T.ytOn === false) return;   // вимкнено тумблером у «Связь»
       const badges = [YT_BADGE];
@@ -1569,10 +1590,23 @@ function startYouTube(T) {
       if (m.member) badges.push({ type: 'subscriber', text: 'Спонсор YouTube' });
       const nl = m.name.toLowerCase();
       if (!T.ytNames.has(nl)) { T.ytNames.add(nl); if (T.ytNames.size > 5000) T.ytNames.delete(T.ytNames.values().next().value); }
-      handleChat(T, { username: m.name, content: m.text, color: '#ff4e45', badges, avatar: m.avatar, platform: 'youtube', owner: m.owner });
+      handleChat(T, { username: m.name, content: m.text, color: '#ff4e45', badges, avatar: m.avatar, platform: 'youtube', owner: m.owner, at: m.at });
     },
   });
   console.log(`[YT ${T.id}] Чат YouTube: ${T.youtube}`);
+}
+
+// «Угадайка»: одна гра на стрімера; підказки до слова пише ШІ, якщо на Render є GROQ_API_KEY, OPENROUTER_API_KEY чи ANTHROPIC_API_KEY (подробиці — guess-ai.js; модель Claude можна змінити: GUESS_MODEL).
+// «Рисунок» поки сховано на прохання власника: повертає його GUESS_DRAW=1, малює лише Claude
+const guessAI = createAI({ apiKey: (process.env.ANTHROPIC_API_KEY || '').trim(), free: { groq: (process.env.GROQ_API_KEY || '').trim(), openrouter: (process.env.OPENROUTER_API_KEY || '').trim() }, ...((process.env.GUESS_MODEL || '').trim() ? { model: process.env.GUESS_MODEL.trim() } : {}) });
+const guessDraw = process.env.GUESS_DRAW === '1' && !!(guessAI && guessAI.draw);
+function guessOf(T) {
+  return T.guess || (T.guess = createGuess({
+    emit: o => { const s = `data: ${JSON.stringify(o)}\n\n`; T.chatClients.forEach(c => c.write(s)); },
+    ytOn: () => !!T.yt && T.ytOn !== false && !!T.yt.status().live,
+    hints: guessAI && (w => guessAI.hints(T.id, w)), draw: guessDraw ? w => guessAI.draw(T.id, w) : null,
+    onWin: w => { T.plats.delete(w.nick); T.plats.set(w.nick, w.plat); if (w.avatar) avatarDone(w.plat + ':' + w.nick.toLowerCase(), w.avatar); else avatarWant(w.plat, w.nick); console.log(`[УГАДАЙКА ${T.id}] переміг ${w.nick} (${w.plat})`); },
+  }));
 }
 
 const sevenTv = createSevenTv({ log: (...a) => console.log(...a) });
@@ -1591,7 +1625,7 @@ function startTwitch(T) {
       if (m.sub) badges.push({ type: 'subscriber', text: 'Подписчик Twitch' });
       const nl = m.name.toLowerCase();
       if (!T.twNames.has(nl)) { T.twNames.add(nl); if (T.twNames.size > 5000) T.twNames.delete(T.twNames.values().next().value); }
-      handleChat(T, { username: m.name, content: m.text, color: m.color || '#a970ff', badges, platform: 'twitch', owner: m.owner });
+      handleChat(T, { username: m.name, content: m.text, color: m.color || '#a970ff', badges, platform: 'twitch', owner: m.owner, at: m.at });
     },
   });
 }
@@ -1614,7 +1648,7 @@ function kickMessage(T, src, m) {
   if (twin) { twin.paired = true; return; }
   seen.push({ id: m.id, src, key, at: now });
   T.kick.msgs++; T.kick.lastMsgAt = now;
-  handleChat(T, { username: m.username, content: m.content, color: m.color, badges: m.badges });
+  handleChat(T, { username: m.username, content: m.content, color: m.color, badges: m.badges, at: m.at });
 }
 // наступна спроба сокета: поки чат іде через API, не стукаємо до Kick щосекунди
 function retryConnect(T, ms) {
@@ -1719,7 +1753,7 @@ async function connect(T) {
     const badges = data?.sender?.identity?.badges || [];
     
       if (!username || !content) continue;
-    kickMessage(T, 'ws', { id: data.id, username, content, color, badges });
+    kickMessage(T, 'ws', { id: data.id, at: Date.parse(data.created_at) || 0, username, content, color, badges });
     }
   });
 

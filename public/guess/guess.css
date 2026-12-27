@@ -1,0 +1,98 @@
+/* «Угадайка» (guess/guess.js): загадування, плитки слова чи пряма чисел, спроби з чату. Розміри — від самого вікна гри (cqw/cqh). */
+#guess-overlay { position: fixed; inset: 0; z-index: var(--z-overlay, 9990); container: gs / size; display: flex; flex-direction: column; overflow: hidden; color: var(--text); font-family: var(--font-ui); background: radial-gradient(70% 60% at 50% 34%, #1d1740 0%, #0e0c1c 58%, #08080e 100%); }
+#guess-overlay [hidden] { display: none !important; }
+.gs-top { flex: none; display: flex; align-items: center; gap: 20px; padding: 18px 24px; }
+.gs-name { font: 700 20px/1 var(--font-display); }
+.gs-stat { margin-left: auto; color: var(--text-muted); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gs-x { width: 44px; height: 44px; padding: 10px; border: 0; border-radius: 12px; background: var(--surface-3); color: var(--text); cursor: pointer; }
+.gs-x:hover { background: var(--surface-4); }
+.gs-x svg { display: block; width: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.gs-main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 24px 28px; }
+
+/* загадування */
+.gs-set { margin: auto; width: min(460px, 100%); display: flex; flex-direction: column; gap: 16px; }
+.gs-set h1 { margin: 0 0 6px; font: 700 30px/1.2 var(--font-display); text-align: center; text-wrap: balance; }
+.gs-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-1); }
+.gs-seg button { padding: 13px; border: 0; border-radius: 11px; background: none; color: var(--text-muted); font: 700 16px/1 var(--font-ui); cursor: pointer; }
+.gs-seg button.on { background: var(--surface-4); color: var(--text); }
+.gs-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.gs-f { display: flex; flex-direction: column; gap: 7px; }
+.gs-f span { color: var(--text-muted); font-size: 14px; font-weight: 600; }
+.gs-f input { width: 100%; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); color: var(--text); font: 600 18px/1.2 var(--font-ui); }
+.gs-f input::placeholder { color: #85839f; -webkit-text-security: none; }
+.gs-secret:not(:placeholder-shown) { -webkit-text-security: disc; letter-spacing: 3px; }
+.gs-f input:focus-visible, .gs-seg button:focus-visible, .gs-x:focus-visible, .gs-ai input:focus-visible + i { outline: 2px solid var(--violet-hi); outline-offset: 2px; }
+.gs-tip { margin: -8px 0 0; color: var(--text-muted); font-size: 14px; }
+.gs-ai { display: flex; align-items: center; gap: 12px; cursor: pointer; font-size: 16px; font-weight: 600; }
+.gs-ai input { position: absolute; opacity: 0; pointer-events: none; }
+.gs-ai i { flex: none; width: 44px; height: 26px; border-radius: 13px; background: var(--surface-4); position: relative; transition: background .16s; }
+.gs-ai i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .16s; }
+.gs-ai input:checked + i { background: var(--violet); }
+.gs-ai input:checked + i::after { transform: translateX(18px); }
+.gs-err { margin: 0; min-height: 20px; color: #ff8ba0; font-size: 15px; font-weight: 600; }
+.gs-go { padding: 17px; font-size: 18px; }
+
+/* гра */
+.gs-head { margin: 4.5cqh 0 3cqh; min-height: 1.3em; color: #cfc9f2; font-size: clamp(18px, 2cqw, 26px); font-weight: 700; text-align: center; text-wrap: balance; z-index: 2; }
+#guess-overlay[data-st="check"] .gs-head { color: var(--winner); }
+.gs-word { --s: min(116px, calc((100cqw - 60px) / (var(--n) * 1.13))); display: flex; flex-wrap: wrap; justify-content: center; gap: 18px calc(var(--s) * .6); z-index: 2; }
+.gs-w { display: flex; align-items: center; gap: calc(var(--s) * .11); }
+.gs-t { width: var(--s); height: calc(var(--s) * 1.22); display: grid; place-items: center; border-radius: calc(var(--s) * .16); background: #2b2453; box-shadow: inset 0 calc(var(--s) * -.05) 0 #1d183b; }
+.gs-t b { font: 700 calc(var(--s) * .62)/1 var(--font-display); color: #14102b; opacity: 0; }
+.gs-t.on { background: #f3f0ff; box-shadow: inset 0 calc(var(--s) * -.05) 0 #c9c1ee; animation: gsFlip .42s cubic-bezier(.3, .7, .3, 1) var(--d, 0ms) backwards; }
+.gs-t.on b { opacity: 1; }
+#guess-overlay[data-st="done"] .gs-t.on { background: #ffd65c; box-shadow: inset 0 calc(var(--s) * -.05) 0 #d99a1c; }
+.gs-sep { font: 700 calc(var(--s) * .6)/1 var(--font-display); color: var(--text-muted); }
+@keyframes gsFlip { 0% { transform: rotateX(90deg); } 60% { transform: rotateX(-14deg); } 100% { transform: none; } }
+.gs-num { width: min(1100px, 100%); text-align: center; z-index: 2; }
+.gs-range { font: 700 clamp(44px, 9cqw, 128px)/1.05 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gs-range.hit { color: #ffd65c; animation: gsPop .5s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes gsPop { from { transform: scale(.7); } }
+.gs-line { position: relative; height: 18px; margin: 34px 8px 34px; border-radius: 9px; background: #211b42; }
+.gs-zone { position: absolute; top: 0; bottom: 0; border-radius: 9px; background: #5a45b8; transition: left .6s cubic-bezier(.3, .7, .2, 1), right .6s cubic-bezier(.3, .7, .2, 1); }
+.gs-dot { position: absolute; top: 3px; width: 4px; height: 12px; margin-left: -2px; border-radius: 2px; background: #f3f0ff; animation: gsDot 9s linear forwards; }
+@keyframes gsDot { 0% { opacity: 1; transform: scaleY(2.2); } 6% { transform: none; } 60% { opacity: .55; } 100% { opacity: .22; } }
+.gs-pin { position: absolute; top: -9px; bottom: -9px; width: 8px; margin-left: -4px; border-radius: 4px; background: #ffd65c; z-index: 1; }
+.gs-l0, .gs-l1 { position: absolute; top: 28px; color: var(--text-muted); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gs-l1 { right: 0; } .gs-l0 { left: 0; }
+.gs-hints { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 26px; z-index: 2; }
+.gs-hints p { margin: 0; max-width: 46ch; color: #a7a0cf; font-size: clamp(16px, 1.5cqw, 20px); font-weight: 600; text-align: center; text-wrap: balance; }
+.gs-hints p:last-child { color: #fff; font-size: clamp(20px, 2.1cqw, 30px); animation: gsPop .4s cubic-bezier(.2, 1.2, .4, 1); }
+.gs-sky { flex: 1; align-self: stretch; min-height: 90px; position: relative; overflow: hidden; margin: 8px 0 16px; transition: opacity .4s; -webkit-mask-image: linear-gradient(transparent, #000 34%); mask-image: linear-gradient(transparent, #000 34%); }
+.gs-sky.off { opacity: 0; }
+.gs-c { position: absolute; top: 100%; width: max-content; max-width: 210px; padding: 9px 16px; border-radius: 14px; background: hsl(var(--h) 45% 24%); text-align: center; will-change: transform; animation: gsUp 5.2s linear backwards; }
+.gs-c b, .gs-c span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-c b { font-size: 24px; font-weight: 800; line-height: 1.2; }
+.gs-c span { color: hsl(var(--h) 70% 82%); font-size: 13px; font-weight: 600; }
+@keyframes gsUp { from { transform: translate(-50%, 0); } to { transform: translate(-50%, -62cqh); } }
+.gs-win { display: flex; align-items: center; gap: 22px; margin: auto; z-index: 2; animation: gsPop .5s cubic-bezier(.2, 1.3, .4, 1); position: absolute; bottom: 17cqh; max-width: calc(100% - 48px); }
+.gs-win b, .gs-win div > span { display: block; }
+.gs-win b { font: 700 clamp(28px, 4.4cqw, 60px)/1.15 var(--font-display); overflow-wrap: anywhere; }
+.gs-win > div:last-child > span { margin-top: 6px; color: var(--text-muted); font-size: 18px; font-weight: 600; }
+.gs-win > div:last-child { min-width: 0; }
+.gs-ava { flex: none; position: relative; width: 104px; height: 104px; border-radius: 28px; overflow: hidden; display: grid; place-items: center; background: hsl(var(--h) 60% 42%); font: 700 48px/1 var(--font-display); }
+.gs-ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gs-btns { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; z-index: 3; }
+.gs-btns button { padding: 15px 24px; font-size: 16px; }
+/* малюнок: аркуш посередині, спроби летять обабіч */
+.gs-paper { position: relative; flex: 0 1 auto; width: min(62cqw, 74cqh); aspect-ratio: 4 / 3; border-radius: 18px; background: #fbf9f4; z-index: 2; }
+.gs-paper > svg { display: block; width: 100%; height: 100%; }
+.gs-pen { position: absolute; left: 0; top: 0; width: 46px; height: 46px; margin-top: -44px; margin-left: -2px; pointer-events: none; }
+.gs-main.k-pic .gs-head { margin: 0 0 1.6cqh; }
+.gs-main.k-pic .gs-word { --s: min(56px, calc((100cqw - 60px) / (var(--n) * 1.13))); margin: 18px 0; }
+.gs-main.k-pic .gs-hints { margin: 0; }
+.gs-main.k-pic .gs-sky { position: absolute; inset: 0; margin: 0; }
+.gs-main.k-pic .gs-c { animation-name: gsUpAll; animation-duration: 7.5s; }
+@keyframes gsUpAll { from { transform: translate(-50%, 0); } to { transform: translate(-50%, -90cqh); } }
+.gs-main.k-pic .gs-btns { margin-top: auto; }
+.gs-main.k-pic .gs-win { position: static; margin: 0 0 14px; } .gs-main.k-pic .gs-ava { width: 64px; height: 64px; border-radius: 18px; font-size: 30px; } .gs-main.k-pic .gs-win b { font-size: clamp(22px, 2.6cqw, 36px); }
+#guess-overlay[data-st="done"] .k-pic .gs-paper { width: min(62cqw, 62cqh); }
+#guess-overlay[data-st="prep"] .gs-head { animation: gsWait 1.4s ease-in-out infinite alternate; }
+@keyframes gsWait { from { opacity: .55; } }
+@container gs (max-width: 620px) {
+  .gs-top { padding: 12px 14px; gap: 10px; } .gs-name { font-size: 16px; } .gs-stat { font-size: 13px; } .gs-main { padding: 0 14px 16px; } .gs-set h1 { font-size: 23px; }
+  .gs-win { flex-direction: column; text-align: center; gap: 12px; bottom: 20cqh; } .gs-c { max-width: 128px; padding: 7px 11px; } .gs-c b { font-size: 18px; } .gs-btns button { flex: 1 1 40%; padding: 14px 10px; font-size: 15px; }
+  .gs-main.k-pic .gs-paper, #guess-overlay[data-st="done"] .k-pic .gs-paper { width: min(100%, 74cqh); }
+}
+@container gs (max-height: 600px) { .gs-head { margin: 1cqh 0 1.5cqh; } .gs-word { --s: min(76px, calc((100cqw - 60px) / (var(--n) * 1.13))); } .gs-hints { margin-top: 12px; } .gs-line { margin: 18px 8px 30px; } .gs-win { bottom: 84px; } }
+@media (prefers-reduced-motion: reduce) { .gs-t.on, .gs-range.hit, .gs-hints p:last-child, .gs-win { animation: none; } }

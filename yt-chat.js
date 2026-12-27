@@ -147,7 +147,7 @@ export function createYouTubeChat({ handle, keys, onMessage, busy, log = console
             const text = String(sn.displayMessage || sn.textMessageDetails?.messageText || '').trim();
             if (!text || !a.displayName) continue;
             st.msgs++; st.lastMsgAt = Date.now();
-            try { onMessage({ name: a.displayName.replace(/^@/, ''), text, member: !!a.isChatSponsor, mod: !!a.isChatModerator, owner: !!a.isChatOwner, avatar: a.profileImageUrl || '' }); }
+            try { onMessage({ name: a.displayName.replace(/^@/, ''), text, at: Date.parse(sn.publishedAt) || 0, member: !!a.isChatSponsor, mod: !!a.isChatModerator, owner: !!a.isChatOwner, avatar: a.profileImageUrl || '' }); }
             catch (e) { log(`[YT ${handle}] помилка обробки: ` + e.message); }
           }
           await sleep(interval(j.pollingIntervalMillis));

@@ -10,7 +10,7 @@
 
   // ── плитки режимів: клік = той самий setGameMode, що й стрілки каруселі ──
   // свій колір (RGB) і короткий підпис для кожного режиму
-  const MODE_IMG = new Set(['br3', 'gp', 'eggs', 'roulette', 'revolver', 'cashhunt', 'royale', 'chatgame', 'marbles', 'plinko', 'dnd', 'wheel', 'stake']);
+  const MODE_IMG = new Set(['guess', 'br3', 'gp', 'eggs', 'roulette', 'revolver', 'cashhunt', 'royale', 'chatgame', 'marbles', 'plinko', 'dnd', 'wheel', 'stake']);
   const MODE_LOOK = {
     roulette: { c: '255,196,61', sub: 'рулетка' },
     revolver: { c: '255,92,92', sub: 'барабан' },
@@ -25,13 +25,14 @@
     eggs:     { c: '255,150,190', sub: 'играют зрители' },
     gp:       { c: '255,74,52', sub: 'гонка болидов' },
     br3:      { c: '120,190,90', sub: 'играют зрители' },
+    guess:    { c: '150,110,255', sub: 'слово или число' },
     race:     { c: '255,214,90', sub: 'гонка' },
   };
   /* вкладки панелі — категорії розіграшів: «Рандом» — переможця вибирає випадок, «С чатом» — грають глядачі,
      «Интерактив» — переможець розіграшу грає на приз, «Другое» — не розіграші (group: 'other', напр. «Колесо стрима»).
      Порожня категорія не показується; режим без запису тут іде в «Рандом». */
   const CATS = [['rand', 'Рандом'], ['chat', 'С чатом'], ['bonus', 'Интерактив'], ['other', 'Другое']];
-  const CAT_OF = { royale: 'chat', br3: 'chat', eggs: 'chat', gp: 'chat', dnd: 'bonus', stake: 'bonus' };
+  const CAT_OF = { royale: 'chat', br3: 'chat', eggs: 'chat', gp: 'chat', guess: 'chat', dnd: 'bonus', stake: 'bonus' };
   let modeTab = null, lastMode = null, gridRO = null;
   const groupOf = m => !m ? 'rand' : m.group === 'other' ? 'other' : CAT_OF[m.id] || 'rand';
   // вкладка одразу вмикає режим зі свого списку (той, що був вибраний у ній востаннє, або перший доступний): інакше активним

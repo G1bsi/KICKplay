@@ -258,6 +258,7 @@ chatEvtSource.onmessage = (e) => {
   }
 
   // новий учасник — одразу в список (сервер шле подію в момент реєстрації)
+  if (parsed.type === 'guess') { if (window.guessEvent) window.guessEvent(parsed); return; }   // «Угадайка»: стан гри й нові спроби
   if (parsed.type === 'join') { kpJoinLive(parsed.name, parsed.count, parsed.plat); return; }
 
   const { username, content, color, badges = [] } = parsed;
@@ -337,7 +338,7 @@ async function loadState() {
   syncSubsOnly(state);
   if (window.KPDuo) KPDuo.sync();   // перемикач «Kick и YouTube отдельно»
   if (state.stakeAllowed && window.kpStakeAllow) window.kpStakeAllow();   // «Крейзи» — лише для каналів зі STAKE_CHANNELS
-  if (state.newModes) { if (window.kpEggsAllow) window.kpEggsAllow(); if (window.kpGpAllow) window.kpGpAllow(); if (window.kpBr3Allow) window.kpBr3Allow(); }   // нові режими — тестовий профіль (TEST_CHANNELS) або всі (NEW_MODES=all)
+  if (state.newModes) { if (window.kpEggsAllow) window.kpEggsAllow(); if (window.kpGpAllow) window.kpGpAllow(); if (window.kpBr3Allow) window.kpBr3Allow(); if (window.kpGuessAllow) window.kpGuessAllow(); }   // нові режими — тестовий профіль (TEST_CHANNELS) або всі (NEW_MODES=all)
 
   document.getElementById('participants-count-title').textContent = state.count;
   renderBotStatus(state);
@@ -746,6 +747,7 @@ function adjustConfirmSeconds(dir) {
 }
 
 function setGameMode(mode) {
+  if (window.guessBusy && guessBusy() && (mode === 'guess' || !confirm('Идёт «Угадайка». Закончить её без победителя?'))) return;
   // тимчасово недоступний режим (перекреслена плитка) — не вмикаємо
   const _off = GAME_MODES.find(x => x.id === mode && x.off);
   if (_off) { if (typeof gameMode !== 'undefined' && gameMode && gameMode !== mode) return; mode = 'roulette'; }
@@ -781,6 +783,7 @@ function hideRaceOverlay() {
   // нова гонка: тихо закрити без запису переможця (це скидання, а не фініш)
   if (typeof closeF1Race === 'function') closeF1Race(true);
   if (typeof closeBr3Overlay === 'function') closeBr3Overlay();   // «Батл Рояль 3» (br3/br3-host.js) — так само
+  if (typeof closeGuessOverlay === 'function') closeGuessOverlay();   // «Угадайка» (guess/guess.js) — так само
   if (typeof closeGpOverlay === 'function') closeGpOverlay(true);   // «Гран-при» (gp-host.js) — так само
   if (raceAnimId) { cancelAnimationFrame(raceAnimId); raceAnimId = null; }
   document.getElementById('race-overlay').classList.remove('visible');
@@ -833,8 +836,8 @@ function kpLater(mode) {
     document.body.appendChild(s);
   }));
 }
-// режим відкрито: щось іде або видно вікно гри
-const kpGameOn = () => phase !== 'idle' || [...document.querySelectorAll('[id$="-overlay"]')].some(e => { const r = e.getBoundingClientRect(); return r.width > innerWidth * 0.6 && r.height > innerHeight * 0.6 && getComputedStyle(e).visibility !== 'hidden'; });
+// режим відкрито: щось іде або видно вікно гри. «Угадайка» спокійна, для неї браузер у повний екран (F11) не переводимо
+const kpGameOn = () => gameMode !== 'guess' && (phase !== 'idle' || [...document.querySelectorAll('[id$="-overlay"]')].some(e => { const r = e.getBoundingClientRect(); return r.width > innerWidth * 0.6 && r.height > innerHeight * 0.6 && getComputedStyle(e).visibility !== 'hidden'; }));
 async function startGame() {
   if (window.KPFull) KPFull.panel(kpGameOn);   // на весь екран, поки йде гра (full.js)
   if (gameMode === 'dnd' && typeof startDnd !== 'function') {
@@ -854,6 +857,7 @@ async function startGame() {
   if (gameMode === 'eggs' && typeof startEggs === 'function') return startEggs();
   if (gameMode === 'gp' && typeof startGp === 'function') return startGp();
   if (gameMode === 'br3' && typeof startBr3 === 'function') return startBr3();
+  if (gameMode === 'guess' && typeof startGuess === 'function') return startGuess();
 
   const n = 1;   // Cash Hunt: завжди один переможець
   // Kick і YouTube окремо: спершу табло Kick, після пострілу — табло YouTube (кнопка на панелі)
@@ -890,6 +894,7 @@ function cashhuntTag(game) {
 }
 
 async function reroll() {
+  if (gameMode === 'guess' && typeof startGuess === 'function') return startGuess();
   if (gameMode === 'eggs' && typeof startEggs === 'function') return startEggs();
   if (gameMode === 'gp' && typeof startGp === 'function') return startGp();
   if (gameMode === 'br3' && typeof startBr3 === 'function') return startBr3();
@@ -1081,7 +1086,7 @@ function renderRollSource() {
     // відкриваємо явно: якщо щось на сторінці перехоплює клік по посиланню, сторінка перевірки все одно відкриється
     el.onclick = e => { e.preventDefault(); e.stopPropagation(); try { window.open(proof.url, '_blank', 'noopener'); } catch (er) { location.href = proof.url; } };
   } else {
-    el.textContent = lastRollSource === 'random.org' ? 'random.org' : lastRollSource === 'link' ? 'по ссылке' : 'crypto';
+    el.textContent = lastRollSource === 'random.org' ? 'random.org' : lastRollSource === 'link' ? 'по ссылке' : lastRollSource === 'chat' ? 'первый в чате' : 'crypto';
     el.removeAttribute('href'); el.removeAttribute('title'); el.onclick = null;
     el.classList.remove('is-link');
   }

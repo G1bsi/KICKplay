@@ -19,6 +19,8 @@ const P = new URLSearchParams(location.search), CH = P.get('c') || '', SOLO = P.
 // малий екран телефона — спокійна картинка: дрібні різкі деталі там ріжуть очі. На планшеті — звичайна. ?calm=1 / ?calm=0 — для перевірок, лише на локальній адресі
 const CALM = LOCAL && P.has('calm') ? P.get('calm') !== '0' : TOUCH && min(screen.width, screen.height) < 700;
 const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* приватне вікно */ } } }, TK = 'gp-token-' + (CH || 'main').toLowerCase();
+// стрімер їде сам: сторінка відкрита в його вікні гонки (shell.js), token — від сервера, коду в чат не треба
+const MINE = parent !== window && /^#me=(\w+)$/.test(location.hash) ? location.hash.slice(4) : '', tell = m => parent.postMessage({ cab: m }, location.origin);
 const el = (tag, cls, txt, par) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; if (par) par.append(e); return e; };
 const form = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? b : c;
 
@@ -54,10 +56,10 @@ function options(par) {
 function json(m) {
   switch (m.t) {
     case 'pong': clock.pong(m.c, m.s); return;
-    case 'code': gate = 'code'; code = m.code; leave(); break;
+    case 'code': if (MINE) { tell('lost'); return; } gate = 'code'; code = m.code; leave(); break;
     case 'full': case 'closed': case 'old': gate = m.t; leave(); break;
     case 'denied': note = m.only === 'yt' ? 'В этом заезде едут только зрители с YouTube.' : m.only ? 'В этом заезде едут только зрители основного чата.' : 'Этот ник не может участвовать.'; if (gate !== 'code') gate = 'denied'; leave(); break;
-    case 'bound': gate = 'in'; me = m.nick; note = ''; if (m.token) store.set(TK, m.token); break;
+    case 'bound': gate = 'in'; me = m.nick; note = ''; if (m.token && !MINE) store.set(TK, m.token); break;
     case 'lobby': lobby = m; break;
     case 'cast': setCast(m.cast); break;
     case 'seat': chosen(m); break;
@@ -178,7 +180,7 @@ function turn() {
 // ═══ ТЕЛЕФОН: екран не гасне, на весь екран, горизонтально ═══
 async function wake() { try { if (!lock && navigator.wakeLock && document.visibilityState === 'visible') { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) { /* не дозволено */ } }
 $('cv').addEventListener('pointerup', () => { if (spec >= 0 && TOUCH) watchNext(1); });
-addEventListener('pointerup', () => { if (!TOUCH || seat < 0 || document.fullscreenElement || !document.documentElement.requestFullscreen) return; document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {}); });
+addEventListener('pointerup', () => { if (!TOUCH || MINE || seat < 0 || document.fullscreenElement || !document.documentElement.requestFullscreen) return; document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {}); });
 for (const e of ['gesturestart', 'dblclick']) addEventListener(e, x => x.preventDefault(), { passive: false });
 let rz = 0; addEventListener('orientationchange', () => { turn(); setTimeout(turn, 350); }); addEventListener('resize', () => { turn(); clearTimeout(rz); rz = setTimeout(() => { turn(); if (stage) { stage.resize(); cut = true; } if (hud) hud.resize(); }, 120); });
 $('bCam').onclick = nextCam; $('bRes').onclick = () => { K.raw.reset = 1; }; $('bSet').onclick = () => sheet(true); $('sheetOk').onclick = () => sheet(false); for (const b of $('btns').children) b.addEventListener('click', () => b.blur());
@@ -192,7 +194,7 @@ if (SOLO) {
   let n = 0, pt = 0; const lagOn = LOCAL ? { lag: num('lag', 0, 2000, 0), jit: num('jit', 0, 1000, 0), spike: num('spike', 0, 5000, 0) } : {};
   // годинник: спершу кілька частих запитів, за кермом — раз на секунду, у паддоку — рідко
   const ping = () => { clearTimeout(pt); link.send({ t: 'ping', c: performance.now() }); pt = setTimeout(ping, n++ < 6 ? 140 : seat >= 0 ? 1000 : 3000); };
-  link = createLink({ url: () => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/gp' + (CH ? '?c=' + encodeURIComponent(CH) : ''), hello: () => ({ t: 'hello', role: 'player', token: store.get(TK) || '', k: P.get('k') || '' }), onJson: json, onBin: d => { if (game) game.bin(d); },
+  link = createLink({ url: () => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/gp' + (CH ? '?c=' + encodeURIComponent(CH) : ''), hello: () => ({ t: 'hello', role: 'player', token: MINE || store.get(TK) || '', k: P.get('k') || '' }), onJson: json, onBin: d => { if (game) game.bin(d); },
     onUp: (up, c) => { if (up) { n = 0; setTimeout(ping, 0); return; } clearTimeout(pt); if (c === 4001) { gate = 'taken'; leave(); show(); } else if (seat < 0 && gate !== 'closed') { gate = 'wait'; show(); } }, ...lagOn });
   setInterval(() => link.check(seat >= 0 ? 4500 : 9000), 1000); show(); link.open();
   document.addEventListener('visibilitychange', () => { if (document.hidden) return; link.wake(); n = 0; ping(); if (seat >= 0) wake(); }); addEventListener('online', () => link.wake());
@@ -202,4 +204,5 @@ if (SOLO) {
 // кілька вкладок одного гравця: грає та, на яку він дивиться; решта чекають і не виганяють одна одну
 const back = () => { if (gate !== 'taken' || document.hidden || !document.hasFocus()) return; gate = 'wait'; show(); link.revive(); };
 addEventListener('focus', back); document.addEventListener('visibilitychange', back);
-if (window.KPFull) KPFull.play(() => view === 'drive');   // на весь екран від першого кліку чи клавіші в гонці
+if (MINE) { const b = $('bTv'); b.hidden = false; b.onclick = () => tell('tv'); }
+if (window.KPFull && !MINE) KPFull.play(() => view === 'drive');   // на весь екран від першого кліку чи клавіші в гонці

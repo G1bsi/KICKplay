@@ -119,7 +119,7 @@ export function createKickApi({ clientId, clientSecret, channels, onMessage, log
         const s = m.sender || {}, content = String(m.content || '').trim();
         if (!c || !s.username || !content) return;
         c.sub = true; c.msgs++; c.lastMsgAt = Date.now(); st.delivered++;
-        onMessage(c.channel, { id: m.message_id || h['kick-event-message-id'], username: s.username, content,
+        onMessage(c.channel, { id: m.message_id || h['kick-event-message-id'], at: Date.parse(m.created_at) || sent || 0, username: s.username, content,
           color: (s.identity && s.identity.username_color) || '#53fc18', badges: (s.identity && s.identity.badges) || [] });
       } catch (e) { log('[KICK API] повідомлення: ' + e.message); }
     });

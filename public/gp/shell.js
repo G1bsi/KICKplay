@@ -10,7 +10,7 @@
    Фази (body[data-st]): setup (перший екран) · lobby (лише 'link') · draw (жеребкування, воно ж завіса завантаження) · grid (практика) · race · end (підсумки на екрані)
    Сторінку перезавантажили — сервер 15 с тримає кімнату, а в hosted віддає все, щоб продовжити з того самого місця.
    ══════════════════════════════════════════════════════════════ */
-import { qrSvg } from './qr.js';
+import { qrSvg } from './qr.js'; import { copyText } from '../copy.js';
 const $ = id => document.getElementById(id), P = new URLSearchParams(location.search), ROOT = document.documentElement, BODY = document.body;
 const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), HOST = parent !== window && P.has('host');
 const sleep = ms => new Promise(r => setTimeout(r, ms)), clock = () => performance.now();
@@ -31,12 +31,21 @@ let game = null, bad = '', shown = '', delay = 7;
 const S = { v: 0.8, m: 0 }, LEVEL = { setup: 0.2, lobby: 0.2, draw: 0.2, grid: 0.6 }; try { const o = JSON.parse(localStorage.getItem('gp_sound')) || {}; if (o.v > 0 && o.v <= 1) S.v = o.v; S.m = o.m ? 1 : 0; } catch (e) { /* без сховища */ }
 function sound(save) {
   document.querySelector('.gs-snd').classList.toggle('mute', !!S.m); const x = S.m ? 0 : Math.round(S.v * 100); $('vol').value = x; $('vol').style.setProperty('--v', x + '%');
-  if (game) game.setVolume(S.m ? 0 : S.v * (LEVEL[st] || 1)); if (save) try { localStorage.setItem('gp_sound', JSON.stringify(S)); } catch (e) { /* без сховища */ }
+  if (game) game.setVolume(S.m || cab ? 0 : S.v * (LEVEL[st] || 1)); if (save) try { localStorage.setItem('gp_sound', JSON.stringify(S)); } catch (e) { /* без сховища */ }
 }
 const mute = () => { S.m = S.m ? 0 : 1; sound(true); };
 
 const pre = () => st === 'setup' || st === 'lobby', stay0 = k => { try { if (k) sessionStorage.setItem('gp_step', k); return sessionStorage.getItem('gp_step'); } catch (e) { return ''; } };   // крок пам'ятаємо, щоб перезавантажена сторінка повернулась у те саме лобі
-function go(k) { st = BODY.dataset.st = k; if (pre()) stay0(k); if (k !== 'end') $('end').hidden = true; if (k !== 'grid') BODY.classList.remove('allin'); sound(); say('live', { on: !pre() }); cam(); wake(); }
+function go(k) { st = BODY.dataset.st = k; if (pre()) stay0(k); if (k !== 'end') $('end').hidden = true; if (k !== 'grid') BODY.classList.remove('allin'); if (pre() || k === 'end') cabOut(); sound(); meUi(); setTimeout(focusCab); say('live', { on: !pre() }); cam(); wake(); }
+// ── стрімер сам за кермом. mine — хоче їхати; cab — його кабіна (сторінка пілота в iframe), поки вона є, ефір на паузі
+let mine = false, cab = null, asked = 0; const myNick = () => (room && room !== 'main' ? room : 'Стример'), seated = () => cast.some(c => !c.bot && low(c.nick) === low(myNick()));
+const focusCab = () => { if (cab) try { cab.contentWindow.focus(); } catch (e) { /* ще вантажиться */ } };
+function drive() { if (cab || (asked && clock() - asked < 6000)) return; if (send({ t: 'me', nick: myNick(), plat: main })) asked = clock(); }      // сервер дасть місце (якщо ще немає) і token
+function cabIn(k) { asked = 0; if (cab || st === 'end' || pre()) return; const f = cab = document.createElement('iframe'); f.title = 'Кабина'; f.allow = 'autoplay; fullscreen; gamepad'; f.src = '/gp?' + (room !== 'main' ? 'c=' + encodeURIComponent(room) + '&' : '') + 'k=' + key + '#me=' + k; f.onload = focusCab; $('cab').append(f); $('cab').hidden = false; BODY.classList.add('cab'); onAir(); list(); }
+function cabOut() { asked = 0; if (!cab) return; cab.remove(); cab = null; $('cab').hidden = true; BODY.classList.remove('cab'); onAir(); list(); window.focus(); }
+function onAir() { if (game && !bad) game.setPaused(!!cab); sound(); }
+function meUi() { $('b-me').setAttribute('aria-checked', mine); const g = $('b-drive'); g.textContent = cab ? 'Показать трансляцию' : seated() ? 'За руль' : 'Играть самому'; const r = st === 'race' && !cab && !test && !result && seated(); $('c-me').hidden = $('c-sep').hidden = !r; }
+addEventListener('message', e => { if (!cab || e.source !== cab.contentWindow || e.origin !== location.origin || !e.data) return; if (e.data.cab === 'tv') cabOut(); else if (e.data.cab === 'lost') { cabOut(); note('Не получилось сесть за руль — попробуйте ещё раз'); } });
 let noteT = 0; function note(text) { const e = $('note'); e.hidden = true; e.textContent = text; void e.offsetWidth; e.hidden = false; clearTimeout(noteT); noteT = setTimeout(() => { e.hidden = true; }, 4500); }
 // довгий нік — вужчий кегль тієї самої родини; не вліз і так — трохи менший
 function fit(list) {
@@ -72,12 +81,13 @@ function message(m) {
     case 'add': crowd.set(m.id, { nick: m.nick, plat: m.plat }); fresh = m.id; return wall();
     case 'left': crowd.delete(m.id); return wall();
     case 'key': key = m.k; if (m.fresh) { crowd.clear(); fresh = 0; page = 0; fullAt = 0; } link(); return wall();   // у кожного заїзду своє посилання; fresh — попередні люди більше не в грі
-    case 'cast': cast = m.cast; if (st === 'draw') paint(); return list();
+    case 'cast': cast = m.cast; if (cab && !seated()) cabOut(); if (st === 'draw') paint(); return list();
     case 'st': seat(m.i, m); return list();
     case 'session': return session(m);
     case 'ev': evs.push(...m.e); if (shown && sess && shown === sess.key) game.events(m.e); return;
     case 'result': return done(m);
-    case 'err': note(m.m); starting = 0; list(); if (st === 'draw' && want) { want = null; back(); } return;
+    case 'ticket': return cabIn(m.k);
+    case 'err': note(m.m); starting = asked = 0; list(); if (st === 'draw' && want) { want = null; back(); } return;
     case 'closed': if (!bye && st !== 'end') { note('Сервер закрыл заезд — начните заново'); home(); } return;
     default:
   }
@@ -97,7 +107,8 @@ function hosted(m) {
 function session(m) {
   const key = m.id + ':' + m.t0; if (sess && sess.key === key) { const add = (m.ev || []).slice(evs.length); evs.push(...add); if (shown === key && add.length) game.events(add); return; }   // те саме: просто блимнув зв'язок
   sess = { key, m }; evs = (m.ev || []).slice(); buf = []; result = null; want = null; starting = 0; sureAt = 0; cast = m.cast; test = m.kind === 'race' && cast.every(c => c.bot);
-  if (m.kind === 'race') { won = null; if (!test) for (const c of cast) if (!c.bot) raced.add(low(c.nick)); if (st !== 'draw') go('race'); } else seats.forEach(q => { q.best = 0; });
+  if (m.kind === 'race') { won = null; if (!test) for (const c of cast) if (!c.bot) raced.add(low(c.nick)); if (st !== 'draw') go('race'); } else seats.forEach((q, i) => { q.best = (m.best && m.best[i]) || 0; });
+  if (mine && !cab && st === 'draw' && m.kind !== 'race') drive();      // обрав «Играть самому» ще в лобі
   list(); attach();
 }
 // двійкові кадри: доки картинка не готова — тримаємо в себе (практики вистачить останніх секунд)
@@ -111,7 +122,7 @@ async function picture() {
     await new Promise((r, j) => { const s = mk(null, '', null, 'script'); s.src = $('three').href; s.onload = r; s.onerror = () => j(new Error('import three')); document.head.append(s); });
     const own = LOCAL && P.get('main'), M = await import(own && /^(\/[\w.-]+)+\.m?js$/.test(own) ? own : './main.js'); delay = M.DELAY || 7;
     const g = await M.createGame({ canvas: $('cv'), hud: $('hud'), quality: P.has('q') ? +P.get('q') : 'auto', progress }); if (bye) return g.destroy();
-    game = g; g.clock(now); g.on('results', finish); g.on('over', finish); progress(1, 'Готово'); sound(); attach();
+    game = g; g.clock(now); if (cab) g.setPaused(true); g.on('results', finish); g.on('over', finish); progress(1, 'Готово'); sound(); attach();
   } catch (e) { broken(e); }
 }
 function progress(p, text) { const x = Math.max(0, Math.min(1, +p || 0)); for (const id of ['bar', 'l-bar']) $(id).style.transform = 'scaleX(' + x.toFixed(3) + ')'; $('pct').textContent = Math.round(x * 100) + '%'; if (text) { $('step').textContent = text; $('l-step').textContent = 'Готовим трассу: ' + text.toLowerCase(); } const b = document.querySelector('.gs-map .b'); if (b) b.style.strokeDashoffset = 1 - x; $('b-bots').disabled = !game; }
@@ -145,13 +156,13 @@ function link() {
   if (!key) { for (const id of ['url', 'url2', 'qr', 'qr2']) $(id).textContent = ''; return; } const u = url(), e = $('url'); $('url2').textContent = e.textContent = u.replace(/^https?:\/\//, ''); e.style.fontSize = ''; const k = (e.parentNode.clientWidth * 0.925) / e.scrollWidth; if (k < 1) e.style.fontSize = 'calc(' + (100 * k).toFixed(1) + ' * var(--g))'; $('qr2').innerHTML = $('qr').innerHTML = qrSvg(u); }
 // стіна ніків: місця сталі, нові — в кінець; не вміщаються — гортаємо сторінками, а коли хтось зайшов — показуємо його
 // черга за посиланням: хто раніше зайшов; хто вже їхав сьогодні — після тих, хто ще ні
-const raced = new Set(), queue = () => { const A = [...crowd], old = a => (raced.has(low(a[1].nick)) ? 1 : 0); return A.map((a, i) => [a, i]).sort((x, y) => old(x[0]) - old(y[0]) || x[1] - y[1]).map(x => x[0]); };
+const raced = new Set(), queue = () => { const A = [...crowd].filter(a => !mine || low(a[1].nick) !== low(myNick())), old = a => (raced.has(low(a[1].nick)) ? 1 : 0); return A.map((a, i) => [a, i]).sort((x, y) => old(x[0]) - old(y[0]) || x[1] - y[1]).map(x => x[0]); };
 let page = 0, turnAt = 0, wallR = 0; const wall = () => { cancelAnimationFrame(wallR); wallR = requestAnimationFrame(drawWall); };
 function drawWall() {
-  const A = queue(), n = A.length, box = $('names'), many = new Set(A.map(a => a[1].plat)).size > 1; $('w-n').textContent = num(n) + ' / ' + C.n; $('b-pick').disabled = !n; const last = fresh && crowd.get(fresh);
+  const A = [...(mine ? [[-1, { nick: myNick(), plat: main }]] : []), ...queue()], n = A.length, box = $('names'), many = new Set(A.map(a => a[1].plat)).size > 1; $('w-n').textContent = num(n) + ' / ' + C.n; $('b-pick').disabled = n <= (mine ? 1 : 0); meUi(); const last = fresh && crowd.get(fresh);
   if (last) { $('w-last').textContent = 'Только что заехал '; mk($('w-last'), '', last.nick, 'b'); } else $('w-last').textContent = n >= C.n ? 'Все места заняты' : n ? 'Едут первые ' + C.n : 'Пока никого — ждём первых пилотов';
-  const g = Math.min(innerHeight / 1080, innerWidth / 1920), H = box.clientHeight / g; let k = null; for (const q of [[2, 54, 6], [3, 38, 5], [4, 31, 4]]) { k = { c: q[0], h: q[1], g: q[2], per: q[0] * Math.max(1, Math.floor((H + q[2]) / (q[1] + q[2]))) }; if (n <= k.per) break; }
-  const pages = Math.max(1, Math.ceil(n / k.per)); if (last) { page = pages - 1; turnAt = clock() + 6000; } if (page >= pages) page = 0; $('w-page').textContent = pages > 1 ? (page + 1) + ' / ' + pages : '';
+  const g = Math.min(innerHeight / 1080, innerWidth / 1920), H = box.clientHeight / g; let k = null; for (const q of [[2, 54, 6], [3, 38, 5], [4, 31, 4]]) { k = { c: q[0], h: q[1], g: q[2], per: q[0] * Math.max(1, Math.floor((H + q[2]) / (q[1] + q[2]))) }; if (A.length <= k.per) break; }
+  const pages = Math.max(1, Math.ceil(A.length / k.per)); if (last) { page = pages - 1; turnAt = clock() + 6000; } if (page >= pages) page = 0; $('w-page').textContent = pages > 1 ? (page + 1) + ' / ' + pages : '';
   for (const [a, v] of [['--cols', k.c], ['--h', k.h], ['--gap', k.g]]) box.style.setProperty(a, v); box.textContent = '';
   for (const [j, [id, p]] of A.slice(page * k.per, (page + 1) * k.per).entries()) { const e = mk(box, (id === fresh ? 'new' : '') + (page * k.per + j < C.n ? '' : ' late')); mk(e, 'nk', p.nick, 'span'); if (many) { const i = mk(e, '', null, 'img'); i.alt = ''; i.src = badge(p.plat); } } fit([...box.querySelectorAll('.nk')]);
 }
@@ -163,6 +174,7 @@ function setup(k, v) { C[k] = v; knobs(); say('set', { set: { ...C } }); if (up)
 document.querySelectorAll('.lb-num button').forEach(b => { b.onclick = () => { const k = b.dataset.k; setup(k, Math.max(LIM[k][0], Math.min(LIM[k][1], C[k] + +b.dataset.d))); }; });
 for (const b of $('s-from').children) b.onclick = () => setup('from', b.dataset.v);
 
+$('b-me').onclick = e => { e.currentTarget.blur(); mine = !mine; meUi(); if (st === 'lobby') wall(); };
 let auto = false, fullAt = 0;                                          // auto — місця зайняті: їдемо самі, без кнопки
 function reset() { job++; cast = []; seats = []; sess = null; evs = []; buf = []; result = null; want = null; won = null; cardAt = sureAt = starting = 0; test = false; landed = false; auto = false; fullAt = 0; curtainOff(); }
 function home() { reset(); knobs(); go('setup'); attach(); }                  // перший екран
@@ -199,13 +211,13 @@ const ink = h => { const L = [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16)
 async function paint() { try { const K = await colors(); if (st !== 'draw' || rows.length !== cast.length) return; cast.forEach((c, i) => { const r = rows[i], h = K[c.team] || '#9aa3ab'; r.no.textContent = c.num; r.e.style.setProperty('--c', h); r.e.style.setProperty('--ci', ink(h)); }); $('rows').classList.add('cast'); } catch (e) { console.warn('[gp] цвета', e); } }
 
 async function pick() {
-  if (!pre()) return; if (!up) return note('Нет связи с сервером — подождите пару секунд'); from = C.from; const first = from === 'link', Q = queue().slice(0, C.n).map(([, p]) => ({ nick: p.nick, plat: p.plat }));
+  if (!pre()) return; if (!up) return note('Нет связи с сервером — подождите пару секунд'); from = C.from; const first = from === 'link', plus = mine ? 1 : 0, room4 = C.n - plus, Q = queue().slice(0, room4).map(([, p]) => ({ nick: p.nick, plat: p.plat }));
   if (first && !Q.length) return note('Пока никто не зашёл. Скиньте ссылку в чат');
-  const my = ++job; landed = false; go('draw'); curtain(first ? Q.length : HOST ? Math.min(C.n, pool) : C.n); $('who').textContent = first ? 'Первые по ссылке' : 'Случайный выбор…';
-  const r = first ? { pilots: Q, pool: 0 } : await ask({ n: C.n, from, names: people(), not: [] }); if (my !== job) return; if (r.err) { note(r.err); return back(); }
-  const k = r.pilots.length, n = k; drawn = r.pool; if (n !== $('rows').children.length) curtain(n);
+  const my = ++job; landed = false; go('draw'); curtain(first ? Q.length + plus : (HOST ? Math.min(room4, pool) : room4) + plus); $('who').textContent = first ? 'Первые по ссылке' : 'Случайный выбор…';
+  const r = first ? { pilots: Q, pool: 0 } : await ask({ n: room4, from, names: people(), not: [] }); if (my !== job) return; if (r.err) { note(r.err); return back(); }
+  if (plus) r.pilots = r.pilots.filter(p => low(p.nick) !== low(myNick())); const k = r.pilots.length, n = k + plus; if (!k) { note('Некого выбрать: кроме вас, участников нет'); return back(); } if (plus) r.pilots = [{ nick: myNick(), plat: main }, ...r.pilots]; drawn = r.pool; if (n !== $('rows').children.length) curtain(n);
   if (first) $('who').innerHTML = word(k, 'Едет первый', 'Едут первые', 'Едут первые') + ' <b>' + k + '</b> по ссылке'; else $('who').innerHTML = 'Случайно ' + word(k, 'выбран', 'выбраны', 'выбраны') + ' <b>' + k + '</b> из <b>' + num(r.pool) + '</b> ' + word(r.pool, 'участника', 'участников', 'участников') + (only ? ' ' + NAME[only === 'yt' ? 'youtube' : main] : '');
-  board(r.pilots); const step = Math.min(450, (first ? 1800 : 4200) / k); await sleep(600);
+  board(r.pilots); const step = Math.min(450, (first ? 1800 : 4200) / n); await sleep(600);
   for (let i = 0; i < n; i++) { if (my !== job) return; rows[i].e.classList.add('on'); await sleep(step); } if (my !== job) return;
   landed = true; want = { t: 'seats', pilots: r.pilots }; if (up) raw(want);   // немає зв'язку — підуть одразу після hosted
   setTimeout(() => { if (my === job && st === 'draw' && want) { note('Сервер не ответил — попробуйте ещё раз'); back(); } }, 15000);
@@ -216,7 +228,7 @@ let open = -1, laps = [];
 function seat(i, m) { const q = seats[i] || (seats[i] = { best: 0 }); if (m.st === 'wait' && q.st !== 'wait') q.at = clock(); if (m.st === 'wait' || m.st === 'bot') q.best = 0; q.st = m.st; q.p = m.p; }
 const lap = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(3).padStart(6, '0'), late = q => q && q.st === 'wait' && clock() - q.at > COME * 1000;
 function list() {
-  if (st !== 'grid' && st !== 'draw') return; const box = $('g-rows'), n = cast.length; if (!n) return; const H = Math.min(44, ((innerHeight * 0.92) / Math.min(innerHeight / 1080, innerWidth / 1400) - 104 - 54 - 52 - 92) / n); box.style.setProperty('--h', H.toFixed(1));
+  if (st !== 'grid' && st !== 'draw') return; meUi(); const box = $('g-rows'), n = cast.length; if (!n) return; const H = Math.min(44, ((innerHeight * 0.92) / Math.min(innerHeight / 1080, innerWidth / 1400) - 104 - 54 - 104 - 92 - (cab && !$('join').hidden ? 200 : 0)) / n); box.style.setProperty('--h', H.toFixed(1));
   while (box.children.length > n) box.lastChild.remove(); while (box.children.length < n) { const i = box.children.length, e = mk(box, 'gl-r'); mk(e, '', null, 'i'); mk(e, 'nk', '', 'span').style.display = 'block'; mk(e, '', '', 'em'); const s = mk(e, 'bt', null, 'span'); mk(s, '', '', 'button').onclick = x => { x.stopPropagation(); swap([i]); }; e.onclick = () => { open = open === i ? -1 : i; list(); }; }
   const here = new Set([...crowd.values()].map(p => low(p.nick)));   // «gone» у сервера — і хто закрив сторінку, і хто на ній, але не торкається керма
   let ready = 0, live = 0, miss = 0, no = 0; const best = Math.min(...seats.map(q => (q && q.best) || Infinity));
@@ -242,10 +254,10 @@ const card = () => { if (cardAt) { cardAt = 0; say('card'); } };
 // хто виграв — вирішує лише сервер (подія winner, потім result): перша людина, яка справді їхала. Картинка своїм 'flag' показує першого не-бота — це може бути й порожнє місце під автопілотом
 const winEv = () => evs.find(e => e.type === 'winner'), prize = () => { const i = test || !sess || sess.m.kind !== 'race' ? null : result ? result.winner : (winEv() || {}).a; return i == null ? null : cast[i]; };
 // підсумок сервера приходить раніше, ніж фініш на екрані: лише тримаємо його; sureAt — запасний шлях, якщо вкладка схована або картинки немає
-function done(m) { result = m; if (game && sess && shown === sess.key) game.result(m); sureAt = clock() + (bad ? delay * 1000 : 30000); }
+function done(m) { result = m; if (cab) setTimeout(cabOut, 2500); if (game && sess && shown === sess.key) game.result(m); sureAt = clock() + (bad ? delay * 1000 : 30000); }
 function finish() {
   if (st !== 'race') return; if (!won) record(prize()); if (won) cardAt = clock() + CARD; go('end'); $('end').hidden = false;
-  $('end-t').hidden = !!won; $('end-t').textContent = test ? 'Это был показ: розыгрыша не было' : 'Победили боты — розыгрыш без победителя'; $('b-again').textContent = test ? 'К настройкам' : 'Ещё гонка';
+  $('end-t').hidden = !!won; $('end-t').textContent = test ? 'Это был показ: розыгрыша не было' : seated() ? 'Из зрителей никто не проехал — розыгрыш без победителя' : 'Победили боты — розыгрыш без победителя'; $('b-again').textContent = test ? 'К настройкам' : 'Ещё гонка';
 }
 function again() { if (bye) return; card(); raw({ t: 'again' }); if (test && !crowd.size) raw({ t: 'close' }); home(); }
 function quit() { if (bye) return; if (!won) record(prize()); card(); raw({ t: 'close' }); bye = off = true; say('close'); if (!HOST) home(); }
@@ -260,7 +272,8 @@ function leave() {
 const stay = () => { $('ask').hidden = true; wake(); }, esc = () => { if (!$('err').hidden) return; if (!$('ask').hidden) stay(); else if (open >= 0) { open = -1; list(); } else leave(); };
 const full = () => { if (HOST) return say('full'); if (document.fullscreenElement) document.exitFullscreen(); else ROOT.requestFullscreen().catch(() => {}); };   // у панелі — вся панель: картка переможця має лишатися поверх гонки
 const on = (id, f) => { $(id).onclick = e => { e.currentTarget.blur(); f(); }; };
-on('b-next', next); on('b-setup', home); on('b-new', renew); on('b-pick', pick); on('b-bots', bots); on('b-copy', () => { key && navigator.clipboard.writeText(url()).then(() => note('Ссылка скопирована'), () => note(url())); }); on('b-start', start); on('b-miss', () => swap(cast.map((c, i) => i).filter(i => !cast[i].bot && (late(seats[i]) || (seats[i] || {}).st === 'gone'))));
+on('b-next', next); on('b-setup', home); on('b-new', renew); on('b-pick', pick); on('b-bots', bots); for (const id of ['b-copy', 'b-copy2']) on(id, async () => { if (!key) return note('Ссылка ещё готовится — подождите секунду'); const b = $(id), ok = await copyText(url()); note(ok ? 'Ссылка скопирована' : url()); if (!ok) return; b.textContent = 'Скопировано'; setTimeout(() => { b.textContent = 'Скопировать ссылку'; }, 1800); });
+on('b-drive', () => (cab ? cabOut() : drive())); on('c-me', drive); addEventListener('click', () => setTimeout(() => { if (cab && $('ask').hidden && $('err').hidden) focusCab(); })); on('b-start', start); on('b-miss', () => swap(cast.map((c, i) => i).filter(i => !cast[i].bot && (late(seats[i]) || (seats[i] || {}).st === 'gone'))));
 on('b-snd', mute); on('b-full', full); on('b-close', leave); on('b-again', again); on('b-quit', quit); on('b-stay', stay); on('b-back', () => { stay(); again(); }); on('b-leave', quit); on('b-retry', () => retry && retry()); on('b-exit', quit);
 $('ask').addEventListener('click', e => { if (e.target === $('ask')) stay(); }); $('vol').addEventListener('input', e => { const v = +e.target.value / 100; S.m = v > 0 ? 0 : 1; if (v > 0) S.v = v; sound(true); });
 addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'Escape') { e.preventDefault(); esc(); } else if (e.code === 'KeyM') mute(); else if (e.code === 'KeyF') full(); else keys(e); });
@@ -272,7 +285,7 @@ let rz = 0; addEventListener('resize', () => { cancelAnimationFrame(rz); rz = re
 addEventListener('beforeunload', e => { if (!bye && (!pre() || crowd.size)) { e.preventDefault(); e.returnValue = ''; } }); addEventListener('pagehide', () => { bye = true; try { if (game) game.destroy(); } catch (e) { /* уже звільнено */ } });
 
 /* ═══ камера стрімера: режисер сам або пілот, якого обрав стрімер ═══ */
-const tower = () => [...document.querySelectorAll('#hud .gh-rw:not(.dns)')], eye = () => (game && (st === 'grid' || st === 'race') ? game.watching : null);
+const tower = () => [...document.querySelectorAll('#hud .gh-rw:not(.dns)')], eye = () => (game && !cab && (st === 'grid' || st === 'race') ? game.watching : null);
 // порядок — як у таблиці на екрані; у практиці — лише ті, хто вже на трасі
 function line() { return tower().map((e, i) => ({ i, y: parseFloat((/translateY\((-?[\d.]+)/.exec(e.style.transform) || [])[1]) || 0, no: e.classList.contains('ot') || (st === 'grid' && (seats[i] || {}).st !== 'ready' && !(cast[i] || {}).bot) })).filter(q => !q.no).sort((a, b) => a.y - b.y).map(q => q.i); }
 function cam() { const q = eye(), i = q && q.car >= 0 ? q.car : -1; $('cb').hidden = !q; if (!q) return; $('c-nick').textContent = i < 0 ? 'сам выбирает кадр' : (cast[i] || {}).nick || ''; $('c-auto').classList.toggle('on', i < 0); for (const b of $('cb').querySelectorAll('[data-c]')) b.classList.toggle('on', i >= 0 && b.dataset.c === q.cam); }
@@ -286,8 +299,8 @@ $('hud').addEventListener('click', e => { const r = e.target.closest('.gh-rw:not
 /* ═══ двічі на секунду — у Worker, бо таймери схованої вкладки браузер присипляє ═══ */
 function tick() {
   const t = clock(); if (!off) { if (!ws) { if (t >= nextAt) connect(); } else if (ws.readyState === 1) { if (t >= pingAt) { pingAt = t + (pongs.length < 6 ? 400 : 3000); raw({ t: 'ping', c: t }); } if (t - heard > 10000) { const q = ws; ws = null; up = false; nextAt = 0; $('net').hidden = false; try { q.close(); } catch (e) { /* уже закрито */ } } } }
-  if (cardAt && t >= cardAt) card(); if (sureAt && t >= sureAt) { sureAt = 0; if (st === 'race') { if (!won) record(prize()); if (bad || document.hidden) finish(); } }
-  if (st === 'lobby' && auto) { if (crowd.size < C.n) fullAt = 0; else if (!fullAt) fullAt = t; else if (t - fullAt > 2500) { auto = false; pick(); } } cam();
+  if (cardAt && t >= cardAt) card(); if (sureAt && t >= sureAt) { sureAt = 0; if (st === 'race') { if (!won) record(prize()); if (bad || cab || document.hidden) finish(); } }
+  if (st === 'lobby' && auto) { if (queue().length + (mine ? 1 : 0) < C.n) fullAt = 0; else if (!fullAt) fullAt = t; else if (t - fullAt > 2500) { auto = false; pick(); } } cam();
   if (st === 'lobby' && crowd.size && t >= turnAt) { turnAt = t + 6000; if ($('w-page').textContent) { page++; fresh = 0; wall(); } } if (starting && t - starting > 8000) { starting = 0; list(); }
   if (st === 'race' && !won && !test) { const e = winEv(); if (e && (now() - sess.m.t0) / 1000 - delay >= e.t) record(prize()); }   // записуємо тієї миті, коли він перетинає лінію на екрані
   if (st === 'grid') { const w = sess && sess.m.kind === 'practice' ? (now() - sess.m.t0) / 1000 - delay : -1; for (const e of evs) if (e.type === 'laptime' && !e.seen && e.t <= w) { e.seen = 1; const q = seats[e.a]; if (q && q.st !== 'bot' && (!q.best || e.time < q.best)) q.best = e.time; } list(); }   // час кола — коли його видно на екрані
