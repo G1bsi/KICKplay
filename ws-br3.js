@@ -374,6 +374,8 @@ export function createBr3Relay({ server, hostRoom, playerRoom, isBanned = () => 
   /* ── хто керує: людина чи ШІ ── */
   function marked(g, s) { const m = markOf(s); g.names = null; g.eyes.all(EV.KIND, s.id, m); g.tape.mark(s.id, m); }
   /* узяти не вийшло: сторінка гравця йде на кілька тактів попереду, або руки ще зайняті — 0,8 с пробуємо далі, щоб натискання не губилось */
+  /* «Выбросить», поки боєць ще дістає іншу зброю: прохання чекає, доки звільняться руки. Лише та сама зброя, що була в руках під час кліку */
+  function retoss(p, g) { const q = p.toss, s = g.M.S[p.id]; if (q.g !== g || !s || !s.alive || g.M.tick > q.till || s.guns[q.n] !== q.gun) p.toss = null; else if (g.M.drop(p.id, q.n)) { p.toss = null; p.q.dirty = true; } }
   function regrab(p, g) { const q = p.grab, s = g.M.S[p.id]; if (q.g !== g || !s || !s.alive || g.M.tick > q.till || !g.M.items.has(q.id)) p.grab = null; else if (g.M.take(p.id, q.id)) { p.grab = null; p.q.dirty = true; } }
   function take(r, p) { const g = r.g, s = soldier(r, p); if (!s || !s.alive || p.ctl) return false; s.human = true; s.dev = p.dev; if (s.kind !== 3) g.M.setKind(p.id, 1, p.dev); p.ctl = true; p.afk = false; p.why = ''; g.ctl.add(p); p.self = 0; marked(g, s); send(r, p.ws, { t: 'ctl', on: true, why: 'ok' }); return true; }
   function release(r, p, why) { const g = r.g, s = soldier(r, p); p.ctl = false; p.why = why; if (!g) return; g.ctl.delete(p); if (!s) return; s.human = false; if (s.alive && s.kind === 1) g.M.setKind(p.id, 0, ''); if (s.alive) marked(g, s); send(r, p.ws, { t: 'ctl', on: false, why }); }
@@ -387,7 +389,7 @@ export function createBr3Relay({ server, hostRoom, playerRoom, isBanned = () => 
       if (!c) { if (q.owe && M.guess) M.guess(p.id, q.in); else { if (M.settle) M.settle(p.id); M.input(p.id, q.in, t * 4 - q.back, q.last); } continue; }
       for (; c > 1; c--) { const u = q.next(t); g.judge.input(p.id, u, t); if (M.late) M.late(p.id, u, t * 4 - q.back, q.last); } const u = q.next(t); g.judge.input(p.id, u, t); M.input(p.id, u, t * 4 - q.back, q.last); }
     if (M.ev.length > g.heard) heard(r, g, M.ev.slice(g.heard));   // узяли, викинули, наказ — сталося між тактами; наступний такт цей список очистить
-    M.step(); for (const p of g.ctl) if (p.grab) regrab(p, g); zone(r, g, false); E.tick(); if (M.ev.length) heard(r, g, M.ev); g.heard = M.ev.length;
+    M.step(); for (const p of g.ctl) { if (p.grab) regrab(p, g); if (p.toss) retoss(p, g); } zone(r, g, false); E.tick(); if (M.ev.length) heard(r, g, M.ev); g.heard = M.ev.length;
     if (g.after.length) sequels(r, g); votes(r, g);
     /* знімки: половина глядачів на парних тактах, половина на непарних — робота рівна, без піків */
     if (g.tape.due <= M.tick) { g.tape.rec(B); g.tape.due = M.tick + g.step; pump(r, g); }
@@ -488,7 +490,7 @@ export function createBr3Relay({ server, hostRoom, playerRoom, isBanned = () => 
       case 'leave': p.want = false; if (p.ctl) release(r, p, 'leave'); return;
       case 'take': if (on && p.ctl && id >= 0 && id < 65536 && g.M.items.has(id)) { p.grab = null; if (g.M.take(p.id, id)) p.q.dirty = true; else p.grab = { id, till: g.M.tick + 24, g }; } return;
       case 'bag': { const it = on && p.ctl ? g.M.items.get(id) : null; if (it && Math.abs(it.x - s.x) < 8 && Math.abs(it.z - s.z) < 8) send(r, ws, { t: 'bag', id, p: it.p, bag: it.bag ? it.bag.map(b => [b.k, b.n, b.p]) : undefined }); return; }
-      case 'drop': if (on && p.ctl && (id === -9 ? Number.isInteger(m.slot) : true)) { const q = m.slot | 0; if (q >= 0 && q < 16 && g.M.drop(p.id, q)) p.q.dirty = true; } return;
+      case 'drop': if (on && p.ctl && (id === -9 ? Number.isInteger(m.slot) : true)) { const q = m.slot | 0; if (q >= 0 && q < 16) { p.toss = null; if (g.M.drop(p.id, q)) p.q.dirty = true; else if (q < 2 && s && s.alive && !s.air && s.guns[q]) p.toss = { n: q, gun: s.guns[q], till: g.M.tick + 45, g }; } } return;
       case 'heal': if (on && p.ctl && Number.isInteger(m.k) && m.k >= 0 && m.k < 3 && g.M.useHeal(p.id, m.k)) p.q.dirty = true; return;
       case 'watch': if (!g || on || (id !== -1 && !free(p, 400))) return; { const to = id === -1 ? -1 : g.M.S[id] && g.M.S[id].alive ? id : anyone(g); g.after = g.after.filter(a => a.p !== p); watch(r, p, to, 'asked'); } return;
       case 'vote': { const c = cellNo(m.cell); if (g && !on && c >= 0) vote(r, p.key, c); return; }

@@ -3,7 +3,7 @@
 :root{--u:min(calc(100vh/1080),calc(100vw/1920));--bg:rgba(11,14,17,.86)}
 body.stream{background:#0f1214;font-variant-numeric:tabular-nums}
 body.stream.quiet{cursor:none}
-#u{position:fixed;inset:0;overflow:hidden}
+#u{position:fixed;inset:0;overflow:hidden}.me-on #u{pointer-events:none}.stream .h-bag button:disabled{opacity:1}   /* стрімер грає сам: шар трансляції лежить над грою й забирав би кліки у «Снаряжения» */
 #fade{position:fixed;inset:0;background:#0b0e10;opacity:0;pointer-events:none;transition:opacity .35s linear}#fade.on{opacity:1;transition-duration:.18s}
 #net,#note{position:fixed;left:50%;transform:translateX(-50%);z-index:40;padding:calc(9*var(--u)) calc(22*var(--u)) calc(10*var(--u));font:700 calc(26*var(--u))/1.2 var(--f);color:#fff;white-space:nowrap}
 #net{top:0;background:#b3372b}#note{bottom:calc(176*var(--u));background:#20262b;animation:nt .16s ease-out}@keyframes nt{from{opacity:0}}
