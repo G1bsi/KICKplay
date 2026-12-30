@@ -19,7 +19,7 @@ export async function createSolo({ W, cell = 14, bots = 60, seed = (Math.random(
   function put() { const t = M.tick * DT; for (const q of M.S) { if (q.id === me || !q.alive) continue; R.put(q.id, t, q.x, q.y, q.z, q.yaw + q.recY, q.pitch + q.recP, q.stance, q.air, q.aimT > .5 || q.inp.b & 2 ? 1 : 0, q.act, q.lean, inHand(q), q.helm, q.vest, q.bag); } }
   function tick(yaw, pitch, K) {
     snap(A, B); const q = K.take(), was = s.alive; inp.b = q.b; inp.mv = q.mv; inp.yaw = qYaw(yaw); inp.pitch = qPit(pitch); if (was) { M.input(me, inp, max(0, M.tick - 1 + src.alpha) * 4); if (god) s.hp = 1000; }
-    M.step(); if (god && s.alive) s.hp = 100; snap(B, s); put();
+    M.step(); if (pend && (!s.alive || M.tick > pend.till || grab(pend.id))) pend = null; if (god && s.alive) s.hp = 100; snap(B, s); put();
     if (s.alive) { if (o.kickY || o.kickP) E.kick(o.kickY, o.kickP); if (o.vault) E.vault(); if (o.jump) E.jump(); if (o.land > .25 && !o.landed) E.fell(o.land); if (o.dry) E.dry(); }
     for (const e of M.ev) ev(e); }
   const dirTo = (x, z) => atan2(x - s.x, z - s.z);
@@ -30,13 +30,15 @@ export async function createSolo({ W, cell = 14, bots = 60, seed = (Math.random(
     case 'die': { const by = e[2]; E.die(i, by < 0 ? -1 : by, e[3], e[4], by === -1 ? 'zone' : by === -2 ? 'shell' : by === -3 ? 'fall' : by === -4 ? 'left' : e[3] === 7 ? 'nade' : ''); break; }
     case 'door': E.door(i, e[2]); break; case 'throw': E.threw(i, e[2], e[3], e[4], e[5], e[6], e[7], e[8]); break; case 'boom': E.boom(i, e[2], e[3], e[4]); break; case 'item': ver++; break; case 'land': E.land(i); break; case 'heal': E.healed(i); break;
     case 'shellwarn': E.warn(i, e[2], max(0, (e[3] - M.tick) / HZ), EVENTS.shell.r); break; case 'crate': E.crate(i, e[3], e[4], max(0, (e[5] - M.tick) / HZ)); break; case 'over': E.over(M.result.winner === me); break; } }
+  /* руки ще зайняті (дістає зброю) — натискання не губиться: беремо, щойно звільняться */
+  let pend = null; function grab(i) { const it = M.items.get(i), k = it ? it.k : 0, n = it ? it.n : 0; if (!M.take(me, i)) return !it; ver++; E.took(k, n); return true; }
   const src = {
     solo: true, me, M, R, A, B, alpha: 0, seed: M.shotSeed, S0: s, eye: -1, net: '', items: M.items, doors: M.doors, get self() { return s; }, get t() { return (M.tick - 1 + src.alpha) * DT; }, get alive() { return M.alive; }, get phase() { return M.phase; }, get itemsVer() { return ver; },
     living: () => { const L = []; for (const k of [0, 2]) for (const q of M.S) if (q.alive && q.id !== me && q.kind === k) L.push(q.id); return L; }, place: () => s.place || M.alive + 1,
     yaw0: at ? (at[2] || 0) * PI / 180 : atan2(cell % 10 * 100 + 50 - s.x, floor(cell / 10) * 100 + 50 - s.z), pitch0: at ? 0 : -.55,
     begin(e) { E = e; put(); if (!at) E.canopy(); }, frame(dt, yaw, pitch, K, e) { E = e; acc = min(acc + dt, .2); while (acc >= DT && E) { tick(yaw, pitch, K); acc -= DT; } src.alpha = acc / DT; }, end() { E = null; },
     line(q) { return gunLine(s, q); }, seen(i, q) { const p = M.S[i], g = p.guns[p.slot]; q.hp = p.hp; q.boost = p.boostT; q.vest = p.vest; q.vestP = p.vestP; q.helm = p.helm; q.helmP = p.helmP; q.g = inHand(p); q.mag = g ? g.mag : 0; q.ammo = g ? p.ammo[GUNS[g.g].cal] : 0; }, name: i => M.S[i] ? M.S[i].nick : '', mark: i => { const q = M.S[i]; return !q ? 0 : q.kind === 2 ? 2 : q.kind === 0 ? 3 : q.dev === 'phone' ? 1 : 0; }, canTake: it => canTake(s, it.k, it), canVault: () => vault(s, M.Y, sin(s.yaw), cos(s.yaw), true),
-    take(i) { const it = M.items.get(i), k = it ? it.k : 0, n = it ? it.n : 0; if (!M.take(me, i)) return false; ver++; E.took(k, n); return true; }, drop(n) { M.drop(me, n); ver++; }, useHeal(k) { M.useHeal(me, k); },
+    take(i) { if (grab(i)) return true; pend = { id: i, till: M.tick + 24 }; return false; }, drop(n) { M.drop(me, n); ver++; }, useHeal(k) { M.useHeal(me, k); },
     zone(t, q) { M.zone.at(t, zs); q.on = t > TIME.drop; q.x = zs.x; q.z = zs.z; q.r = zs.r; q.k = zs.k; q.nx = zs.nx; q.nz = zs.nz; q.nr = zs.nr; q.known = zs.known; q.closing = zs.closing; q.left = q.on ? max(0, (zs.closing ? zs.t2 : zs.t1) - t) : -1; return q; } };
   return src;
 }
